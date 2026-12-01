@@ -1,0 +1,167 @@
+menu "FreeRTOS kernel settings"
+    depends on FREERTOS
+
+config FREERTOS_TICK_RATE_HZ
+    int "Tick rate (Hz)"
+    range 1000 1000 if TICKLESS_EXT
+    range 1 1000
+    default 1000
+    help
+      The SDK extended tickless implementation uses one millisecond
+      per tick when converting between sleep time and RTC counts.
+
+config FREERTOS_MAX_PRIORITIES
+    int "Number of task priorities"
+    range 3 32
+    default 32
+    help
+      The RISC-V port uses a 32-bit priority bitmap. The timer task
+      uses the highest priority.
+
+config FREERTOS_MINIMAL_STACK_SIZE
+    int "Idle task stack size (words)"
+    range 64 65535
+    default 128
+
+config FREERTOS_MAX_TASK_NAME_LEN
+    int "Maximum task name length including terminator"
+    range 2 255
+    default 16
+
+config FREERTOS_TOTAL_HEAP_KB
+    int "FreeRTOS heap size (KiB)"
+    range 1 65535
+    default 100
+    help
+      Only used by heap implementations with a private heap. The SDK
+      normally uses heap_3, which uses the system allocator.
+
+config FREERTOS_QUEUE_REGISTRY_SIZE
+    int "Queue registry entries"
+    range 0 65535
+    default 8
+
+config FREERTOS_TIMER_TASK_STACK_DEPTH
+    int "Timer task stack size (words)"
+    range 64 65535
+    default 1024 if WIFI4 || WIFI6
+    default FREERTOS_MINIMAL_STACK_SIZE
+    help
+      Wi-Fi uses this task to run software timer callbacks. Its default
+      matches the timer stack size used by the Wi-Fi examples.
+
+config FREERTOS_TIMER_QUEUE_LENGTH
+    int "Timer command queue length"
+    range 1 65535
+    default 4
+
+config FREERTOS_TASK_NOTIFICATION_ENTRIES
+    int "Task notification slots"
+    range 1 255
+    default 1
+
+config FREERTOS_TLS_POINTERS
+    int "Task-local storage pointer slots"
+    range 0 255
+    default 0
+
+config FREERTOS_TLS_DELETE_CALLBACKS
+    bool "Run task-local storage callbacks when deleting tasks"
+    default n
+
+config FREERTOS_IDLE_HOOK
+    bool "Call the application idle hook"
+    default n
+
+config FREERTOS_TICK_HOOK
+    bool "Call the application tick hook"
+    default n
+
+config FREERTOS_MALLOC_FAILED_HOOK
+    bool "Call the allocation failure hook"
+    default y
+
+config FREERTOS_CHECK_FOR_STACK_OVERFLOW
+    int "Stack overflow check mode"
+    range 0 2
+    default 2
+    help
+      0 disables checks, 1 checks the stack pointer and 2 also checks
+      the stack fill pattern.
+
+config FREERTOS_APPLICATION_TASK_TAG
+    bool "Support application task tags"
+    default y
+
+config FREERTOS_TIME_SLICING
+    bool "Time slice between tasks of the same priority"
+    default y
+
+config FREERTOS_POSIX_ERRNO
+    bool "Maintain a per-task FreeRTOS errno"
+    default y
+
+config FREERTOS_STACK_HIGH_WATER_MARK
+    bool "Enable uxTaskGetStackHighWaterMark"
+    default n
+
+config FREERTOS_GET_IDLE_TASK_HANDLE
+    bool "Enable xTaskGetIdleTaskHandle"
+    default n
+
+config FREERTOS_RECORD_STACK_HIGH_ADDRESS
+    bool "Record the high address of each task stack"
+    default n
+
+config FREERTOS_STACK_FROM_OCRAM
+    bool "Align dynamic task stacks to cache lines"
+    default n
+    help
+      Request cache-line alignment for dynamic task stacks from the SDK
+      OCRAM heap. When disabled, use the ordinary heap_3 allocator.
+
+config FREERTOS_RUN_TIME_STATS
+    bool "Collect runtime statistics"
+    default n
+
+choice
+    prompt "Runtime statistics counter"
+    depends on FREERTOS_RUN_TIME_STATS
+    default FREERTOS_RUN_TIME_STATS_MTIMER
+
+config FREERTOS_RUN_TIME_STATS_MTIMER
+    bool "Machine timer (microseconds)"
+
+config FREERTOS_RUN_TIME_STATS_CYCLE
+    bool "CPU cycle counter"
+
+endchoice
+
+config FREERTOS_RUN_TIME_STATS_64BIT
+    bool "Use 64-bit runtime counters"
+    depends on FREERTOS_RUN_TIME_STATS
+    default n
+
+config FREERTOS_CPU_CORE_CLOCK_HZ
+    int "CPU clock (Hz)"
+    range 1 1000000000
+    default 320000000
+    help
+      Record the CPU core frequency in hertz. The power-save statistics
+      commands use this value to convert cycle counts to elapsed time.
+
+config FREERTOS_TICKLESS_IDLE
+    bool "Enable tickless idle"
+    default n
+    help
+      Suppress the periodic tick during idle. Provide vApplicationSleep
+      or enable the SDK extended tickless idle implementation.
+
+config FREERTOS_EXPECTED_IDLE_TICKS
+    int "Minimum expected idle time (ticks)"
+    depends on FREERTOS_TICKLESS_IDLE
+    range 2 65535
+    default 40 if TICKLESS_EXT
+    default 2
+
+endmenu

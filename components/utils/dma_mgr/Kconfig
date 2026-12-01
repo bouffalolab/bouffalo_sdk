@@ -1,0 +1,43 @@
+menu "DMA channel resource manager"
+
+config DMA_MAIN_OWNER
+    int "DMA0/DMA1 firmware owner (0: AP, 1: NP, 2: LP)"
+    depends on CHIP = "bl618dg"
+    range 0 2
+    default 0
+    help
+      DMA0/1 share a request mux and one owner. Use the same value in all
+      images: 0 gives ownership to AP, 1 to NP, and 2 to LP.
+      The default assigns DMA0/1 to AP. Requests that require DMA0/1 return
+      -EACCES on a non-owner core, even when channels are idle. To assign
+      DMA0/1 to NP, set this to 1 in every image, including AP.
+
+config DMA_LP_OWNER
+    int "DMA2 firmware owner (0: AP, 1: NP, 2: LP)"
+    depends on CHIP = "bl618dg"
+    range 0 2
+    default 2
+    help
+      Use the same value in all images: 0 gives DMA2 to AP, 1 to NP, 2 to LP.
+      The default assigns DMA2 to LP. Requests that require DMA2 return
+      -EACCES on a non-owner core, even when channels are idle. This does not
+      change peripheral routing: DMA2 supports only its LP request inputs.
+
+config DMA0_RESERVED_CHANNELS
+    hex "DMA0 channels reserved for legacy or platform users"
+    default 0
+    help
+      Bit N excludes DMA0 channel N from dma_mgr_request(). Reserve every
+      channel still used through a hardcoded name outside dma_mgr.
+
+config DMA1_RESERVED_CHANNELS
+    hex "DMA1 reserved channel mask"
+    depends on CHIP = "bl618dg"
+    default 0
+
+config DMA2_RESERVED_CHANNELS
+    hex "DMA2 reserved channel mask"
+    depends on CHIP = "bl618dg"
+    default 0
+
+endmenu

@@ -1,0 +1,64 @@
+config AT_OTA_REPOSITORY
+    string "Bouffalo OTA repository host[:port][/path]"
+    depends on ATMODULE_OTA
+    default ""
+    help
+      Serve versions.txt with one version per line, newest first, and the
+      matching Bouffalo OTA image at <version>/ota.bin.ota. MQTT and TLS
+      credential targets use <version>/<target>.crt for certificates and
+      <version>/<target>.key for private keys (PEM or DER).
+      Use mode 2 and provision ota_ca.0 to verify the server.
+      Additional targets declared by at_ota_product_targets() download
+      <version>/<target>.bin and use the product's installer.
+
+config ATMODULE_DRIVERS
+    bool "Dedicate BL616DK peripherals to AT driver commands"
+    depends on BOARD = "bl616dk" && ATMODULE_UART
+    default n
+    help
+      Make SPI0, I2C0/1 and PWM0 available to AT. Enable only if the
+      board application leaves these peripherals and selected pins free.
+
+config ATMODULE_SPI_DMA
+    bool "Reserve DMA0 channels 2 and 3 for AT SPI"
+    depends on ATMODULE_DRIVERS && CHIP = "bl616"
+    default n
+    help
+      Enable only when the board dedicates both channels exclusively to AT
+      throughout operation. SPI DMA modes 1 and 2 select channel 2 or 3 for
+      transmit and use the other for receive. Each supports 4092 data bytes.
+
+choice
+    prompt "Filesystem type for AT file commands"
+    depends on ATMODULE_FS
+    default ATMODULE_FS_LITTLEFS
+
+config ATMODULE_FS_LITTLEFS
+    bool "LittleFS"
+    select LITTLEFS
+
+config ATMODULE_FS_FATFS
+    bool "FatFs"
+    select FATFS
+    help
+      Requires a partition named fatfs. The AT file system commands
+      format the partition if it has no valid filesystem.
+
+endchoice
+
+config ATMODULE_WEB_CAPTIVE_PORTAL
+    bool "Enable the AT web captive portal"
+    depends on ATMODULE_NETWORK && ATMODULE_WIFI_AP && ATMODULE_WIFI_STA
+    default n
+    help
+      Advertise the SoftAP IP as DNS while the AT web server is running.
+      For automatic detection by phones, use port 80 and reconnect to renew DHCP.
+
+config ATMODULE_WEB_USE_FS
+    bool "Serve the AT web page from the file system"
+    depends on ATMODULE_FS_LITTLEFS || ATMODULE_FS_FATFS
+    depends on ATMODULE_NETWORK && ATMODULE_WIFI_AP && ATMODULE_WIFI_STA
+    default n
+    help
+      Serve index.html from the selected AT filesystem.
+      If disabled, use the page embedded in the firmware.

@@ -1,0 +1,17 @@
+config PSRAM_LENGTH
+    # Reference 16 MiB profile; applications may override the linker region.
+    default 0x1000000
+
+if BSP_DISPLAY && DISPLAY_DEFAULT
+
+choice DISPLAY_DEFAULT_MODULE
+    default DISPLAY_DEFAULT_MODULE_ILI9341_240X320 if DISPLAY_DEFAULT_IF_SPI
+endchoice
+
+config DISPLAY_DEFAULT_CS_PIN
+    default 5 if DISPLAY_DEFAULT_IF_SPI
+
+config DISPLAY_DEFAULT_DC_PIN
+    default 16 if DISPLAY_DEFAULT_IF_SPI
+
+endif

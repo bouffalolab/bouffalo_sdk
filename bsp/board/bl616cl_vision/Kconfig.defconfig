@@ -1,0 +1,4 @@
+# Use the matching panel wiring when selecting a screen on the base Vision board.
+rsource "rgb_st7265_800x480/Kconfig.defconfig"
+rsource "rgb_st7701p_480x480/Kconfig.defconfig"
+rsource "srgb_nv3047_480x272/Kconfig.defconfig"

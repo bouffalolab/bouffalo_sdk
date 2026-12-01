@@ -1,0 +1,49 @@
+mainmenu "Wi-Fi station configuration"
+
+menu "Station example features"
+
+config STA_TCP
+    bool "TCP client and echo server"
+    default y
+
+config STA_UDP
+    bool "UDP echo"
+
+config STA_HTTP
+    bool "HTTP client and DNS lookup"
+    select HTTP
+    select HTTP_CLIENT
+
+config STA_HTTPS
+    bool "HTTPS client"
+    select HTTP
+    select HTTP_CLIENT
+    select X509_CERTIFICATE_BUNDLE
+
+config STA_MQTT
+    bool "MQTT and MQTTS publish/subscribe"
+    select MQTT
+    select MBEDTLS_DEBUG
+
+config STA_OTA
+    bool "HTTP and HTTPS firmware update"
+    select BFLB_MTD
+    select FOTA
+    select HTTP
+    select HTTP_CLIENT
+    select HTTPD
+    select FOTA_HTTPD_SERVER
+    select LWIP_ALTCP
+    select HTTPS_OTA_USE_CA_CERT
+    select HTTPS_OTA_USE_CLIENT_CERT
+    select OTA_HEADER_USE_SDK_VERSION
+
+endmenu
+
+config PROJECT_SDK_VERSION
+    default "1.0.0" if STA_OTA
+
+config FAST_OTA
+    default 0 if STA_OTA
+
+source "$BL_SDK_BASE/Kconfig"

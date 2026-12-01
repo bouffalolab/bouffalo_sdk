@@ -1,0 +1,81 @@
+if BSP_DISPLAY && DISPLAY_DEFAULT && BOARD != "bl616cl_vision"
+
+choice DISPLAY_DEFAULT_TYPE
+    default DISPLAY_DEFAULT_TYPE_VIDEO
+endchoice
+
+choice DISPLAY_DEFAULT_VIDEO_MODULE
+    default DISPLAY_DEFAULT_VIDEO_ST7701P_480X480
+endchoice
+
+endif
+
+if DISPLAY_SCANOUT_SIM_V2 && DISPLAY_DEFAULT_VIDEO_ST7701P_480X480
+
+config PSRAM
+    default y
+
+choice DISPLAY_DEFAULT_VIDEO_FORMAT
+    default DISPLAY_DEFAULT_VIDEO_FORMAT_RGB565
+endchoice
+
+config DISPLAY_DEFAULT_SIM_V2_DMA_LLI_COUNT
+    default 116
+
+# RGB565 uses the high bits of each RGB888 channel.
+config DISPLAY_DEFAULT_SIM_V2_DATA0_PIN
+    default 23 if DISPLAY_DEFAULT_VIDEO_FORMAT_RGB565
+    default 20
+
+config DISPLAY_DEFAULT_SIM_V2_DATA0_COUNT
+    default 5 if DISPLAY_DEFAULT_VIDEO_FORMAT_RGB565
+    default 8
+
+config DISPLAY_DEFAULT_SIM_V2_DATA1_PIN
+    default 13 if DISPLAY_DEFAULT_VIDEO_FORMAT_RGB565
+    default 11
+
+config DISPLAY_DEFAULT_SIM_V2_DATA1_COUNT
+    default 6 if DISPLAY_DEFAULT_VIDEO_FORMAT_RGB565
+    default 8
+
+config DISPLAY_DEFAULT_SIM_V2_DATA2_PIN
+    default 3 if DISPLAY_DEFAULT_VIDEO_FORMAT_RGB565
+    default 0
+
+config DISPLAY_DEFAULT_SIM_V2_DATA2_COUNT
+    default 5 if DISPLAY_DEFAULT_VIDEO_FORMAT_RGB565
+    default 8
+
+config DISPLAY_DEFAULT_SIM_V2_PCLK_PIN
+    default 28
+
+config DISPLAY_DEFAULT_SIM_V2_DE_PIN
+    default 29
+
+config DISPLAY_DEFAULT_SIM_V2_HSYNC_PIN
+    default 30
+
+config DISPLAY_DEFAULT_SIM_V2_VSYNC_PIN
+    default 31
+
+# SPI command port on the Vision display connector.
+config DISPLAY_DEFAULT_RGB_CMD_CS_PIN
+    default 19
+
+config DISPLAY_DEFAULT_RGB_CMD_SCK_PIN
+    default 1
+
+config DISPLAY_DEFAULT_RGB_CMD_MOSI_PIN
+    default 21
+
+config DISPLAY_DEFAULT_RESET_USED
+    default y
+
+config DISPLAY_DEFAULT_RESET_PIN
+    default 12
+
+config BSP_BOARD_DISPLAY_SPI_RGB_SWITCH
+    def_bool y
+
+endif

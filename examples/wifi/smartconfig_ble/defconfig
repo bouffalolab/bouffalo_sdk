@@ -1,0 +1,32 @@
+CONFIG_WIFI=y
+CONFIG_POSIX = y
+CONFIG_SHELL = y
+CONFIG_PING = y
+
+ifeq ($(CHIP),bl618dg)
+    CONFIG_WRAM_FOR_AP_SIZE = 0x28000
+endif
+
+CONFIG_BFLB_LOG  =n
+
+CONFIG_LITTLEFS  =y
+
+# ble
+ifeq ($(CHIP),bl602)
+    CONFIG_BLUETOOTH          =y
+    CONFIG_BLECONTROLLER_LIB  =m1s1
+    CONFIG_HW_SEC_ENG_DISABLE =y
+    CONFIG_BT_SETTINGS        =y
+    CONFIG_ROMAPI             =y
+else ifeq ($(CHIP),bl616cl)
+    CONFIG_BLUETOOTH          =y
+    CONFIG_BTBLECONTROLLER_LIB =m2s1
+    CONFIG_BT_SETTINGS =y
+else
+    CONFIG_BLUETOOTH           =y
+    CONFIG_BTBLECONTROLLER_LIB =ble1m0s1bredr0
+    CONFIG_BLE_USE_MAC2        =n
+    CONFIG_BLE_TP_SERVER       =y
+endif
+
+CONFIG_BFLB_BLESYNC=y

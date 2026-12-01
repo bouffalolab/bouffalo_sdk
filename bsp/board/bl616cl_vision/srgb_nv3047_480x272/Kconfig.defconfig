@@ -1,0 +1,59 @@
+if BSP_DISPLAY && DISPLAY_DEFAULT && BOARD != "bl616cl_vision"
+
+choice DISPLAY_DEFAULT_TYPE
+    default DISPLAY_DEFAULT_TYPE_VIDEO
+endchoice
+
+choice DISPLAY_DEFAULT_VIDEO_MODULE
+    default DISPLAY_DEFAULT_VIDEO_SRGB_480X272
+endchoice
+
+endif
+
+if DISPLAY_SCANOUT_SIM_V2 && DISPLAY_DEFAULT_VIDEO_SRGB_480X272
+
+config PSRAM
+    default y
+
+choice DISPLAY_DEFAULT_VIDEO_FORMAT
+    default DISPLAY_DEFAULT_VIDEO_FORMAT_RGB565
+endchoice
+
+config DISPLAY_DEFAULT_SIM_V2_DMA_LLI_COUNT
+    default 66
+
+# Serial RGB uses GPIO0..7 as a single data bus.
+config DISPLAY_DEFAULT_SIM_V2_DATA0_PIN
+    default 0
+
+config DISPLAY_DEFAULT_SIM_V2_DATA0_COUNT
+    default 8
+
+config DISPLAY_DEFAULT_SIM_V2_DATA1_PIN
+    default 0
+
+config DISPLAY_DEFAULT_SIM_V2_DATA1_COUNT
+    default 0
+
+config DISPLAY_DEFAULT_SIM_V2_DATA2_PIN
+    default 0
+
+config DISPLAY_DEFAULT_SIM_V2_DATA2_COUNT
+    default 0
+
+config DISPLAY_DEFAULT_SIM_V2_PCLK_PIN
+    default 28
+
+config DISPLAY_DEFAULT_SIM_V2_DE_PIN
+    default 29
+
+config DISPLAY_DEFAULT_SIM_V2_HSYNC_PIN
+    default 30
+
+config DISPLAY_DEFAULT_SIM_V2_VSYNC_PIN
+    default 31
+
+config BSP_BOARD_DISPLAY_SCAN_DIR
+    def_bool y
+
+endif

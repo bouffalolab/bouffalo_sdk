@@ -1,0 +1,19 @@
+CONFIG_WIFI=y
+CONFIG_POSIX = y
+CONFIG_SHELL = y
+CONFIG_PING = y
+
+CONFIG_BFLB_LOG  =n
+
+CONFIG_LITTLEFS  =y
+
+# Enable HTTPD for web server
+CONFIG_HTTPD=y
+
+ifeq ($(CHIP),bl618dg)
+    CONFIG_WRAM_FOR_AP_SIZE = 0x28000
+CONFIG_OVERRIDE_PTFILE =partition_cfg_4M.toml
+endif
+
+# FreeRTOS kernel settings
+CONFIG_FREERTOS_MALLOC_FAILED_HOOK = n
