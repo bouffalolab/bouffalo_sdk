@@ -231,8 +231,6 @@ void sdio2_test(void)
 
 int main(void)
 {
-    board_init();
-
     LOG_I("sdio2_test\r\n");
 
     board_sdio_gpio_init();

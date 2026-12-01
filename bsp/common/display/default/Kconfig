@@ -28,8 +28,9 @@ config DISPLAY_DEFAULT_TYPE_GRAM
     bool "Screen with frame memory (SPI / DBI / QSPI), pixels pushed with display_draw()"
 config DISPLAY_DEFAULT_TYPE_VIDEO
     bool "Video screen (MIPI DSI / RGB), frames scanned out and switched with display_flip()"
-    depends on CHIP = "bl618dg"
-    select DISPLAY_SCANOUT_BL618DG_DPU
+    depends on CHIP = "bl618dg" || CHIP = "bl616cl"
+    select DISPLAY_SCANOUT_BL618DG_DPU if CHIP = "bl618dg"
+    select DISPLAY_SCANOUT_SIM_V2 if CHIP = "bl616cl"
 endchoice
 
 if DISPLAY_DEFAULT_TYPE_GRAM
@@ -147,8 +148,8 @@ config DISPLAY_DEFAULT_DEV
     default "dbi"
 
 config DISPLAY_DEFAULT_DMA
-    string "DMA channel for the pixels (empty: CPU only)"
-    default "dma0_ch3"
+    string "DMA for pixels (auto: allocate, empty: CPU only)"
+    default "auto"
 
 config DISPLAY_DEFAULT_LLI_COUNT
     int "DMA list nodes"
@@ -258,6 +259,8 @@ config DISPLAY_DEFAULT_VIDEO_RGB_800X480
     bool "Standard RGB 800x480 (no driver IC)"
 config DISPLAY_DEFAULT_VIDEO_RGB_1024X600
     bool "Standard RGB 1024x600 (no driver IC)"
+config DISPLAY_DEFAULT_VIDEO_SRGB_480X272
+    bool "Standard SRGB 480x272"
 endchoice
 
 config DISPLAY_DEFAULT_DSI
@@ -339,7 +342,7 @@ endif # DISPLAY_DEFAULT_RGB_CMD
 choice DISPLAY_DEFAULT_RGB_PINS
     prompt "RGB data pin layout of the board"
     default DISPLAY_DEFAULT_RGB_PINS_24
-    depends on !DISPLAY_DEFAULT_DSI
+    depends on !DISPLAY_DEFAULT_DSI && DISPLAY_SCANOUT_BL618DG_DPU
     help
       The board provides the pin functions: board_display_dpu_gpio_init() and board_display_dpu_gpio_deinit()
       (default/display_default_gpio_ext.h) mux the pins of this layout.
@@ -357,6 +360,63 @@ config DISPLAY_DEFAULT_RGB_PINS_16_MODE3
     bool "16 bit, D1..D5, D8..D13, D17..D21"
 endchoice
 
+if DISPLAY_SCANOUT_SIM_V2
+
+config DISPLAY_DEFAULT_SIM_V2_DATA0_PIN
+    int "Data group 0 first GPIO"
+    range 0 31
+
+config DISPLAY_DEFAULT_SIM_V2_DATA1_PIN
+    int "Data group 1 first GPIO"
+    range 0 31
+
+config DISPLAY_DEFAULT_SIM_V2_DATA2_PIN
+    int "Data group 2 first GPIO"
+    range 0 31
+
+config DISPLAY_DEFAULT_SIM_V2_DATA0_COUNT
+    int "Data group 0 pin count"
+    range 0 24
+    help
+      Groups carry pixel bits from low to high. Each group uses consecutive GPIOs;
+      zero skips a group. Total 16 pins for RGB565, 24 for RGB888 or XRGB8888.
+      SRGB uses 8 pins in group 0; set groups 1 and 2 to zero.
+
+config DISPLAY_DEFAULT_SIM_V2_DATA1_COUNT
+    int "Data group 1 pin count"
+    range 0 24
+
+config DISPLAY_DEFAULT_SIM_V2_DATA2_COUNT
+    int "Data group 2 pin count"
+    range 0 24
+
+config DISPLAY_DEFAULT_SIM_V2_PCLK_PIN
+    int "PCLK GPIO"
+    range 0 31
+
+config DISPLAY_DEFAULT_SIM_V2_DE_PIN
+    int "DE GPIO"
+    range 0 31
+
+config DISPLAY_DEFAULT_SIM_V2_HSYNC_PIN
+    int "HSYNC GPIO"
+    range 0 31
+
+config DISPLAY_DEFAULT_SIM_V2_VSYNC_PIN
+    int "VSYNC GPIO"
+    range 0 31
+
+config DISPLAY_DEFAULT_SIM_V2_DMA_LLI_COUNT
+    int "Total DMA LLI nodes (two frame lists)"
+    range 2 65535
+    default 306
+    help
+      Each board can set the capacity for its panel. At least
+      2 * ceil(width * height * bytes_per_pixel / 16128) nodes are required.
+      The fallback covers 1024x600 XRGB8888.
+
+endif # DISPLAY_SCANOUT_SIM_V2
+
 choice DISPLAY_DEFAULT_VIDEO_FORMAT
     prompt "Pixel format of the frames in memory"
     default DISPLAY_DEFAULT_VIDEO_FORMAT_RGB565
@@ -371,6 +431,7 @@ config DISPLAY_DEFAULT_VIDEO_FORMAT_XRGB8888
     bool "XRGB8888"
 config DISPLAY_DEFAULT_VIDEO_FORMAT_ARGB8888
     bool "ARGB8888 (per-pixel alpha over the black base layer)"
+    depends on DISPLAY_SCANOUT_BL618DG_DPU
 endchoice
 
 endif # DISPLAY_DEFAULT_TYPE_VIDEO

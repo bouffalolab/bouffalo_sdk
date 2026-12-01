@@ -7,7 +7,6 @@ struct bflb_device_s *adc;
 
 int main(void)
 {
-    board_init();
     board_adc_gpio_init();
 
     adc = bflb_device_get_by_name("adc");

@@ -1,4 +1,3 @@
-#include $(BL_SDK_BASE)/examples/wifi/defconfig
 CONFIG_POSIX         =n
 CONFIG_FREERTOS      =y
 CONFIG_SHELL         =y
@@ -11,3 +10,6 @@ CONFIG_BSP_SDH_SDIO          =y
 CONFIG_BSP_SDH_OSAL_POLLING_MODE = n
 CONFIG_BACKTRACE=y
 CONFIG_COREDUMP =n
+
+# FreeRTOS kernel settings
+CONFIG_FREERTOS_TIMER_TASK_STACK_DEPTH = 1024

@@ -738,7 +738,7 @@ bt_stack_status_t bt_prf_a2dp_sink_init(void)
 {
     BT_HAL_DBG("%s\n", __func__);
 
-    return BT_STACK_STATUS_SUCCESS;
+    return -bt_a2dp_register(BT_A2DP_SINK);
 }
 
 /**

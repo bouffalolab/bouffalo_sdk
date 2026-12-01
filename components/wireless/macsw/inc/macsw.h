@@ -17,7 +17,10 @@
 #define MACSW_P2P_DEBUG(...) do { if (0) bl_fw_printf(__VA_ARGS__); } while (0)
 #endif
 
-/* Deferred 5 GHz RF cal diagnostics follow the MAC automatic log threshold. */
+/* RF channel programming diagnostics use the automatic MAC log-level filter.
+ * path=FAST/FULL reports the mode passed to the PHY. For an unchanged
+ * configuration, FULL may return early. Use timing and PHY behavior to
+ * determine whether IQ calibration ran. */
 #ifndef CFG_RFCAL_DEBUG
 #define CFG_RFCAL_DEBUG 1
 #endif
@@ -1992,28 +1995,6 @@ struct mm_version_cfm
     uint8_t max_vif_nb;
 };
 
-/// FORCE IQ on an active deferred 5 GHz working channel.
-struct mm_rf_cal_req
-{
-    /// VIF index requesting the calibration.
-    uint8_t vif_idx;
-    /// Channel context index expected to be active.
-    uint8_t chan_idx;
-};
-
-/// Confirmation of the deferred RF calibration request.
-struct mm_rf_cal_cfm
-{
-    /// Status of the request (@ref co_status).
-    uint8_t status;
-    /// VIF index copied from the request.
-    uint8_t vif_idx;
-    /// Channel context index copied from the request.
-    uint8_t chan_idx;
-    /// Time spent in the PHY calibration routine, in microseconds.
-    uint32_t elapsed_us;
-};
-
 /// Structure containing the parameters of the @ref ME_CONFIG_MONITOR_REQ message.
 struct me_config_monitor_req
 {
@@ -3433,14 +3414,6 @@ enum mm_msg_tag
     MM_BBP_START_REQ,
     MM_BBP_STOP_REQ,
 
-    /// FORCE current-channel 5 GHz IQ after FAST. Dispatched in HW IDLE.
-    /// STA: fhost STA_PORT. CSA: CSA_SWITCH. AP start does not use this.
-    MM_RF_CAL_REQ,
-    /// Confirmation of @ref MM_RF_CAL_REQ.
-    MM_RF_CAL_CFM,
-    /// Internal timer: repost @ref MM_RF_CAL_REQ after BUSY or failure.
-    MM_RF_CAL_RETRY_IND,
-
     /// MAX number of messages
     MM_MAX,
 };
@@ -4525,10 +4498,6 @@ uint8_t mm_channel_switch_ind_get_chan_index(void *param);
 uint8_t mm_channel_switch_ind_get_vif_index(void *param);
 bool mm_channel_switch_ind_get_roc(void *param);
 bool mm_channel_switch_ind_get_roc_tdls(void *param);
-/// True if fhost should MM_RF_CAL (FORCE current-channel IQ) on CHANNEL_SWITCH_IND.
-/// CSA (PENDING + CHANNEL_SWITCH), or a failed attempt whose retry count is set.
-/// A fresh STA/GC EXPLICIT ctxt waits for STA_PORT and does not match here.
-bool mac_vif_rf_cal_on_channel_switch(void *macif);
 
 void macif_rx_buf_ind(void);
 void macif_tx_data_ind(int queue_idx);
@@ -4575,12 +4544,16 @@ uint32_t inline_hal_machw_time(void);
 bool inline_hal_machw_time_past(uint32_t time);
 /** Return the 48-bit MAC uptime counter as seconds and microseconds. */
 int get_time_SINCE_BOOT(uint32_t *sec, uint32_t *usec);
+int get_time_SINCE_EPOCH(uint32_t *sec, uint32_t *usec);
 uint8_t inline_macsw_mac_tkip_getf(void);
 uint8_t inline_macsw_mac_ccmp_getf(void);
 uint8_t inline_macsw_mac_gcmp_getf(void);
 bool inline_hal_machw_he_support(void);
 
+uint32_t *export_get_rx_buffer1_addr(void);
+
 // wifi statistics functions
+int export_stats_get_channel_noise(int8_t *noise_dbm);
 uint8_t export_stats_get_tx_mcs(void);
 uint8_t export_stats_get_rx_mcs(void);
 char* export_stats_get_rx_format(void);

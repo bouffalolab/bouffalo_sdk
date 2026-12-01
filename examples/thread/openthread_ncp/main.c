@@ -84,23 +84,8 @@ int main(void)
 
     board_ncp_init();
 
-    bflb_mtd_init();
-
     configASSERT((configMAX_PRIORITIES > 4));
 
-#if defined(BL616)
-    /* Init rf */
-    if (0 != rfparam_init(0, NULL, 0)) {
-        printf("PHY RF init failed!\r\n");
-        return 0;
-    }
-#endif
-
     xTaskCreate(prvInitTask, "init", 1024, NULL, 15, NULL);
-
-    puts("[OS] Starting OS Scheduler...\r\n");
-    vTaskStartScheduler();
-
-    while (1) {
-    }
+    return 0;
 }

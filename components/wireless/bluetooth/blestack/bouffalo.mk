@@ -179,10 +179,6 @@ ifeq ($(CONFIG_BT_IAS_SERVER),1)
 ble_stack_srcs   += src/services/ias.c
 endif
 
-ifeq ($(CONFIG_HOGP_SERVER),1)
-ble_stack_srcs   += src/services/hog.c
-endif
-
 ifeq ($(CONFIG_ATVV_SERVER),1)
 ble_stack_srcs   += src/services/atvv.c
 endif

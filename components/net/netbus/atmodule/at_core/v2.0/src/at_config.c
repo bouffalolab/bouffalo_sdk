@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
+#include <errno.h>
 #if defined(CONFIG_ATMODULE_CONFIG_STORAGE) && (CONFIG_ATMODULE_CONFIG_STORAGE)
 #include "lfs_kv.h"
 #endif
@@ -29,20 +30,30 @@ int at_config_read(const char *key, void *config, int len)
 {
     if (!key || !config || len <= 0) {
         AT_CONFIG_PRINTF("Invalid arguments to at_config_read\r\n");
+        errno = EINVAL;
         return 0;
     }
 
 #if defined(CONFIG_ATMODULE_CONFIG_STORAGE) && (CONFIG_ATMODULE_CONFIG_STORAGE)
-    size_t ret, value_len;
+    size_t ret, value_len = 0;
 
     memset(config, 0, len);
+    errno = 0;
     ret = lfs_kv_get_blob(key, config, len, &value_len);
     if (ret > 0 && ret == value_len && value_len == len) {
         AT_CONFIG_PRINTF("'%s' (%d) read success\r\n", key, len);
         return 1;
     }
 
+    int read_error = errno;
     AT_CONFIG_PRINTF("'%s' (%d) read failed\r\n", key, len);
+    if (ret || value_len) {
+        errno = EINVAL;
+    } else {
+        errno = read_error ? read_error : EIO;
+    }
+#else
+    errno = ENOSYS;
 #endif
     return 0;
 }
@@ -165,20 +176,37 @@ int at_factory_config_init(void)
 
 int at_factory_wifi_config_init(void)
 {
-    const char *country_codes[] = AT_WIFI_COUNTRY_CODE;
     void *country_code = NULL;
     uint8_t country_type;
-    int start_channel, channel_num, country_count;
+    int start_channel = 1, channel_num = 11;
     int country_length;
-    int country_index = 0, driver_index = 0;
 
     at_wifi_config->wifi_country.country_policy = AT_WIFI_COUNTRY_POLICY_AUTO;
-    at_wifi_config->wifi_country.country_code = WIFI_COUNTRY_CODE_WORLD;
+    strlcpy(at_wifi_config->wifi_country.country_code, "WW",
+            sizeof(at_wifi_config->wifi_country.country_code));
+    at_wifi_config->wifi_country.start_channel = start_channel;
+    at_wifi_config->wifi_country.channel_num = channel_num;
 
     country_length = at_kv_get("factory_param", "country_code", &country_type, &country_code);
     if (country_length != 2 || country_type != AT_KV_STRING) {
         goto apply_country;
     }
+#ifdef CONFIG_FHOST
+    char code[3] = {0};
+    memcpy(code, country_code, 2);
+    if (!code[0] || !code[1])
+        goto apply_country;
+    if (wifi_mgmr_check_country_code(code) != 0) {
+        if (!at_factory_config_read_number("start_channel", AT_KV_U8, &start_channel) ||
+            !at_factory_config_read_number("channel_num", AT_KV_U8, &channel_num) ||
+            start_channel < 1 || start_channel > 14 || channel_num < 1 || channel_num > 15 - start_channel ||
+            wifi_country_add_custom(code, channel_num, start_channel, NULL, 0) != 0) {
+            goto apply_country;
+        }
+    }
+#else
+    const char *country_codes[] = AT_WIFI_COUNTRY_CODE;
+    int country_index = 0;
     if (!at_factory_config_read_number("start_channel", AT_KV_U8, &start_channel) ||
         !at_factory_config_read_number("channel_num", AT_KV_U8, &channel_num) ||
         start_channel < 1 || channel_num < 1 || channel_num > 15 - start_channel) {
@@ -193,6 +221,7 @@ int at_factory_wifi_config_init(void)
         goto apply_country;
     }
 
+    int country_count, driver_index = 0;
     wifi_country_get_stats(&country_count, NULL);
     while (driver_index < country_count &&
            memcmp(country_code, country_list[driver_index].code, 2) != 0) {
@@ -201,15 +230,16 @@ int at_factory_wifi_config_init(void)
     if (driver_index == country_count) {
         goto apply_country;
     }
-
-    country_list[driver_index].channel24G_start = start_channel;
-    country_list[driver_index].channel24G_num = channel_num;
-    at_wifi_config->wifi_country.country_code = country_index;
+    at_wifi_config->wifi_country.start_channel = start_channel;
+    at_wifi_config->wifi_country.channel_num = channel_num;
+#endif
+    memcpy(at_wifi_config->wifi_country.country_code, country_code, 2);
+    at_wifi_config->wifi_country.country_code[2] = '\0';
     at_wifi_config->wifi_country.country_policy = AT_WIFI_COUNTRY_POLICY_MANUAL;
 
 apply_country:
     free(country_code);
-    if (at_wifi_mgmr_set_country_code(country_codes[at_wifi_config->wifi_country.country_code]) != 0) {
+    if (at_wifi_mgmr_set_country_code(at_wifi_config->wifi_country.country_code) != 0) {
         AT_CONFIG_PRINTF("Failed to set default Wi-Fi country\r\n");
         return -1;
     }

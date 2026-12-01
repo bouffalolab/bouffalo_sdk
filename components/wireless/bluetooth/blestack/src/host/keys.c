@@ -26,11 +26,6 @@
 #include "smp.h"
 #include "settings.h"
 #include "keys.h"
-#if defined(BFLB_BLE)
-#if defined(CONFIG_BT_SETTINGS)
-#include "lfs_kv.h"
-#endif
-#endif
 
 #if (CONFIG_BLE_USING_DYNAMIC_RAM)
 static struct bt_keys *key_pool;
@@ -265,15 +260,14 @@ void bt_keys_clear(struct bt_keys *keys)
     
     memset(keys, 0, sizeof(*keys));
     
-    #if defined (CONFIG_BT_SETTINGS)
-    size_t len = 0;
+#if defined(CONFIG_BT_SETTINGS)
+    /* Update the stored pool while preserving the other bonds. */
+    int err = bt_keys_store(keys);
 
-    if (lfs_kv_get_blob(NV_KEY_POOL, NULL, 0, &len) == 0) {
-        BT_DBG("Not found %s in settings", NV_KEY_POOL);
-    } else {
-        lfs_kv_del(NV_KEY_POOL);
+    if (err) {
+        BT_ERR("Failed to persist cleared BLE keys (err %d)", err);
     }
-    #endif /* CONFIG_BT_SETTINGS */
+#endif /* CONFIG_BT_SETTINGS */
 #else
 	BT_DBG("%s (keys 0x%04x)", bt_addr_le_str(&keys->addr), keys->keys);
 

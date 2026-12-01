@@ -284,7 +284,6 @@ menuconfig SOLN_VID_DVP_JPEG_ENC_EN
     bool "DVP JPEG encoder"
     default n
     depends on SOLN_FBQ_VID_JPEG_LOCAL_EN
-    depends on BSP_IMAGE_SENSOR
     depends on !SOLN_VID_JPEG_ENC_EN
     help
       Enable the DVP line-buffer JPEG encoder pipeline.
@@ -322,7 +321,6 @@ menuconfig SOLN_VID_UVC_JPEG_EN
     bool "USB UVC JPEG input"
     default n
     depends on SOLN_FBQ_VID_JPEG_LOCAL_EN
-    depends on CHERRYUSB_HOST_VIDEO
     depends on !SOLN_VID_JPEG_ENC_EN && !SOLN_VID_DVP_JPEG_ENC_EN
     help
       Enable USB Video Class capture in JPEG format.

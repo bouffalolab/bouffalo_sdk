@@ -17,9 +17,6 @@ sdk_library_add_sources(picolibc/port_tls.c)
 sdk_library_add_sources(picolibc/port_libcpp.c)
 sdk_library_add_sources(picolibc/port_random.c)
 sdk_library_add_sources(picolibc/stdio_streams.c)
-sdk_add_compile_options(
--Wno-error=nonnull-compare
-)
 
 # ##################################################################################################
 # 1.syscall select

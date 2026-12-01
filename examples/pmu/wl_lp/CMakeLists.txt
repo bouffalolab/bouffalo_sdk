@@ -20,7 +20,6 @@ endif()
 #sdk_add_compile_definitions(-DTICKLESS_DEBUG)
 # sdk_add_compile_definitions(-DCONFIG_IRQ_USE_VECTOR)
 sdk_add_compile_definitions(-DCONFIG_RWNX_LWIP)
-sdk_add_compile_definitions(-DconfigEXPECTED_IDLE_TIME_BEFORE_SLEEP=40)
 sdk_add_compile_definitions(-DWPA_SUPPLICANT_CLEANUP_INTERVAL=1800)
 sdk_add_compile_definitions(-DBL_RA_EN=1)
 

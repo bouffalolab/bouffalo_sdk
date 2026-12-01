@@ -38,6 +38,26 @@
 
 extern void log_start(void);
 
+static struct bflb_device_s *button_gpio;
+
+__WEAK int board_button_gpio_init(void)
+{
+    if (button_gpio == NULL) {
+        button_gpio = bflb_device_get_by_name("gpio");
+    }
+    if (button_gpio == NULL) {
+        return -ENODEV;
+    }
+    bflb_gpio_init(button_gpio, GPIO_PIN_33,
+                   GPIO_INPUT | GPIO_PULLDOWN | GPIO_SMT_EN);
+    return 0;
+}
+
+__WEAK uint32_t board_button_pressed(void)
+{
+    return button_gpio != NULL && bflb_gpio_read(button_gpio, GPIO_PIN_33);
+}
+
 extern uint32_t __HeapBase;
 extern uint32_t __HeapLimit;
 extern uint8_t _heap_wifi_start;
@@ -100,8 +120,8 @@ static void ATTR_CLOCK_SECTION __attribute__((noinline, unused)) system_clock_in
 
         /* enable wifi clock */
         GLB_Set_WIFIPLL_Fine_Tune();
-        GLB_PER_Clock_UnGate(GLB_AHB_CLOCK_IP_WIFI_PHY | GLB_AHB_CLOCK_IP_WIFI_MAC_PHY |
-                             GLB_AHB_CLOCK_IP_WIFI_PLATFORM);
+        GLB_PER_Clock_UnGate(GLB_AHB_CLOCK_WIFI_PHY | GLB_AHB_CLOCK_WIFI_MAC_PHY |
+                             GLB_AHB_CLOCK_WIFI_PLATFORM);
     } else if (GLB_CORE_ID_NP == GLB_Get_Core_Type()) {
         CPU_Set_MTimer_CLK(ENABLE, BL_MTIMER_SOURCE_CLOCK_MCU_XCLK,
                            Clock_System_Clock_Get(BL_SYSTEM_CLOCK_WL_XCLK) / 1000000 - 1);
@@ -354,6 +374,20 @@ void bl_show_component_version(void)
         printf("component_version_boot2: %d.%d.%d\r\n", version.x, version.y, version.z);
     }
 }
+
+#ifdef CPU_AP
+void bl_show_chipinfo(void)
+{
+    bflb_efuse_device_info_type device_info;
+    bflb_efuse_get_device_info(&device_info);
+
+    printf("======== chip info ========\r\n");
+    printf("package          %s\r\n", device_info.package_name);
+    printf("flash_info       %s\r\n", device_info.flash_info_name);
+    printf("psram_info       %s\r\n", device_info.psram_info_name);
+    printf("version          0x%x\r\n", (unsigned int)device_info.version);
+}
+#endif
 
 void bflb_show_trim_info(void)
 {
@@ -684,6 +718,7 @@ static void board_services_init(const void *arg)
 #if defined(CONFIG_ANTI_ROLLBACK) && !defined(CONFIG_BOOT2)
     bflb_check_anti_rollback();
 #endif
+    bl_show_chipinfo();
     bl_show_flashinfo();
     putreg32(0xffffffff, GLB_BASE + GLB_CGEN_CFG1_OFFSET);
     putreg32(0xffffffff, GLB_BASE + GLB_CGEN_CFG2_OFFSET);
@@ -732,6 +767,13 @@ static void board_sysinit_finish(const void *arg)
 #endif
 #ifdef CONFIG_BSP_CONSOLE_USB_CDC
     usb_console_init();
+#endif
+#if defined(CPU_AP) && !defined(CONFIG_BOARD_FLASH_INIT_SKIP) && !defined(CONFIG_BOARD_FLASH_LOW_SPEED)
+    uint32_t flash_clock = bflb_clk_get_peripheral_clock(BFLB_DEVICE_TYPE_FLASH, 0);
+    if (flash_clock < 80000000U) {
+        printf("\033[1;31m[WARN] Flash clock did not reach 80 MHz (configured: %u MHz)\033[0m\r\n",
+               (unsigned int)(flash_clock / 1000000U));
+    }
 #endif
 #ifndef CPU_LP
     printf("board init done\r\n");

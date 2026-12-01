@@ -1,6 +1,7 @@
 /* Compile the production wave_player_init() with fault-injected RTOS allocation
  * and hardware stubs. No capture task is scheduled by this host test. */
 #include "wave_player.h"
+#include "dma_mgr.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,6 +21,8 @@ typedef struct { int unused; } cap_msg_t;
 
 static struct {
     struct bflb_device_s *i2s_dev, *i2c_dev, *audac_dev, *auadc_dev, *dma_ch_tx, *dma_ch_rx;
+    dma_mgr_periph_info_t dma_tx_info;
+    dma_mgr_periph_info_t dma_rx_info;
     audio_codec_dev_t play_codec, cap_codec;
     wave_player_backend_t playback_backend, capture_backend;
     uint32_t src_hz, out_hz, cap_hz;
@@ -36,6 +39,8 @@ static struct {
 } g_audio;
 static UBaseType_t playback_task_priority = 3;
 static struct bflb_device_s device;
+static struct bflb_device_s dma_devices[2];
+static bool dma_allocated[2];
 static unsigned allocation_calls, fail_at, hardware_calls, live_objects;
 
 static void *allocate_object(void)
@@ -126,6 +131,38 @@ static void Ring_Buffer_Init(Ring_Buffer_Type *rb, uint8_t *data, size_t bytes,
 }
 static void wave_player_diag_reset(void) { }
 
+int dma_mgr_request(const dma_mgr_request_t *request, struct bflb_device_s **dma)
+{
+    assert(request != NULL && dma != NULL && request->periph == &device);
+    assert(request->event == DMA_MGR_EVENT_TX || request->event == DMA_MGR_EVENT_RX);
+    unsigned index = request->event == DMA_MGR_EVENT_RX;
+    assert(!dma_allocated[index]);
+    dma_allocated[index] = true;
+    *dma = &dma_devices[index];
+    return 0;
+}
+
+int dma_mgr_get_periph_info(const struct bflb_device_s *dma, dma_mgr_periph_info_t *info)
+{
+    assert(info != NULL && (dma == &dma_devices[0] || dma == &dma_devices[1]));
+    unsigned index = dma == &dma_devices[1];
+    assert(dma_allocated[index]);
+    *info = (dma_mgr_periph_info_t){
+        .fifo_addr = 0x100U + index * 4U,
+        .request_id = (uint8_t)index,
+    };
+    return 0;
+}
+
+int dma_mgr_release(struct bflb_device_s *dma)
+{
+    assert(dma == &dma_devices[0] || dma == &dma_devices[1]);
+    unsigned index = dma == &dma_devices[1];
+    assert(dma_allocated[index]);
+    dma_allocated[index] = false;
+    return 0;
+}
+
 /* Generated from wave_player.c by the runner, rather than copying the function. */
 #include "wave_player_init_under_test.h"
 
@@ -133,6 +170,7 @@ static void assert_no_resources(void)
 {
     if (live_objects != 0) fprintf(stderr, "init failure leaked %u RTOS objects\n", live_objects);
     assert(live_objects == 0);
+    assert(!dma_allocated[0] && !dma_allocated[1]);
     assert(g_audio.sem_tx_dma_done == NULL && g_audio.sem_wave_rb_space == NULL);
 #if WAVE_PLAYER_ENABLE_REC
     assert(g_audio.sem_rx_dma_done == NULL && g_audio.cap_queue == NULL && g_audio.cap_task == NULL);
@@ -140,7 +178,9 @@ static void assert_no_resources(void)
 }
 static void release_success(void)
 {
+    assert(dma_mgr_release(g_audio.dma_ch_tx) == 0);
 #if WAVE_PLAYER_ENABLE_REC
+    assert(dma_mgr_release(g_audio.dma_ch_rx) == 0);
     delete_object(g_audio.cap_task);
     delete_object(g_audio.cap_queue);
     delete_object(g_audio.sem_rx_dma_done);
@@ -153,7 +193,6 @@ static void release_success(void)
 int main(void)
 {
     wave_player_hw_cfg_t cfg = {.i2s_dev_name = "i2s0", .i2c_dev_name = "i2c0",
-        .dma_tx_dev_name = "tx", .dma_rx_dev_name = "rx",
         .playback_backend = WAVE_PLAYER_BACKEND_I2S_CODEC,
         .capture_backend = WAVE_PLAYER_BACKEND_I2S_CODEC,
         .playback_task_priority = 7, .capture_task_priority = 7};

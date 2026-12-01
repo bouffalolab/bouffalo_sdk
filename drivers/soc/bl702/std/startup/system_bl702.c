@@ -26,6 +26,7 @@
 #include <arch/risc-v/e24/clic.h>
 
 #include "sysinit.h"
+#include "picolibc_port.h"
 
 void SystemInit(void)
 {
@@ -135,6 +136,11 @@ void System_Post_Init(void)
 {
     PDS_Trim_RC32M();
     HBN_Trim_RC32K();
+
+#ifndef BFLB_BOOT2
+    /* Boot2 does not reserve the boot TLS block in its linker script. */
+    bflb_picolibc_init_boot_tls();
+#endif
 
     sysinit_run_pre_schedule();
 

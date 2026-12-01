@@ -93,6 +93,9 @@ typedef enum {
     AT_MQTT_URI_PARSE_FAILED                     = 0x6050,
     AT_MQTT_IN_DISCONNECTED_STATE                = 0x6051,
     AT_MQTT_HOSTNAME_VERIFY_FAILED               = 0x6052,
+    AT_MQTT_TIMEOUT_READ_FAILED                  = 0x6053,
+    AT_MQTT_TIMEOUT_VALUE_IS_WRONG               = 0x6054,
+    AT_MQTT_CONNECT_TIMEOUT                      = 0x6057,
 } at_mqtt_error_code;
 
 #ifdef __cplusplus

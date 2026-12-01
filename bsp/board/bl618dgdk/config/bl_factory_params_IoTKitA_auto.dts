@@ -316,9 +316,11 @@
             pwr_table_11ax_he80  = <18 18 18 18 18 15 14 13 13 12 11 11>; //MSC0~MSC11
             pwr_table_11ax_he160 = <18 18 18 18 18 15 14 13 12 11 10 10>; //MSC0~MSC11
 
-            pwr_offset = <16 16 16 16 16 16 16 16 16 16 16 16 16 16>;//due to the limit of current DTC, negative value is used. So we work around by adding all the poweroffset with 16.
-            pwr_offset_lp = <16 16 16 16 16 16 16 16 16 16 16 16 16 16>;
+            pwr_offset = <20 20 20 20 20 20 20 20 20 20 20 20 20 20>;//due to the limit of current DTC, negative value is used. So we work around by adding all the poweroffset with 16.
+            pwr_offset_lp = <20 20 20 20 20 20 20 20 20 20 20 20 20 20>;
             //so 14 represents -0.5dBm; 16 represents 0dBm; 20 represents 1dBm;(step is 0.25dBm)
+			pwr_offset_5g = <26 26 26 26 26 26 26 26 26 26 26 26 26 26 26 26 26 26 26 26 26 26 26 26 26 26 26 26>;
+			pwr_offset_5g_lp = <26 26 26 26 26 26 26 26 26 26 26 26 26 26 26 26 26 26 26 26 26 26 26 26 26 26 26 26>;
         };
         rf_temp {
             en_tcal = <0>;
@@ -342,7 +344,11 @@
             pwr_table_ble = <13>; //range:0~15dbm
             pwr_table_bt = <10 8 8>; //BR 1M,EDR 2M,EDR 3M
             pwr_table_zigbee = <13>; //range:0~15dbm
-            pwr_offset = <16 16 16 16 16>; //step is 0.25dBm
+            // DTM channels 5, 15, 23, 31, 37. Step is 0.25 dB.
+            pwr_offset_ant_2g = <20 20 20 20 20>;
+            pwr_offset_ant_2g_lp = <20 20 20 20 20>;
+            pwr_offset_ant_bt = <20 20 20 20 20>;
+            pwr_offset_ant_bt_lp = <20 20 20 20 20>;
         };
     };
     info {

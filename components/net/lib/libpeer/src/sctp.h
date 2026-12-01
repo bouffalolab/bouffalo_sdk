@@ -146,6 +146,9 @@ typedef enum SctpDataPpid {
 
 } SctpDataPpid;
 
+/* Atomic backpressure: the caller must retain the unsent message. */
+#define SCTP_SEND_AGAIN (-3)
+
 #define SCTP_MAX_STREAMS 5
 #define SCTP_TX_HISTORY_SIZE 64
 
@@ -236,7 +239,14 @@ typedef struct Sctp {
   struct SctpRxChunk* rx_head;
   unsigned int rx_count;
   uint32_t rx_tsn_mask;
-  uint8_t rx_sack_pending;
+  uint8_t rx_sack_pending; /* 0 = none, 1 = immediate/retry, 2 = deferred. */
+  uint8_t rx_sack_packets;
+  uint32_t rx_sack_deadline_ms;
+#if CONFIG_SCTP_UNRELIABLE_FLIGHT_WINDOW > 0
+  uint32_t tx_exposed_tsn;
+  uint32_t tx_flight_probe_deadline_ms;
+  uint8_t tx_flight_probe_armed;
+#endif
 #endif
 
   /* datachannel */

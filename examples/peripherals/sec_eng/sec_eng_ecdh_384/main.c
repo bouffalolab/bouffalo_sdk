@@ -95,8 +95,6 @@ int main(void)
     struct bflb_ecdh_s ecdh_handle;
     uint32_t time1, time2;
 
-    board_init();
-
     printf("ECDH 384 Case\r\n");
 
     bflb_sec_ecdh_init(&ecdh_handle, ECP_SECP384R1);

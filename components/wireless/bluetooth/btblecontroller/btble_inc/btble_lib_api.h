@@ -75,6 +75,58 @@ void btble_controller_set_coex_bt_only(void);
 void btble_controller_set_coex_wifi_only(void);
 
 #endif
+#if defined(BL618DG) && defined(CONFIG_BLE_PDS)
+/* A platform driver arms the next matching legacy HCI advertising enable. */
+enum { BTBLE_DIR_WINDOW, BTBLE_DIR_PREPARE };
+enum { BTBLE_DIR_OFF, BTBLE_DIR_APP, BTBLE_DIR_PREPARED, BTBLE_DIR_LP };
+enum { BTBLE_DIR_IDLE, BTBLE_DIR_ACTIVE, BTBLE_DIR_STOPPING, BTBLE_DIR_CONNECTED };
+#define BTBLE_DIR_CONNECTED_RESULT 1
+#define BTBLE_DIR_WINDOW_DONE      2
+#define BTBLE_DIR_WINDOW_SKIPPED   3
+#define BTBLE_DIR_HW_UNCERTAIN    (-1000)
+
+typedef void (*btble_controller_directed_cb_t)(uint32_t generation, uint32_t seq, int result, void *arg);
+typedef struct {
+    uint32_t generation;
+    uint32_t window_us;
+    uint32_t windows;
+    uint32_t missed;
+    uint8_t owner;
+    uint8_t state;
+    uint8_t act_id;
+    uint8_t reserved;
+} btble_controller_directed_status_t;
+typedef struct {
+    uint32_t generation;
+    uint32_t seq;
+    uint32_t missed;
+    uint32_t window_us;
+    uint32_t hs;
+    uint16_t hus;
+    uint8_t op;
+    uint8_t reserved;
+    int result;
+    btble_controller_directed_cb_t done;
+    void *arg;
+} btble_controller_directed_request_t;
+int btble_controller_directed_arm(uint32_t generation, uint32_t window_us,
+                                  const uint8_t peer[6], uint8_t peer_type);
+void btble_controller_directed_disarm(uint32_t generation);
+int btble_controller_directed_request(const btble_controller_directed_request_t *request);
+/* A cancelled PREPARE never reaches LLD and will not call done. */
+bool btble_controller_directed_cancel_queued_prepare(uint32_t generation, uint32_t seq);
+void btble_controller_directed_status_get(btble_controller_directed_status_t *status);
+void btble_controller_directed_callback_set(btble_controller_directed_cb_t cb, void *arg);
+int btble_controller_directed_owner_set(uint8_t expected, uint8_t owner);
+void btble_controller_directed_time_get(uint32_t *hs, uint16_t *hus);
+/* Called by the existing LLD and PM paths, never waits for a task. */
+void btble_controller_directed_event(uint8_t act_id, int result);
+void btble_controller_directed_reset(void);
+/* Request radio wake before reclaiming a directed reservation from LPFW. */
+void btble_controller_directed_request_wakeup(void);
+void btble_controller_directed_return(uint32_t generation, uint32_t windows, uint32_t missed, int result);
+#endif
+
 typedef struct {
     /* BLE EM control structure byte offset. */
     uint16_t cs_off;
@@ -94,6 +146,12 @@ typedef struct {
     uint32_t next_hs;
     /* Next adv prog time in half-microseconds. */
     uint16_t next_hus;
+#if defined(BL618DG) && defined(CONFIG_BLE_PDS)
+    btble_controller_directed_status_t directed;
+    uint32_t maintenance_hs;
+    uint16_t maintenance_hus;
+    uint8_t maintenance_valid;
+#endif
 } btble_controller_lp_fw_adv_info_t;
 
 /*

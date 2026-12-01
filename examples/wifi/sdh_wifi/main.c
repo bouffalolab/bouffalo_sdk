@@ -103,15 +103,9 @@ void app_init_entry(void *param)
 
 int main(void)
 {
-    board_init();
-
     uart0 = bflb_device_get_by_name("uart0");
     shell_init_with_task(uart0);
-
-    vTaskStartScheduler();
-
-    while (1) {
-    }
+    return 0;
 }
 
 static void cmd_scan_card(int argc, char **argv)

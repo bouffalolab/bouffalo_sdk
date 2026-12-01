@@ -947,6 +947,11 @@ void wpa_supplicant_set_state(struct wpa_supplicant *wpa_s,
 	bool update_fils_connect_params = false;
 #endif /* CONFIG_FILS && IEEE8021X_EAPOL */
 
+    /* A new authentication attempt cannot reuse a previous SAE Confirm. */
+    if (state == WPA_DISCONNECTED || state == WPA_AUTHENTICATING ||
+        state == WPA_INTERFACE_DISABLED)
+        wpa_s->sae_auth_completed = false;
+
 	wpa_dbg(wpa_s, MSG_DEBUG, "State: %s -> %s",
 		wpa_supplicant_state_txt(wpa_s->wpa_state),
 		wpa_supplicant_state_txt(state));

@@ -6,6 +6,7 @@
 
 void board_ap_console_gpio_init(void);
 void board_np_console_gpio_init(void);
+void board_lp_console_gpio_init(void);
 void board_uartx_gpio_init(void);
 void board_rs485_gpio_init(void);
 void board_rs485_rxonly_gpio_init(void);

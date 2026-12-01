@@ -14,7 +14,6 @@ int main(void)
     bflb_ef_ctrl_com_trim_t trim;
     int i = 0;
 
-    board_init();
     printf("\r\neFuse read trim value case!\r\n");
 
     efuse_dev = bflb_device_get_by_name("ef_ctrl");

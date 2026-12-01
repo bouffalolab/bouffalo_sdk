@@ -211,6 +211,11 @@ struct hostapd_data {
 	struct dl_list erp_keys; /* struct eap_server_erp_key */
 
 	int parameter_set_count;
+#ifdef CONFIG_MACSW
+	/* Snapshot from the last successfully installed Beacon template. */
+	struct wmm_ac_parameter beacon_wmm_ac[WMM_AC_NUM];
+	bool beacon_wmm_valid;
+#endif
 
 	/* Time Advertisement */
 	u8 time_update_counter;

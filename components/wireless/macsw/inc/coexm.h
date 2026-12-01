@@ -140,6 +140,8 @@ struct coexm_board_ops {
 int coexm_hw_board_register(const struct coexm_board_ops *ops);
 /* Pure startup admission: no RF/MMIO access or board callback required. */
 int coexm_hw_mode_validate(enum coexm_hw_topology topology, enum coex_rf_path path);
+/* Capability only: checks topology/path/band/runtime, without touching hardware. */
+int coexm_hw_plan_supported(const struct coexm_hw_plan *plan);
 bool coexm_hw_auto_enabled(void);
 bool coexm_hw_baseline_ready(void);
 /* Startup-only board identity, without a fabricated connected channel.
@@ -241,6 +243,8 @@ int coexm_rf_path_get(uint8_t *path); // ref @ enum coex_rf_path
 
 /** Apply a resolved hardware plan using the selected chip backend. */
 int coexm_hw_plan_apply(const struct coexm_hw_plan *plan);
+/* Verify an already committed home plan. Never writes hardware or starts PS. */
+int coexm_hw_plan_verify(const struct coexm_hw_plan *expected);
 
 /** Release the plan after applying the selected backend's inactive baseline. */
 int coexm_hw_plan_restore(const struct coexm_hw_plan *plan);

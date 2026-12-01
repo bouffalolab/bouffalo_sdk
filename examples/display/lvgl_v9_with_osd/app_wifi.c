@@ -6,7 +6,6 @@
 #include "task.h"
 
 #include "async_event.h"
-#include "fhost_api.h"
 #include "mm.h"
 #include "wifi_mgmr.h"
 #include "wifi_mgmr_ext.h"
@@ -21,7 +20,6 @@
 #include "lwip/prot/ip4.h"
 #include "lwip/prot/udp.h"
 #include "lwip/netif.h"
-#include "fhost.h"
 #endif
 
 #define DBG_TAG "APP_WIFI"
@@ -39,7 +37,6 @@ static void wifi_event_handler(async_input_event_t ev, void *priv)
     switch (code) {
         case CODE_WIFI_ON_INIT_DONE:
             LOG_I("CODE_WIFI_ON_INIT_DONE\r\n");
-            wifi_mgmr_task_start();
             break;
         case CODE_WIFI_ON_MGMR_DONE:
             LOG_I("CODE_WIFI_ON_MGMR_DONE\r\n");
@@ -90,10 +87,6 @@ void wifi_start_firmware_task(void *param)
 
     LOG_I("Starting wifi ...\r\n");
     async_register_event_filter(EV_WIFI, wifi_event_handler, NULL);
-    wifi_task_create();
-
-    LOG_I("Starting fhost ...\r\n");
-    fhost_init();
 
     vTaskDelete(NULL);
 }
@@ -181,7 +174,7 @@ static nethub_wifi_rx_filter_action_t app_nethub_wifi_rx_filter(nethub_channel_t
 
     /* TCP/UDP replies addressed to this device must reach its sockets. */
     const struct ip_hdr *ip = app_pkt_ip4_hdr(pkt);
-    struct netif *local = (struct netif *)fhost_env.vif[src_channel == NETHUB_CHANNEL_WIFI_AP ? 1 : 0].net_if;
+    struct netif *local = wifi_mgmr_netif_get(src_channel == NETHUB_CHANNEL_WIFI_AP ? MGMR_VIF_AP : MGMR_VIF_STA);
     if (ip != NULL && local != NULL &&
         ip4_addr_cmp(&ip->dest, netif_ip4_addr(local))) {
         return NETHUB_WIFI_RX_FILTER_LOCAL;

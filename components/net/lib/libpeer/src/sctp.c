@@ -90,6 +90,19 @@ static uint32_t sctp_get_checksum(Sctp* sctp, const uint8_t* buf, size_t len) {
 
 static int sctp_send_packet(Sctp* sctp, const uint8_t* packet,
                             size_t packet_size) {
+#if !CONFIG_USE_USRSCTP && CONFIG_SCTP_UNRELIABLE_FLIGHT_WINDOW > 0
+  /* Publish before transport callbacks: reliable sends reserve TSNs before
+   * exposing them, and a synchronous ACK must not acknowledge that reserve. */
+  if (packet_size >= sizeof(SctpHeader) + sizeof(SctpDataChunk) &&
+      packet[sizeof(SctpHeader)] == SCTP_DATA) {
+    uint32_t wire_tsn;
+    memcpy(&wire_tsn, packet + sizeof(SctpHeader) + 4U, sizeof(wire_tsn));
+    uint32_t tsn = ntohl(wire_tsn);
+    if ((int32_t)(tsn - sctp->tx_exposed_tsn) > 0) {
+      sctp->tx_exposed_tsn = tsn;
+    }
+  }
+#endif
   if (sctp->send_packet) {
     return sctp->send_packet(sctp->send_packet_user_data,
                              packet, packet_size);
@@ -130,6 +143,55 @@ typedef struct SctpRxChunk {
 static int sctp_drain_rx(Sctp* sctp);
 static void sctp_compact_rx_prefix(Sctp* sctp);
 static size_t sctp_build_sack(Sctp* sctp);
+
+/* Emit one SACK for the final receive state of a packet. Clear before the
+ * transport callback so an older successful send cannot erase newer work. */
+static void sctp_flush_sack(Sctp* sctp) {
+  size_t length = sctp_build_sack(sctp);
+  SctpHeader* header = (SctpHeader*)sctp->buf;
+  header->source_port = htons(sctp->local_port);
+  header->destination_port = htons(sctp->remote_port);
+  header->verification_tag = sctp->verification_tag;
+  header->checksum = sctp_get_checksum(sctp, sctp->buf, length);
+  sctp->rx_sack_pending = 0;
+  sctp->rx_sack_packets = 0;
+  sctp->rx_sack_deadline_ms = 0;
+  if (sctp_send_packet(sctp, sctp->buf, length) < 0 && sctp->connected) {
+    sctp->rx_sack_pending = 1;
+  }
+}
+
+static void sctp_preserve_prefix_sack(Sctp* sctp) {
+  /* A malformed suffix can return before packet completion. Preserve its
+   * accepted prefix as due-now work without replacing a newer ACK request. */
+  if (!sctp->rx_sack_pending) {
+    sctp->rx_sack_pending = 2;
+    sctp->rx_sack_packets = 0;
+    sctp->rx_sack_deadline_ms = ports_get_epoch_time();
+  }
+}
+
+static void sctp_finish_packet_sack(Sctp* sctp, int immediate) {
+  if (!sctp->connected) {
+    return;
+  }
+  /* A delivery callback may have failed a newer immediate SACK since entry.
+   * Preserve that request's priority over this packet's delayed ACK policy. */
+  if (CONFIG_SCTP_SACK_EVERY_PACKETS == 1 || immediate || sctp->rx_sack_pending == 1) {
+    sctp_flush_sack(sctp);
+    return;
+  }
+  uint32_t now = ports_get_epoch_time();
+  if (!sctp->rx_sack_packets) {
+    sctp->rx_sack_deadline_ms = now + CONFIG_SCTP_SACK_DELAY_MS;
+  }
+  ++sctp->rx_sack_packets;
+  sctp->rx_sack_pending = 2;
+  if (sctp->rx_sack_packets >= CONFIG_SCTP_SACK_EVERY_PACKETS ||
+      (int32_t)(now - sctp->rx_sack_deadline_ms) >= 0) {
+    sctp_flush_sack(sctp);
+  }
+}
 
 #define SCTP_RETRY_BASE_MS 500U
 #define SCTP_RETRY_MAX_DELAY_MS 4000U
@@ -208,16 +270,10 @@ void sctp_poll(Sctp* sctp, uint32_t now_ms) {
     }
     if (sctp->connected && sctp->rx_count < queued) sctp->rx_sack_pending = 1;
   }
-  if (sctp->connected && sctp->rx_sack_pending) {
-    size_t length = sctp_build_sack(sctp);
-    SctpHeader* header = (SctpHeader*)sctp->buf;
-    header->source_port = htons(sctp->local_port);
-    header->destination_port = htons(sctp->remote_port);
-    header->verification_tag = sctp->verification_tag;
-    header->checksum = sctp_get_checksum(sctp, sctp->buf, length);
-    sctp->rx_sack_pending = 0;
-    if (sctp_send_packet(sctp, sctp->buf, length) < 0 && sctp->connected)
-      sctp->rx_sack_pending = 1;
+  if (sctp->connected && sctp->rx_sack_pending &&
+      (sctp->rx_sack_pending == 1 ||
+       (int32_t)(now_ms - sctp->rx_sack_deadline_ms) >= 0)) {
+    sctp_flush_sack(sctp);
   }
   unsigned int budget = 2;
   while (budget--) {
@@ -522,10 +578,25 @@ static void sctp_handle_sack(Sctp* sctp, const SctpSackChunk* sack,
   }
 
   cumulative_tsn_ack = ntohl(sack->cumulative_tsn_ack);
+#if CONFIG_SCTP_UNRELIABLE_FLIGHT_WINDOW > 0
+  if (sctp_tsn_after(cumulative_tsn_ack, sctp->tx_exposed_tsn) ||
+      (!sctp->tx_cumulative_tsn_ack_valid &&
+       sctp_tsn_after(sctp->tx_cumulative_tsn_ack, cumulative_tsn_ack))) {
+    return;
+  }
+#endif
+  /* RFC 9260 6.2.1 D(i): reject reordered SACKs, not equal ACK points. */
+  if (sctp->tx_cumulative_tsn_ack_valid &&
+      sctp_tsn_after(sctp->tx_cumulative_tsn_ack, cumulative_tsn_ack)) {
+    return;
+  }
   if (!sctp->tx_cumulative_tsn_ack_valid ||
       sctp_tsn_after(cumulative_tsn_ack, sctp->tx_cumulative_tsn_ack)) {
     sctp->tx_cumulative_tsn_ack = cumulative_tsn_ack;
     sctp->tx_cumulative_tsn_ack_valid = 1;
+#if CONFIG_SCTP_UNRELIABLE_FLIGHT_WINDOW > 0
+    sctp->tx_flight_probe_armed = 0;
+#endif
     sctp_retire_tx_through(sctp, cumulative_tsn_ack);
     if (sctp->last_forward_tsn_valid &&
         sctp_tsn_at_or_before(sctp->last_forward_tsn,
@@ -663,6 +734,34 @@ int sctp_outgoing_data(Sctp* sctp, char* buf, size_t len, SctpDataPpid ppid, uin
       (sctp->tx_count > SCTP_TX_WINDOW ||
        fragments > SCTP_TX_WINDOW - sctp->tx_count)) return -1;
 
+#if CONFIG_SCTP_UNRELIABLE_FLIGHT_WINDOW > 0
+  if (abandonable && ppid != PPID_CONTROL && fragments > 1U) {
+    uint32_t last = sctp->tsn - 1U;
+    uint32_t outstanding = sctp_tsn_after(last, sctp->tx_cumulative_tsn_ack)
+                               ? last - sctp->tx_cumulative_tsn_ack : 0U;
+    size_t window = CONFIG_SCTP_UNRELIABLE_FLIGHT_WINDOW;
+    /* A legal message larger than the configured flight fits when empty.
+     * The existing message-size and TX-fragment limits still bound it. */
+    if (window < fragments) {
+      window = fragments;
+    }
+    if (outstanding > window - fragments) {
+      uint32_t now = ports_get_epoch_time();
+      if (!sctp->tx_flight_probe_armed) {
+        sctp->tx_flight_probe_armed = 1;
+        sctp->tx_flight_probe_deadline_ms = now + 200U;
+      }
+      if ((int32_t)(now - sctp->tx_flight_probe_deadline_ms) < 0) {
+        return SCTP_SEND_AGAIN;
+      }
+      /* Fresh media, not a retransmission. Recover from a lost tail/SACK
+       * without stalling the association indefinitely. */
+      sctp->tx_flight_probe_deadline_ms = now + 200U;
+    } else {
+      sctp->tx_flight_probe_armed = 0;
+    }
+  }
+#endif
   /* Reserve every fragment before sending any part of a reliable message.
    * Memory/window pressure therefore rejects the entire message atomically. */
   SctpTxPacket* pending = NULL;
@@ -1045,7 +1144,10 @@ static int sctp_drain_rx(Sctp* sctp) {
       continue;
     }
     char* message = discard ? NULL : malloc(size + 1);
-    if (!discard && !message) return 0; /* Keep acknowledged payload until memory recovers. */
+    if (!discard && !message) {
+      /* Retain acknowledged payload and promptly report memory pressure. */
+      return 1;
+    }
     size_t copied = 0;
     uint32_t ppid = ntohl(begin->ppid);
     uint16_t sid = ntohs(begin->sid);
@@ -1118,7 +1220,10 @@ static int sctp_receive_data(Sctp* sctp, const SctpDataChunk* chunk, size_t leng
     --sctp->rx_count;
   }
   SctpRxChunk* saved = malloc(sizeof(*saved) + length);
-  if (!saved) return 0;
+  if (!saved) {
+    /* Refuse this fragment and promptly ACK only the retained state. */
+    return 1;
+  }
   saved->tsn = tsn;
   saved->length = length;
   saved->capacity = length;
@@ -1234,6 +1339,8 @@ void sctp_incoming_data(Sctp* sctp, char* buf, size_t len) {
   size_t length = 0;
   size_t pos = sizeof(SctpHeader);
   int stop_processing = 0;
+  int sack_needed = 0;
+  int sack_immediate = sctp->rx_sack_pending == 1;
   SctpChunkCommon* chunk_common;
   SctpPacket* in_packet = (SctpPacket*)buf;
   SctpPacket* out_packet = (SctpPacket*)sctp->buf;
@@ -1280,13 +1387,39 @@ void sctp_incoming_data(Sctp* sctp, char* buf, size_t len) {
     switch (chunk_common->type) {
       case SCTP_DATA: {
         const SctpDataChunk* data_chunk = (const SctpDataChunk*)(buf + pos);
-        if (chunk_len < sizeof(*data_chunk)) return;
-        if (sctp_receive_data(sctp, data_chunk, chunk_len) < 0) {
+        if (chunk_len < sizeof(*data_chunk)) {
+          return;
+        }
+        int32_t distance = (int32_t)(ntohl(data_chunk->tsn) - sctp->rx_tsn);
+        /* Gaps, duplicates, immediate-ACK requests and DCEP are prompt.
+         * Do not delay across a hole, a receive-window refusal or pressure. */
+        if (!sctp->rx_tsn_valid || distance != 1 || sctp->rx_tsn_mask ||
+            (data_chunk->iube & 8U) || ntohl(data_chunk->ppid) == PPID_CONTROL) {
+          sack_immediate = 1;
+        }
+        if (sctp->rx_count + 2U >= SCTP_RX_WINDOW ||
+            sctp_rx_bytes(sctp) + CONFIG_MTU >= sctp_rx_byte_limit()) {
+          sack_immediate = 1;
+        }
+        int receive_result = sctp_receive_data(sctp, data_chunk, chunk_len);
+        if (receive_result > 0) {
+          sack_immediate = 1;
+        }
+        if (receive_result < 0) {
           sctp_destroy_association(sctp);
           if (sctp->onclose) sctp->onclose(sctp->userdata);
           return;
         }
-        length = sctp_build_sack(sctp);
+        /* Delivery callbacks may synchronously close this association. */
+        if (!sctp->connected) {
+          return;
+        }
+        if (sctp->rx_count + 2U >= SCTP_RX_WINDOW ||
+            sctp_rx_bytes(sctp) + CONFIG_MTU >= sctp_rx_byte_limit()) {
+          sack_immediate = 1;
+        }
+        sack_needed = 1;
+        sctp_preserve_prefix_sack(sctp);
       } break;
       case SCTP_FORWARD_TSN:
         /* Reject malformed input before changing receive state. Errors from
@@ -1299,7 +1432,12 @@ void sctp_incoming_data(Sctp* sctp, char* buf, size_t len) {
           if (sctp->onclose) sctp->onclose(sctp->userdata);
           return;
         }
-        length = sctp_build_sack(sctp);
+        /* FORWARD_TSN can deliver messages through the same callbacks. */
+        if (!sctp->connected) {
+          return;
+        }
+        sack_needed = sack_immediate = 1;
+        sctp_preserve_prefix_sack(sctp);
         break;
       case SCTP_INIT: {
         LOGI("SCTP_INIT");
@@ -1558,6 +1696,9 @@ void sctp_incoming_data(Sctp* sctp, char* buf, size_t len) {
     }
     pos += padded_chunk_len;
   }
+  if (sack_needed) {
+    sctp_finish_packet_sack(sctp, sack_immediate);
+  }
 #endif
 }
 
@@ -1746,7 +1887,14 @@ int sctp_create_association(Sctp* sctp, DtlsSrtp* dtls_srtp) {
 
   sctp->sock = sock;
 #else
+#if CONFIG_SCTP_UNRELIABLE_FLIGHT_WINDOW > 0
+  sctp->tx_cumulative_tsn_ack = sctp->tsn - 1U;
+  sctp->tx_exposed_tsn = sctp->tsn - 1U;
+  sctp->tx_flight_probe_armed = 0;
+  sctp->tx_flight_probe_deadline_ms = 0;
+#else
   sctp->tx_cumulative_tsn_ack = 0;
+#endif
   sctp->last_forward_tsn = 0;
   sctp->forward_tsn_sent = 0;
   sctp->sack_gap_reports = 0;
@@ -1839,6 +1987,13 @@ void sctp_destroy_association(Sctp* sctp) {
     }
     sctp->rx_count = 0;
     sctp->rx_sack_pending = 0;
+    sctp->rx_sack_packets = 0;
+    sctp->rx_sack_deadline_ms = 0;
+#if CONFIG_SCTP_UNRELIABLE_FLIGHT_WINDOW > 0
+    sctp->tx_exposed_tsn = sctp->tsn - 1U;
+    sctp->tx_flight_probe_armed = 0;
+    sctp->tx_flight_probe_deadline_ms = 0;
+#endif
     sctp->rx_tsn_mask = 0;
     sctp->rx_tsn_valid = 0;
     sctp->cookie_issued = 0;

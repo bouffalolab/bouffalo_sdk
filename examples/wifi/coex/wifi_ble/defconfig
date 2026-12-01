@@ -1,12 +1,14 @@
--include $(BL_SDK_BASE)/examples/wifi/defconfig
+CONFIG_WIFI=y
+CONFIG_POSIX = y
+CONFIG_PING = y
+
+ifeq ($(CHIP),bl618dg)
+    CONFIG_WRAM_FOR_AP_SIZE = 0x28000
+endif
 CONFIG_BFLB_LOG =n
-CONFIG_FREERTOS =y
 CONFIG_SHELL =y
-CONFIG_RF =y
 
 # kv storage for ble settings
-CONFIG_BFLB_MTD =y
-CONFIG_PARTITION =y
 CONFIG_LITTLEFS =y
 
 # iperf for coex throughput test
@@ -32,3 +34,7 @@ else ifeq ($(CHIP),bl616cl)
 else
     CONFIG_BTBLECONTROLLER_LIB =ble1m2s1bredr0
 endif
+
+# FreeRTOS kernel settings
+CONFIG_FREERTOS_TLS_POINTERS = 1
+CONFIG_FREERTOS_TLS_DELETE_CALLBACKS = y

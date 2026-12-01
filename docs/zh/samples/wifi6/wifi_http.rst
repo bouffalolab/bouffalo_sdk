@@ -41,7 +41,7 @@ PC 准备
 软件实现
 -----------------------------
 
-更详细的代码请参考 **examples/wifi/sta/wifi_http**
+更详细的代码请参考 **examples/wifi/wifi_sta/http**
 
 编译和烧录
 -----------------------------
@@ -51,7 +51,7 @@ PC 准备
 .. code-block:: bash
    :linenos:
 
-   $ cd examples/wifi/sta/wifi_http
+   $ cd examples/wifi/wifi_sta
    $ make
 
 - 烧录

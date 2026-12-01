@@ -65,8 +65,6 @@ void test_adc_poll(void)
 
 int main(void)
 {
-    board_init();
-
     while (1) {
         test_adc_poll();
         bflb_mtimer_delay_ms(1000);

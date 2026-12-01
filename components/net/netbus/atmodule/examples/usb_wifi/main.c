@@ -56,10 +56,6 @@ int main(void)
 
     uart0 = bflb_device_get_by_name("uart0");
     shell_init_with_task(uart0);
-
-    vTaskStartScheduler();
-
-    while (1) {
-    }
+    return 0;
 }
 

@@ -66,8 +66,6 @@ int main(void)
     uint32_t rtc_val_l = 0;
     uint32_t rtc_val_h = 0;
 
-    board_init();
-
     HBN_32K_Sel(HBN_32K_RC);
 
     // AON_Power_On_Xtal_32K();

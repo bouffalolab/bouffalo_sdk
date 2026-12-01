@@ -26,7 +26,7 @@
 #include "bflb_uart.h"
 #include "bflb_gpio.h"
 #include "bflb_irq.h"
-#include "bflb_dma.h"
+#include "dma_mgr.h"
 #include "bflb_clock.h"
 #if defined(CONFIG_IOT_SDK)
 #include "bl_irq.h"
@@ -47,13 +47,6 @@
  * DEFINES
  *****************************************************************************************
  */
-#if defined(BL618DG)
-#define DMA_RX_NAME                "dma1_ch0"
-#define DMA_TX_NAME                "dma1_ch1"
-#else
-#define DMA_RX_NAME                "dma0_ch2"
-#define DMA_TX_NAME                "dma0_ch3"
-#endif
 
 #define UART_RX_DMA_BUF_SIZE       2048
 
@@ -127,7 +120,9 @@ static struct bflb_rx_cycle_dma g_uart_rx_dma;
 static struct bflb_dma_channel_lli_pool_s rx_llipool[20];
 static struct bflb_dma_channel_lli_pool_s tx_llipool[20];
 static struct bflb_device_s *dma_rx = NULL;
+static dma_mgr_periph_info_t dma_rx_info;
 static struct bflb_device_s *dma_tx = NULL;
+static dma_mgr_periph_info_t dma_tx_info;
 
 static btble_uart_config_t uart_config = {
     .uart_id = BTBLE_UART_DEFAULT_ID,
@@ -178,7 +173,6 @@ static void dma_rx_init(void)
 {
     struct bflb_dma_channel_config_s rx_cfg = {
         .direction = DMA_PERIPH_TO_MEMORY,
-        .src_req = DMA_REQUEST_UART0_RX + 2 * btble_uart->idx,
         .dst_req = DMA_REQUEST_NONE,
         .src_addr_inc = DMA_ADDR_INCREMENT_DISABLE,
         .dst_addr_inc = DMA_ADDR_INCREMENT_ENABLE,
@@ -188,6 +182,7 @@ static void dma_rx_init(void)
         .dst_width = DMA_DATA_WIDTH_8BIT,
     };
 
+    rx_cfg.src_req = dma_rx_info.request_id;
     bflb_dma_channel_init(dma_rx, &rx_cfg);
     bflb_dma_channel_irq_attach(dma_rx, dma_rx_isr, NULL);
 
@@ -208,7 +203,6 @@ static void dma_tx_init(void)
     struct bflb_dma_channel_config_s tx_cfg = {
         .direction = DMA_MEMORY_TO_PERIPH,
         .src_req = DMA_REQUEST_NONE,
-        .dst_req = DMA_REQUEST_UART0_TX + 2 * btble_uart->idx,
         .src_addr_inc = DMA_ADDR_INCREMENT_ENABLE,
         .dst_addr_inc = DMA_ADDR_INCREMENT_DISABLE,
         .src_burst_count = DMA_BURST_INCR1,
@@ -217,6 +211,7 @@ static void dma_tx_init(void)
         .dst_width = DMA_DATA_WIDTH_8BIT,
     };
 
+    tx_cfg.dst_req = dma_tx_info.request_id;
     bflb_dma_channel_init(dma_tx, &tx_cfg);
     bflb_dma_channel_irq_attach(dma_tx, dma_tx_isr, NULL);
 }
@@ -224,8 +219,8 @@ static void dma_tx_init(void)
 static void dma_init(void)
 {
 #if defined(BL618DG)
-    GLB_Set_Peripheral_DMA_CN(GLB_PERI_DMA_UART1_TX, GLB_PERI_DMA_CN_SEL_DMA1);
-    GLB_Set_Peripheral_DMA_CN(GLB_PERI_DMA_UART1_RX, GLB_PERI_DMA_CN_SEL_DMA1);
+
+
 #else
     PERIPHERAL_CLOCK_DMA0_ENABLE();
 #endif
@@ -452,8 +447,39 @@ void btble_uart_init(uint8_t uartid)
         bflb_uart_feature_control(btble_uart, UART_CMD_SET_RTO_VALUE, 0x80);
         bflb_uart_link_txdma(btble_uart, true);
         bflb_uart_link_rxdma(btble_uart, true);
-        dma_rx = bflb_device_get_by_name(DMA_RX_NAME);
-        dma_tx = bflb_device_get_by_name(DMA_TX_NAME);
+        if (!dma_rx) {
+            dma_mgr_request_t request = {
+                .periph = btble_uart,
+                .event = DMA_MGR_EVENT_RX,
+            };
+            int ret = dma_mgr_request(&request, &dma_rx);
+            if (ret == 0) {
+                ret = dma_mgr_get_periph_info(dma_rx, &dma_rx_info);
+                if (ret < 0) {
+                    (void)dma_mgr_release(dma_rx);
+                    dma_rx = NULL;
+                }
+            }
+            if (ret == 0) {
+                request.event = DMA_MGR_EVENT_TX;
+                ret = dma_mgr_request(&request, &dma_tx);
+                if (ret == 0) {
+                    ret = dma_mgr_get_periph_info(dma_tx, &dma_tx_info);
+                    if (ret < 0) {
+                        (void)dma_mgr_release(dma_tx);
+                        dma_tx = NULL;
+                    }
+                }
+            }
+            if (ret < 0) {
+                if (dma_rx) {
+                    (void)dma_mgr_release(dma_rx);
+                    dma_rx = NULL;
+                }
+                printf("UART DMA allocation failed: %d\r\n", ret);
+                return;
+            }
+        }
 
         Ring_Buffer_Init(&uartRB, uartBuf, sizeof(uartBuf), NULL, NULL);
         dma_init();

@@ -433,7 +433,6 @@ int main(void)
 {
     int ch;
 
-    board_init();
     uart0 = bflb_device_get_by_name("uart0");
 
     printf("=== LED Matrix Shell Control ===\r\n");

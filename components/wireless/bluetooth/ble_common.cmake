@@ -1,6 +1,12 @@
 # Include btblecontroller related configurations
 include(${CMAKE_CURRENT_LIST_DIR}/ble_common_readonly.cmake)
 
+set(_freertos_port_in_app OFF)
+if(CHIP MATCHES "^bl(602|702|616|616cl|618dg|702l)$"
+   AND NOT CONFIG_FREERTOS_DISABLE AND NOT CONFIG_BT_CONTROLLER_DISABLE AND NOT CONFIG_LP_HCIUART)
+    set(_freertos_port_in_app ON)
+endif()
+
 # 
 # ifndef CONFIG_FREERTOS_DISABLE
 # CFLAGS   += -DCONFIG_FREERTOS
@@ -78,14 +84,10 @@ sdk_add_compile_definitions(-DCONFIG_BLE)
 # else
 # CONFIG_BT=1
 # CONFIG_BT_A2DP?=1
-# CONFIG_BT_A2DP_SOURCE?=0
 # CONFIG_BT_AVRCP?=1
 # CONFIG_BT_HFP?=1
 # ifeq ($(CONFIG_BT_A2DP),1)
 # CFLAGS += -DCONFIG_BT_A2DP
-# ifeq ($(CONFIG_BT_A2DP_SOURCE),1)
-# CFLAGS += -DCONFIG_BT_A2DP_SOURCE
-# endif
 # endif
 # ifeq ($(CONFIG_BT_AVRCP),1)
 # CFLAGS += -DCONFIG_BT_AVRCP
@@ -107,8 +109,6 @@ sdk_add_compile_definitions(-DCONFIG_BLE)
 # endif
 if(CONFIG_BT_A2DP)
 	sdk_add_compile_definitions(-DCONFIG_BT_A2DP)
-	sdk_add_compile_definitions_ifdef(CONFIG_BT_A2DP_SOURCE -DCONFIG_BT_A2DP_SOURCE)
-	sdk_add_compile_definitions_ifdef(CONFIG_BT_A2DP_SINK -DCONFIG_BT_A2DP_SINK)
 endif()
 sdk_add_compile_definitions_ifdef(CONFIG_BT_AVRCP -DCONFIG_BT_AVRCP)
 sdk_add_compile_definitions_ifdef(CONFIG_BT_HFP -DCONFIG_BT_HFP)
@@ -463,10 +463,6 @@ sdk_add_compile_definitions_ifdef(CONFIG_BT_OAD_SERVER -DCONFIG_BT_OAD_SERVER)
 # CFLAGS += -DCONFIG_BT_OAD_CLIENT
 # endif
 sdk_add_compile_definitions_ifdef(CONFIG_BT_OAD_CLIENT -DCONFIG_BT_OAD_CLIENT)
-# ifeq ($(CONFIG_HOGP_SERVER),1)
-# CFLAGS += -DCONFIG_HOGP_SERVER
-# endif
-sdk_add_compile_definitions_ifdef(CONFIG_HOGP_SERVER -DCONFIG_HOGP_SERVER)
 # ifeq ($(CONFIG_BT_BAS_SERVER),1)
 # CFLAGS += -DCONFIG_BT_BAS_SERVER
 # endif

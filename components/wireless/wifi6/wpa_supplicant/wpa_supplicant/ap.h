@@ -60,6 +60,11 @@ int wpa_supplicant_ap_mac_addr_filter(struct wpa_supplicant *wpa_s,
 void wpa_supplicant_ap_pwd_auth_fail(struct wpa_supplicant *wpa_s);
 int ap_switch_channel(struct wpa_supplicant *wpa_s,
 		      struct csa_settings *settings);
+#ifdef CONFIG_MACSW
+int wpas_ap_edca_set(struct wpa_supplicant *wpa_s, const char *cmd);
+int wpas_ap_edca_get(struct wpa_supplicant *wpa_s,
+		     char *reply, size_t len);
+#endif
 int ap_ctrl_iface_chanswitch(struct wpa_supplicant *wpa_s, const char *txtaddr);
 void wpas_ap_ch_switch(struct wpa_supplicant *wpa_s, int freq, int ht,
 		       int offset, int width, int cf1, int cf2, int finished);

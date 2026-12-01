@@ -15,6 +15,10 @@ extern "C" {
 #endif
 
 bool at_user_cmd_regist(void);
+void at_user_deinit(void);
+void at_user_command_task_started(void);
+void at_user_wake_before_report(void);
+void at_user_sleep_changed(int method, bool sleeping);
 
 #ifdef __cplusplus
 }

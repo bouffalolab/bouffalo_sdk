@@ -46,7 +46,6 @@ int main(void)
 {
     int ret;
 
-    board_init();
     printf("Touch V2 self-capacitance interrupt example\r\n");
 
     ret = touch_gpio_init();

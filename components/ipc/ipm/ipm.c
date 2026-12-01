@@ -4,6 +4,7 @@
 #include <FreeRTOS.h>
 #include <task.h>
 #include "ipm.h"
+#include "hardware/ipc_reg.h"
 #if defined(BL618DG)
 #include "bl618dg_glb.h"
 
@@ -21,7 +22,7 @@ struct ipm_data {
     uint32_t other_core_id;
 };
 
-static uint32_t g_ipc_sync_ack = 0;
+static volatile uint32_t g_ipc_sync_ack = 0;
 
 int ipm_send(ipm_device_t *dev, int wait, uint32_t id, const void *data, int size)
 {
@@ -174,6 +175,25 @@ int ipc_sync_send_wait_ack(uint16_t cmd_code, uint16_t expected_ack, uint32_t ti
     return 0;
 }
 
+/* Publish SUSPEND_ACK only after execution has entered RAM. The whole interval
+ * from that acknowledgement through RESUME_CMD must not fetch Flash code or
+ * constants: the other core may switch the shared Flash controller at once.
+ */
+static void ATTR_TCM_SECTION __attribute__((noinline)) ipc_park_until_resume(uintptr_t incoming, uintptr_t outgoing,
+                                                                             uintptr_t trigger)
+{
+    putreg32(IPC_SYNC_SUSPEND_ACK, outgoing);
+    __asm__ volatile("fence rw, rw" ::: "memory");
+    putreg32(1U << IPC_CHANNEL_MCS, trigger);
+    while (getreg32(incoming) != IPC_SYNC_RESUME_CMD) {
+        __asm__ volatile("nop" ::: "memory");
+    }
+    __asm__ volatile("fence rw, rw" ::: "memory");
+    putreg32(IPC_SYNC_RESUME_ACK, outgoing);
+    __asm__ volatile("fence rw, rw" ::: "memory");
+    putreg32(1U << IPC_CHANNEL_MCS, trigger);
+}
+
 int ipc_sync_isr(void)
 {
     uint32_t cmd = 0;
@@ -186,25 +206,11 @@ int ipc_sync_isr(void)
     switch (cmd) {
         case IPC_SYNC_SUSPEND_CMD: {
             uint32_t flag = bflb_irq_save();
-
-            if (GLB_CORE_ID_NP == GLB_Get_Core_Type()) {
-                *((volatile uint32_t *)IPC_SLAVE_REG_ADDR) = IPC_SYNC_SUSPEND_ACK;
-                bflb_ipc_trig(ipc_cpu0, 1 << IPC_CHANNEL_MCS);
-            } else {
-                *((volatile uint32_t *)IPC_MASTER_REG_ADDR) = IPC_SYNC_SUSPEND_ACK;
-                bflb_ipc_trig(ipc_cpu1, 1 << IPC_CHANNEL_MCS);
-            }
-
-            wait_for_resume();
-
-            if (GLB_CORE_ID_NP == GLB_Get_Core_Type()) {
-                *((volatile uint32_t *)IPC_SLAVE_REG_ADDR) = IPC_SYNC_RESUME_ACK;
-                bflb_ipc_trig(ipc_cpu0, 1 << IPC_CHANNEL_MCS);
-            } else {
-                *((volatile uint32_t *)IPC_MASTER_REG_ADDR) = IPC_SYNC_RESUME_ACK;
-                bflb_ipc_trig(ipc_cpu1, 1 << IPC_CHANNEL_MCS);
-            }
-
+            int is_np = GLB_CORE_ID_NP == GLB_Get_Core_Type();
+            struct bflb_device_s *peer = is_np ? ipc_cpu0 : ipc_cpu1;
+            uintptr_t trigger = peer->reg_base + (peer->sub_idx ? IPC_NP2AP_TRIGGER_OFFSET : IPC_AP2NP_TRIGGER_OFFSET);
+            ipc_park_until_resume(is_np ? IPC_MASTER_REG_ADDR : IPC_SLAVE_REG_ADDR,
+                                  is_np ? IPC_SLAVE_REG_ADDR : IPC_MASTER_REG_ADDR, trigger);
             bflb_irq_restore(flag);
         }
             return 1;

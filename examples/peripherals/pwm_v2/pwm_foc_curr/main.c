@@ -1,7 +1,7 @@
 #include "bflb_mtimer.h"
 #include "bflb_pwm_v2.h"
 #include "bflb_adc.h"
-#include "bflb_dma.h"
+#include "dma_mgr.h"
 #include "bflb_clock.h"
 #include "bflb_gpio.h"
 #include "board.h"
@@ -26,13 +26,13 @@ struct bflb_adc_channel_s adc_chans[] = {
 struct bflb_device_s *pwm;
 struct bflb_device_s *gpio;
 struct bflb_device_s *adc;
-struct bflb_device_s *dma0_ch0;
+struct bflb_device_s *dma_channel;
+static dma_mgr_periph_info_t dma_channel_info;
 struct foc_s foc;
 ATTR_NOCACHE_NOINIT_RAM_SECTION uint32_t adc_val[3];
 struct bflb_dma_channel_lli_pool_s lli[1]; /* max trasnfer size 4064 * 1 */
 struct bflb_dma_channel_lli_transfer_s transfer[1] = {
     {
-        .src_addr = (uint32_t)DMA_ADDR_ADC_RDR,
         .dst_addr = (uint32_t)adc_val,
         .nbytes = sizeof(adc_val) / sizeof(adc_val[0]) * 4,
     },
@@ -44,7 +44,7 @@ void delay(void)
     while (i--) {};
 }
 
-void dma0_ch0_isr(void *arg)
+void dma_channel_isr(void *arg)
 {
     // printf("0x%08X, 0x%08X, 0x%08X\n", adc_val[0], adc_val[1], adc_val[2]);
     foc_hall_calc_angle(&foc.hall);
@@ -57,8 +57,8 @@ void dma0_ch0_isr(void *arg)
     // foc_curr_calc_clark(&foc.curr);
     // foc_curr_calc_park(&foc.curr);
     // foc_curr_filter(&foc);
-    bflb_dma_channel_lli_reload(dma0_ch0, lli, 1, transfer, 1);
-    bflb_dma_channel_start(dma0_ch0);
+    bflb_dma_channel_lli_reload(dma_channel, lli, 1, transfer, 1);
+    bflb_dma_channel_start(dma_channel);
 }
 
 void svpwm_bindto_common_pwm(void)
@@ -105,7 +105,6 @@ void peri_init(void)
     };
     struct bflb_dma_channel_config_s dma_cfg = {
         .direction = DMA_PERIPH_TO_MEMORY,
-        .src_req = DMA_REQUEST_ADC,
         .dst_req = DMA_REQUEST_NONE,
         .src_addr_inc = DMA_ADDR_INCREMENT_DISABLE,
         .dst_addr_inc = DMA_ADDR_INCREMENT_ENABLE,
@@ -128,10 +127,12 @@ void peri_init(void)
     bflb_adc_channel_config(adc, adc_chans, sizeof(adc_chans) / sizeof(adc_chans[0]));
     bflb_adc_link_rxdma(adc, true);
     bflb_adc_feature_control(adc, ADC_CMD_TRIG_BY_PWM, true);
-    bflb_dma_channel_init(dma0_ch0, &dma_cfg);
-    bflb_dma_channel_irq_attach(dma0_ch0, dma0_ch0_isr, NULL);
-    bflb_dma_channel_lli_reload(dma0_ch0, lli, 1, transfer, 1);
-    bflb_dma_channel_start(dma0_ch0);
+    transfer[0].src_addr = dma_channel_info.fifo_addr;
+    dma_cfg.src_req = dma_channel_info.request_id;
+    bflb_dma_channel_init(dma_channel, &dma_cfg);
+    bflb_dma_channel_irq_attach(dma_channel, dma_channel_isr, NULL);
+    bflb_dma_channel_lli_reload(dma_channel, lli, 1, transfer, 1);
+    bflb_dma_channel_start(dma_channel);
     /* config pwm */
     bflb_gpio_init(gpio, APP_PWM_PIN_U_H, GPIO_FUNC_PWM0 | GPIO_ALTERNATE | GPIO_PULLDOWN | GPIO_SMT_EN | GPIO_DRV_1);
     bflb_gpio_init(gpio, APP_PWM_PIN_U_L, GPIO_FUNC_PWM0 | GPIO_ALTERNATE | GPIO_PULLUP | GPIO_SMT_EN | GPIO_DRV_1);
@@ -178,11 +179,22 @@ uint8_t hall_get(void)
 
 int main(void)
 {
-    board_init();
     pwm = bflb_device_get_by_name("pwm_v2_0");
     gpio = bflb_device_get_by_name("gpio");
     adc = bflb_device_get_by_name("adc");
-    dma0_ch0 = bflb_device_get_by_name("dma0_ch0");
+    const dma_mgr_request_t request_dma_channel = { .periph = adc, .event = DMA_MGR_EVENT_RX };
+    int ret_dma_channel = dma_mgr_request(&request_dma_channel, &dma_channel);
+    if (ret_dma_channel == 0) {
+        ret_dma_channel = dma_mgr_get_periph_info(dma_channel, &dma_channel_info);
+        if (ret_dma_channel < 0) {
+            (void)dma_mgr_release(dma_channel);
+            dma_channel = NULL;
+        }
+    }
+    if (ret_dma_channel < 0) {
+        printf("DMA allocation failed: %d\r\n", ret_dma_channel);
+        return ret_dma_channel;
+    }
     foc_hall_install_callback_delay_1us(&foc.hall, delay);
     foc_hall_install_callback_read_hall_pin(&foc.hall, hall_get);
     foc_hall_init(&foc.hall);

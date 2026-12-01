@@ -118,8 +118,6 @@ int main(void)
 {
     uint32_t block_count;
 
-    board_init();
-
     configASSERT((configMAX_PRIORITIES > 4));
 
     _ASSERT_FUNC(0 == bflb_block_pool_create(&block_pool, BLK_SIZE, BFLB_BLOCK_POOL_ALIGN_8, block_pool_memory, BLK_MEMORY_SIZE));
@@ -147,9 +145,5 @@ int main(void)
 #ifdef CONFIG_BFLB_LOG
     log_restart();
 #endif
-
-    vTaskStartScheduler();
-
-    while (1) {
-    }
+    return 0;
 }

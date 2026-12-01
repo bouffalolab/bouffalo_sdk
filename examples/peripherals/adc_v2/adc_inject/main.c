@@ -33,7 +33,6 @@ int main(void)
     bool inject_context_active = false;
     int ret;
 
-    board_init();
     board_adc_gpio_init();
 
     adc = bflb_device_get_by_name(BFLB_NAME_ADC_V2_0);

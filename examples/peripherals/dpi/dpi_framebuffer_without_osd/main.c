@@ -164,7 +164,6 @@ int main(void)
         .framebuffer_addr = (uint32_t)framebuffer_1,
     };
 
-    board_init();
     board_dpi_gpio_init();
 
     framebuffer_init();

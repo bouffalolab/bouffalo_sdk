@@ -1,4 +1,5 @@
 sdk_add_include_directories(include)
+include_directories(fhost/include wifi6_lwip_adapter)
 
 add_subdirectory(wpa_supplicant)
 add_subdirectory(wifi6_lwip_adapter)

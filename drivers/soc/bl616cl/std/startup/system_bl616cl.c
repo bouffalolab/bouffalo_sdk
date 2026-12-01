@@ -7,6 +7,7 @@
 #include "rv_pmp.h"
 
 #include "sysinit.h"
+#include "picolibc_port.h"
 
 /* sf_ctrl_2 */
 #define SF_CTRL_2_OFFSET       (0x70)
@@ -196,6 +197,9 @@ void SystemInit(void)
 
 void System_Post_Init(void)
 {
+    *(volatile uint32_t *)(uintptr_t)0x20000544u |= (1u << 8);
+    *(volatile uint32_t *)(uintptr_t)0x20000580u &= ~(1u << 4);
+
     /* Bootrom not use dcache,so ignore this flush*/
 #ifndef BOOTROM
     csi_dcache_clean();
@@ -209,6 +213,11 @@ void System_Post_Init(void)
 #ifndef CONFIG_FREERTOS
     /* global IRQ enable */
     __enable_irq();
+#endif
+
+#ifndef BFLB_BOOT2
+    /* Boot2 does not reserve the boot TLS block in its linker script. */
+    bflb_picolibc_init_boot_tls();
 #endif
 
     sysinit_run_pre_schedule();

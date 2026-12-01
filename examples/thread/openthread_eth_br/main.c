@@ -321,8 +321,6 @@ int main(void)
 {
     bl_sys_rstinfo_init();
 
-    board_init();
-
     uart0 = bflb_device_get_by_name("uart0");
     shell_init_with_task(uart0);
 
@@ -330,25 +328,14 @@ int main(void)
     board_emac_rmii_gpio_init(0);
     board_emac_mdio_gpio_init(0);
 
-    bflb_mtd_init();
-
-#if defined(BL616)
-    /* Init rf */
-    if (0 != rfparam_init(0, NULL, 0)) {
-        printf("PHY RF init failed!\r\n");
-        return 0;
-    }
-#endif
-
     memset(otbr_getThreadNetif(), 0, sizeof(struct netif));
 
-    tcpip_init(netif_config, NULL);
+    /* TCP/IP is initialized by SYSINIT; create the EMAC netif on its thread. */
+    if (tcpip_callback(netif_config, NULL) != ERR_OK) {
+        LOG_E("Failed to schedule netif configuration\r\n");
+        return -1;
+    }
 
     xTaskCreate(prvInitTask, "init", 1024, NULL, 15, NULL);
-
-    puts("[OS] Starting OS Scheduler...\r\n");
-    vTaskStartScheduler();
-
-    while (1) {
-    }
+    return 0;
 }

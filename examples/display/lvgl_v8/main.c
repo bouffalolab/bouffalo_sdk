@@ -83,16 +83,13 @@ void lvgl_main(void *param)
 
 int main(void)
 {
-    board_init();
-
     LOG_I("LVGL V8 case\r\n");
     LOG_I("LVGL VER: %d.%d.%d\r\n", LVGL_VERSION_MAJOR, LVGL_VERSION_MINOR, LVGL_VERSION_PATCH);
 
 #if defined(CONFIG_FREERTOS)
     xTaskCreate(lvgl_main, (char *)"lvgl", 4096, NULL, configMAX_PRIORITIES - 2, &lvgl_handle);
-    vTaskStartScheduler();
 #else
     lvgl_main(NULL);
 #endif
-    while (1) {}
+    return 0;
 }

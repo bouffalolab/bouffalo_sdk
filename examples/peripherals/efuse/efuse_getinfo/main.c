@@ -13,7 +13,6 @@ int main(void)
 {
     struct bflb_device_s *efuse_dev;
 
-    board_init();
     efuse_dev = bflb_device_get_by_name("ef_ctrl");
     if (NULL == efuse_dev) {
         printf("efuse device driver not found!\r\n");

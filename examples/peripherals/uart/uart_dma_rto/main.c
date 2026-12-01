@@ -1,10 +1,11 @@
 #include "bflb_mtimer.h"
-#include "bflb_dma.h"
+#include "dma_mgr.h"
 #include "bflb_uart.h"
 #include "board.h"
 
 struct bflb_device_s *uartx;
-struct bflb_device_s *dma0_ch0;
+struct bflb_device_s *dma_channel;
+static dma_mgr_periph_info_t dma_channel_info;
 
 #define UART_RX_DMA_BUF_SIZE 4096
 static ATTR_NOCACHE_NOINIT_RAM_SECTION uint8_t uart_rx_dma_buf[UART_RX_DMA_BUF_SIZE];
@@ -24,7 +25,7 @@ void uart_isr(int irq, void *arg)
     }
 }
 
-void dma0_ch0_isr(void *arg)
+void dma_channel_isr(void *arg)
 {
     //printf("dma\r\n");
     bflb_rx_cycle_dma_process(&g_uart_rx_dma, 1);
@@ -44,7 +45,6 @@ void bflb_rx_cycle_dma_copy(uint8_t *data, uint32_t len)
 
 int main(void)
 {
-    board_init();
     board_uartx_gpio_init();
 
     uartx = bflb_device_get_by_name(DEFAULT_TEST_UART);
@@ -66,12 +66,23 @@ int main(void)
 
     bflb_uart_link_rxdma(uartx, true);
 
-    dma0_ch0 = bflb_device_get_by_name("dma0_ch0");
+    const dma_mgr_request_t request_dma_channel = { .periph = uartx, .event = DMA_MGR_EVENT_RX };
+    int ret_dma_channel = dma_mgr_request(&request_dma_channel, &dma_channel);
+    if (ret_dma_channel == 0) {
+        ret_dma_channel = dma_mgr_get_periph_info(dma_channel, &dma_channel_info);
+        if (ret_dma_channel < 0) {
+            (void)dma_mgr_release(dma_channel);
+            dma_channel = NULL;
+        }
+    }
+    if (ret_dma_channel < 0) {
+        printf("DMA allocation failed: %d\r\n", ret_dma_channel);
+        return ret_dma_channel;
+    }
 
     struct bflb_dma_channel_config_s rxconfig;
 
     rxconfig.direction = DMA_PERIPH_TO_MEMORY;
-    rxconfig.src_req = DEFAULT_TEST_UART_DMA_RX_REQUEST;
     rxconfig.dst_req = DMA_REQUEST_NONE;
     rxconfig.src_addr_inc = DMA_ADDR_INCREMENT_DISABLE;
     rxconfig.dst_addr_inc = DMA_ADDR_INCREMENT_ENABLE;
@@ -79,20 +90,21 @@ int main(void)
     rxconfig.dst_burst_count = DMA_BURST_INCR1;
     rxconfig.src_width = DMA_DATA_WIDTH_8BIT;
     rxconfig.dst_width = DMA_DATA_WIDTH_8BIT;
-    bflb_dma_channel_init(dma0_ch0, &rxconfig);
+    rxconfig.src_req = dma_channel_info.request_id;
+    bflb_dma_channel_init(dma_channel, &rxconfig);
 
-    bflb_dma_channel_irq_attach(dma0_ch0, dma0_ch0_isr, NULL);
+    bflb_dma_channel_irq_attach(dma_channel, dma_channel_isr, NULL);
 
     bflb_rx_cycle_dma_init(&g_uart_rx_dma,
-                           dma0_ch0,
+                           dma_channel,
                            rx_llipool,
                            20,
-                           DEFAULT_TEST_UART_DMA_RDR,
+                           dma_channel_info.fifo_addr,
                            uart_rx_dma_buf,
                            UART_RX_DMA_BUF_SIZE,
                            bflb_rx_cycle_dma_copy);
 
-    bflb_dma_channel_start(dma0_ch0);
+    bflb_dma_channel_start(dma_channel);
     bflb_irq_enable(uartx->irq_num);
 
     /* simulate flash operation */

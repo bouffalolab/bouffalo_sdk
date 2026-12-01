@@ -26,7 +26,6 @@
 #include <lwip/tcpip.h>
 #include <lwip/dhcp6.h>
 
-#include <fhost.h>
 #include <wifi_mgmr_ext.h>
 #include <wifi_mgmr_coex.h>
 #include <wifi_mgmr.h>
@@ -101,10 +100,12 @@ static void wifi_event_handler(async_input_event_t ev, void *priv)
      switch (code) {
         case CODE_WIFI_ON_INIT_DONE: {
             LOG_I("[APP] [EVT] %s, CODE_WIFI_ON_INIT_DONE\r\n", __func__);
-            wifi_mgmr_task_start();
 
-            netif_create_ip6_linklocal_address(fhost_to_net_if(MGMR_VIF_STA), 1);
-            ((struct netif *)fhost_to_net_if(MGMR_VIF_STA))->ip6_autoconfig_enabled = 1;
+            struct netif *sta = wifi_mgmr_netif_get(MGMR_VIF_STA);
+            if (sta) {
+                netif_create_ip6_linklocal_address(sta, 1);
+                sta->ip6_autoconfig_enabled = 1;
+            }
         } break;
         case CODE_WIFI_ON_MGMR_DONE: {
             LOG_I("[APP] [EVT] %s, CODE_WIFI_ON_MGMR_DONE\r\n", __func__);
@@ -178,11 +179,6 @@ static void prvInitTask(void *pvParameters)
     memset(otbr_getThreadNetif(), 0, sizeof(struct netif));
     async_register_event_filter(EV_WIFI, wifi_event_handler, NULL);
 
-    wifi_task_create();
-
-    LOG_I("Starting fhost ...\r\n");
-    fhost_init();
-
     LOG_I("Starting Thread ...\r\n");
     otrStart();
 
@@ -191,7 +187,7 @@ static void prvInitTask(void *pvParameters)
 
 otbr_lwip_netif_type_t otbr_getInfraNetif(void)
 {
-    return (otbr_lwip_netif_type_t)fhost_to_net_if(MGMR_VIF_STA);
+    return (otbr_lwip_netif_type_t)wifi_mgmr_netif_get(MGMR_VIF_STA);
 }
 
 void otrAppProcess(ot_system_event_t sevent) 
@@ -286,30 +282,13 @@ int main(void)
     bl_sys_rstinfo_init();
 #endif
 
-    board_init();
-
     uart0 = bflb_device_get_by_name("uart0");
     shell_init_with_task(uart0);
 
-    bflb_mtd_init();
-
-#if defined(BL616)
-    if (0 != rfparam_init(0, NULL, 0)) {
-        printf("PHY RF init failed!\r\n");
-        return 0;
-    }
-#endif
-
-    /* WiFi and LWIP init */
-    tcpip_init(NULL, NULL);
+    /* Wi-Fi and lwIP are initialized by SYSINIT. */
 
     openthread_httpd_init(8081);
 
     xTaskCreate(prvInitTask, "init", 1024, NULL, 15, NULL);
-
-    puts("[OS] Starting OS Scheduler...\r\n");
-    vTaskStartScheduler();
-
-    while (1) {
-    }
+    return 0;
 }

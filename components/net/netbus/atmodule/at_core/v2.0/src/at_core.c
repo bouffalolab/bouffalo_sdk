@@ -12,11 +12,15 @@
 #include <string.h>
 #include <stdbool.h>
 #include <ctype.h>
+#include <errno.h>
+#include <limits.h>
 
 #include "at_main.h"
 #include "at_core.h"
 #include "at_port.h"
+#include "at_user_cmd.h"
 #include "at_base_config.h"
+#include "at_base_sysmsgfilter.h"
 
 #define END_CHAR_NUM 2
 #define END_CHAR "\r\n"
@@ -124,6 +128,21 @@ int at_arg_get_number(const char *arg, int *value)
     return 1;
 }
 
+int at_arg_get_checked_number(const char *arg, int *value)
+{
+    char *end;
+    if (!arg || !value || (*arg != '-' && (*arg < '0' || *arg > '9'))) {
+        return 0;
+    }
+    errno = 0;
+    long number = strtol(arg, &end, 10);
+    if (end == arg || *end || errno == ERANGE || number < INT_MIN || number > INT_MAX) {
+        return 0;
+    }
+    *value = (int)number;
+    return 1;
+}
+
 int at_arg_get_string(const char *arg, char *string, int max)
 {
     if (!arg || !string || max <= 0) {
@@ -143,7 +162,7 @@ int at_arg_get_string(const char *arg, char *string, int max)
     return 1;
 }
 
-static int at_register_command(const at_cmd_struct *cmd)
+static int at_register_command(const at_cmd_struct *cmd, at_func guard)
 {
     int i;
 
@@ -164,7 +183,8 @@ static int at_register_command(const at_cmd_struct *cmd)
                 return 0;
             }
         }
-        at->commands[at->num_commands++] = cmd;
+        at->commands[at->num_commands] = cmd;
+        at->command_guards[at->num_commands++] = guard;
         return 0;
     }
 
@@ -186,8 +206,11 @@ static int at_unregister_command(const at_cmd_struct *cmd)
             int remaining_cmds = at->num_commands - i;
             if (remaining_cmds > 0) {
                 memmove(&at->commands[i], &at->commands[i + 1], (remaining_cmds * sizeof(at_cmd_struct *)));
+                memmove(&at->command_guards[i], &at->command_guards[i + 1],
+                        remaining_cmds * sizeof(at->command_guards[0]));
             }
             at->commands[at->num_commands] = NULL;
+            at->command_guards[at->num_commands] = NULL;
             return 0;
         }
     }
@@ -211,19 +234,59 @@ void at_cmd_syslog(uint32_t error)
     }
 }
 
+/* The command parser supplies non-NULL argument strings, including empty ones. */
+int at_cmd_parse_uint(const char *arg, uint32_t maximum, uint32_t *value)
+{
+    uint32_t number = 0;
+
+    if (!*arg) {
+        return 0;
+    }
+
+    for (; *arg; arg++) {
+        uint32_t digit = (unsigned char)*arg - '0';
+
+        if (digit > 9 ||
+            digit > maximum ||
+            number > (maximum - digit) / 10) {
+            return 0;
+        }
+
+        number = number * 10 + digit;
+    }
+
+    *value = number;
+    return 1;
+}
+
+int at_cmd_recv_exact(uint8_t *data, int length)
+{
+    int received = 0;
+
+    while (received < length) {
+        int count = AT_CMD_DATA_RECV(data + received, length - received);
+
+        if (count <= 0 || count > length - received) {
+            return AT_RESULT_WITH_SUB_CODE(AT_SUB_IO_ERROR);
+        }
+
+        received += count;
+    }
+
+    return AT_RESULT_CODE_OK;
+}
+
 int at_cmd_register(const at_cmd_struct *cmds, int num_cmds)
 {
-    int err;
+    return at_cmd_register_guarded(cmds, num_cmds, NULL);
+}
 
+int at_cmd_register_guarded(const at_cmd_struct *cmds, int num_cmds, at_func guard)
+{
     if (!at || !num_cmds) {
         return -1;
     }
-
-    if ((err = at_register_command(cmds)) != 0) {
-        return err;
-    }
-
-    return 0;
+    return at_register_command(cmds, guard);
 }
 
 int at_cmd_unregister(const at_cmd_struct *cmds, int num_cmds)
@@ -241,7 +304,7 @@ int at_cmd_unregister(const at_cmd_struct *cmds, int num_cmds)
     return 0;
 }
 
-static const at_cmd_struct *at_cmd_lookup(char *name)
+static const at_cmd_struct *at_cmd_lookup(char *name, at_func *guard)
 {
     int i = 0;
     int n = 0;
@@ -252,6 +315,7 @@ static const at_cmd_struct *at_cmd_lookup(char *name)
         cmds = at->commands[n];
         while (cmds->at_name) {
             if (!strcasecmp(cmds->at_name, name)) {
+                *guard = at->command_guards[n];
                 return cmds;
             }
             cmds++;
@@ -267,12 +331,22 @@ static const at_cmd_struct *at_cmd_lookup(char *name)
 static int at_cmd_proc(char *name, at_cmd_type type, int argc, char **argv)
 {
     const at_cmd_struct *cmd = NULL;
+    at_func guard = NULL;
 
-    cmd = at_cmd_lookup(name);
+    cmd = at_cmd_lookup(name, &guard);
+    if (type == AT_CMD_TYPE_SETUP && argc == 0 && (!cmd || !cmd->allow_empty_setup)) {
+        return AT_RESULT_CODE_ERROR;
+    }
     if (!cmd) {
         AT_CORE_PRINTF("not found  ' %s'!\r\n", name);
         at_cmd_syslog(AT_CMD_ERROR_CMD_UNSUPPORT);
         return AT_RESULT_CODE_ERROR;
+    }
+    if (guard) {
+        int ret = guard();
+        if (ret != AT_RESULT_CODE_OK) {
+            return ret;
+        }
     }
 
     if (type == AT_CMD_TYPE_TEST) {
@@ -328,8 +402,6 @@ static int at_cmd_gettype(int equal, int quest, int argc, char **argv)
         type = AT_CMD_TYPE_QUERY;
     }
     else  if (equal && !quest) {
-        if (argc <= 0)
-            return AT_CMD_TYPE_ERROR;
         type = AT_CMD_TYPE_SETUP;
     }
     else {
@@ -408,6 +480,15 @@ static int at_cmd_parse(char *inbuf)
                         argv[argc - 1] = &inbuf[i];
                         inbuf[i] = '\0';
                     }
+                    if (inbuf[i + 1] == '\0') {
+                        if (argc >= AT_CMD_MAX_PARA) {
+                            stat.error = 1;
+                            stat.done = 1;
+                            break;
+                        }
+                        argc++;
+                        argv[argc - 1] = &inbuf[i + 1];
+                    }
                 }
                 else {
                     stat.error = 1;
@@ -435,7 +516,7 @@ static int at_cmd_parse(char *inbuf)
 
             case '\\':
                 if (i < len-1 && stat.inQuote && stat.inArg) {
-                    memcpy(&inbuf[i], &inbuf[i + 1], strlen(&inbuf[i + 1]) + 1);
+                    memmove(&inbuf[i], &inbuf[i + 1], strlen(&inbuf[i + 1]) + 1);
                 }
                 break;
 
@@ -593,6 +674,7 @@ int at_write_data(uint8_t *data, int32_t len)
 
 int at_write_data_without_filter(uint8_t *data, int32_t len)
 {
+    at_user_wake_before_report();
     return at->device_ops.write_data(data, len);
 }
 

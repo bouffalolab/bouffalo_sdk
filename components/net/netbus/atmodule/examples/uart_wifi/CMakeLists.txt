@@ -45,6 +45,6 @@ sdk_set_main_file(main.c)
 sdk_add_flash_partition_image(
     PARTITION media
     FILE ${CMAKE_BINARY_DIR}/build_out/littlefs.bin)
-sdk_set_flash_erase(2)
+sdk_set_flash_erase(1)
 
 project(uart_wifi)

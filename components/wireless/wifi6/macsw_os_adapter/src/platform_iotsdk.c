@@ -4,7 +4,9 @@
 #include <string.h>
 
 #include "platform_al.h"
-#include "cfgmacsw.h"
+#ifdef CONFIG_MACSW_P2P
+#include "wifi_mgmr_ext.h"
+#endif
 #include "wifi_mgmr_coex_internal.h"
 #include "FreeRTOS.h"
 #include "timers.h"
@@ -108,12 +110,12 @@ void platform_post_event(int catalogue, int code1, int code2)
     aos_post_event((uint16_t)catalogue, (uint16_t)code1, (uint16_t)code2);
 }
 
-void platform_post_p2p_event(int code,
-			     const struct cfgmacsw_p2p_event *event)
+#ifdef CONFIG_MACSW_P2P
+void platform_post_wifi_p2p_event(wifi_mgmr_p2p_event_t *event)
 {
-	if (event)
-		platform_post_event(0x0002, code, event->fhost_vif_idx);
+    platform_post_event(0x0002, event->event.code, event->event.value);
 }
+#endif
 
 /**
 ****************************************************************************************

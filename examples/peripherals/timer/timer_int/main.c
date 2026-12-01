@@ -47,7 +47,6 @@ void timer1_isr(int irq, void *arg)
 
 int main(void)
 {
-    board_init();
     printf("Timer basic test\n");
 
     /* timer clk = XCLK/(div + 1 )*/

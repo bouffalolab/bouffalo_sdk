@@ -52,25 +52,10 @@ static void start_main(void *param)
 
 int main(void)
 {
-    board_init();
-
-    bflb_mtd_init();
-
-    if (0 != rfparam_init(0, NULL, 0)) {
-        LOG_E("PHY RF init failed\r\n");
-        return 0;
-    }
-
 #if defined(BOARD_USB_VIA_GPIO)
     board_usb_gpio_init();
 #endif
 
     xTaskCreate(start_main, (char *)"start_task", 2048, NULL, configMAX_PRIORITIES - 1, NULL);
-
-    LOG_I("[OS] start scheduler\r\n");
-    vTaskStartScheduler();
-
-    while (1) {
-        bflb_mtimer_delay_ms(1000);
-    }
+    return 0;
 }

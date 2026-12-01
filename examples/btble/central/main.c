@@ -400,23 +400,13 @@ static void app_start_task(void *pvParameters)
 
 int main(void)
 {
-    board_init();
-
     configASSERT((configMAX_PRIORITIES > 4));
 
     uart0 = bflb_device_get_by_name("uart0");
     shell_init_with_task(uart0);
 
-    bflb_mtd_init();
-    /* ble stack need lfs_kv */
-    lfs_kv_init();
-
     /* RF cold start and the board BT RF path are owned by SYSINIT. */
 
     xTaskCreate(app_start_task, (char *)"app_start", 1024, NULL, configMAX_PRIORITIES - 2, &app_start_handle);
-
-    vTaskStartScheduler();
-
-    while (1) {
-    }
+    return 0;
 }

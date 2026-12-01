@@ -187,8 +187,6 @@ QueueHandle_t queue;
 
 int main(void)
 {
-    board_init();
-
     /*!< uart0 already initialized in bsp/board */
     uart0 = bflb_device_get_by_name("uart0");
     rtc = bflb_device_get_by_name("rtc");
@@ -212,12 +210,7 @@ int main(void)
                                /*!< task handle   */ &task_start));
 
     LOG_I("app start init success\r\n");
-
-    vTaskStartScheduler();
-
-    while (1) {
-        bflb_mtimer_delay_ms(200);
-    }
+    return 0;
 }
 
 void error_handler(void)

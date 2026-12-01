@@ -1421,6 +1421,7 @@ enum mac_ht_oper_prot_val
 #define MAC_EXT_CAPA_MULTIPLE_BSSID_POS         22
 #define MAC_EXT_CAPA_FTM_RESPONDER_POS          70
 #define MAC_EXT_CAPA_FTM_INITIATOR_POS          71
+#define MAC_EXT_CAPA_TWT_RESPONDER_POS          78
 
 /** @} */
 
@@ -2536,6 +2537,7 @@ enum mac_radio_measurement_action {
 #define MAC_ELTID_EXT_HE_OPERATION       36
 #define MAC_ELTID_EXT_UORA               37
 #define MAC_ELTID_EXT_MU_EDCA            38
+#define MAC_ELTID_EXT_NON_INHERITANCE    56
 
 #define MAC_OUI_TYPE_WPA                 1
 #define MAC_OUI_TYPE_WME                 2

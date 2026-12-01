@@ -130,6 +130,50 @@ void PSram_Ctrl_Init(PSRAM_ID_Type PSRAM_ID, PSRAM_Ctrl_Cfg_Type *psramCtrlCfg)
 }
 
 /****************************************************************************/ /**
+ * @brief  Set and verify the DQ0-DQ7 output rough delay
+ *
+ * @param  PSRAM_ID: PSRAM ID
+ *
+ * @param  delay: Encoded output delay, 0xFC for step 6
+ *
+ * @return SUCCESS or ERROR
+ *
+*******************************************************************************/
+BL_Err_Type ATTR_TCM_SECTION PSram_Ctrl_Set_Output_Delay(PSRAM_ID_Type PSRAM_ID, uint8_t delay)
+{
+    uint32_t psram_base;
+    uint32_t ctrl1;
+    uint32_t ctrl2;
+    uint32_t ctrl3;
+
+    if (!IS_PSRAM_ID_TYPE(PSRAM_ID)) {
+        return ERROR;
+    }
+
+    psram_base = PSRAM_CTRL_BASE + (0x1000 * PSRAM_ID);
+    ctrl1 = BL_RD_REG(psram_base, PSRAM_ROUGH_DELAY_CTRL1);
+    ctrl1 = BL_SET_REG_BITS_VAL(ctrl1, PSRAM_REG_ROUGH_SEL_O_ADQ0, delay);
+    ctrl1 = BL_SET_REG_BITS_VAL(ctrl1, PSRAM_REG_ROUGH_SEL_O_ADQ1, delay);
+    ctrl2 = (uint32_t)delay * 0x01010101U;
+    ctrl3 = BL_RD_REG(psram_base, PSRAM_ROUGH_DELAY_CTRL3);
+    ctrl3 = BL_SET_REG_BITS_VAL(ctrl3, PSRAM_REG_ROUGH_SEL_O_ADQ6, delay);
+    ctrl3 = BL_SET_REG_BITS_VAL(ctrl3, PSRAM_REG_ROUGH_SEL_O_ADQ7, delay);
+
+    BL_WR_REG(psram_base, PSRAM_ROUGH_DELAY_CTRL1, ctrl1);
+    BL_WR_REG(psram_base, PSRAM_ROUGH_DELAY_CTRL2, ctrl2);
+    BL_WR_REG(psram_base, PSRAM_ROUGH_DELAY_CTRL3, ctrl3);
+    __asm__ volatile("fence iorw, iorw" ::: "memory");
+
+    if (BL_RD_REG(psram_base, PSRAM_ROUGH_DELAY_CTRL1) != ctrl1 ||
+        BL_RD_REG(psram_base, PSRAM_ROUGH_DELAY_CTRL2) != ctrl2 ||
+        BL_RD_REG(psram_base, PSRAM_ROUGH_DELAY_CTRL3) != ctrl3) {
+        return ERROR;
+    }
+
+    return SUCCESS;
+}
+
+/****************************************************************************/ /**
  * @brief  PSRAM Ctrl request access
  *
  * @param  PSRAM_ID: PSRAM ID

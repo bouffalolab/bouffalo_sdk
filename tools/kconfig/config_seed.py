@@ -88,6 +88,26 @@ def load_kconfig(kconfig_file):
     return Kconfig(kconfig_file, warn_to_stderr=False, suppress_traceback=True)
 
 
+def migrate_macsw_select(kconf, values):
+    choice = kconf.named_choices.get("MACSW_PROFILE")
+    if choice is None or "CONFIG_MACSW_SELECT" not in values:
+        return
+
+    profile = values.pop("CONFIG_MACSW_SELECT").strip("\"'")
+    if not profile:
+        return
+
+    profiles = {sym.name[len("MACSW_"):].lower(): "CONFIG_" + sym.name
+                for sym in choice.syms}
+    if profile not in profiles:
+        raise ValueError("unknown CONFIG_MACSW_SELECT value {!r}; expected one of {}"
+                         .format(profile, ", ".join(profiles)))
+
+    # An explicit choice in the same fragment takes precedence over the old string.
+    if not any(values.get(name) == "y" for name in profiles.values()):
+        values[profiles[profile]] = "y"
+
+
 def write_fragment(lines):
     handle = tempfile.NamedTemporaryFile(
         "w", suffix=".conf", delete=False, encoding="utf-8"
@@ -227,6 +247,13 @@ def main():
     kconf.warn_assign_override = False
     kconf.warn_assign_redun = False
     kconf.warn_assign_undef = True
+
+    try:
+        migrate_macsw_select(kconf, defconfig_values)
+        migrate_macsw_select(kconf, command_values)
+    except ValueError as error:
+        print("Error: {}".format(error), file=sys.stderr)
+        return 1
 
     base_fragment = config_fragment(kconf, defconfig_values)
     override_fragment = config_fragment(kconf, command_values)

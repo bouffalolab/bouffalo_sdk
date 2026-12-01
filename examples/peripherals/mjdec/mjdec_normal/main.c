@@ -56,8 +56,6 @@ void mjdec_isr(int irq, void *arg)
 
 int main(void)
 {
-    board_init();
-
     mjdec = bflb_device_get_by_name("mjdec");
     config.format = YUV_FORMAT;
     config.swap_enable = true;

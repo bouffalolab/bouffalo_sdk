@@ -627,6 +627,11 @@ __UNUSED static const ATTR_TCM_CONST_SECTION struct flash_params_s flash_params[
         .param = flash_secreg_param_winb_80ew_16fw_32jw_32fw_32fv,
     },
     {
+        /*!< W25Q512JV-IQ */
+        .jedec_id = 0x2040ef,
+        .param = flash_secreg_param_winb_80ew_16fw_32jw_32fw_32fv,
+    },
+    {
         /*!< W25Q01JV */
         .jedec_id = 0x2140ef,
         .param = flash_secreg_param_winb_80ew_16fw_32jw_32fw_32fv,
@@ -869,6 +874,21 @@ __UNUSED static const ATTR_TCM_CONST_SECTION struct flash_params_s flash_params[
     {
         /*!< XM25UH32D */
         .jedec_id = 0x164046,
+        .param = flash_secreg_param_gd_wq32e_q128e,
+    },
+    {
+        /*!< UC25IQ32 */
+        .jedec_id = 0x1640b3,
+        .param = flash_secreg_param_gd_wq32e_q128e,
+    },
+    {
+        /*!< UC25IQ64 */
+        .jedec_id = 0x1740b3,
+        .param = flash_secreg_param_gd_wq32e_q128e,
+    },
+    {
+        /*!< UC25IQ128 */
+        .jedec_id = 0x1840b3,
         .param = flash_secreg_param_gd_wq32e_q128e,
     },
 };

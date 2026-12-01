@@ -23,6 +23,7 @@ extern "C" {
 
 #define BLE_GATTC_SRV_MAX_NUM 8
 #define BLE_GATTC_CHAR_MAX_NUM 16
+#define BLE_GATT_ATTR_VALUE_MAX_LEN           512
 
 #define BLE_GATT_SRV_PRIMARY 0x01
 #define BLE_GATT_SRV_SECONDARY 0x00
@@ -84,11 +85,19 @@ typedef struct {
 } ble_scan_rsp_data;
 
 typedef struct {
+    char name[30];
+    char uuid[33];
+    char manufacturer[63];
+    bool include_power;
+} ble_adv_data_ex;
+
+typedef struct {
     ble_work_role work_role;
     char ble_name[29+1];
     ble_adv_param adv_param;
     ble_scan_param scan_param;
     ble_adv_data adv_data;
+    ble_adv_data_ex adv_data_ex;
     ble_scan_rsp_data scan_rsp_data;
     int ble_sec_param;
     int ble_sec_lvl;

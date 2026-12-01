@@ -56,8 +56,6 @@ int main(void)
     uint32_t offset=0;
     uint32_t i=0;
 
-    board_init();
-
     printf("calculate image hash\r\n");
 
     offset=bflb_flash_get_image_offset()-BFLB_FW_IMG_OFFSET+BFLB_FW_LENGTH_OFFSET;

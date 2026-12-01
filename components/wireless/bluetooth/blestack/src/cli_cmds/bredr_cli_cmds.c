@@ -111,7 +111,6 @@ static bool stream_pause = false;
 static void a2dp_chain(struct bt_conn *conn, uint8_t state);
 static void a2dp_stream(uint8_t state);
 
-#if defined(CONFIG_BT_A2DP_SOURCE)
 enum avrcp_stream_action {
     AVRCP_STREAM_ACTION_NONE,
     AVRCP_STREAM_ACTION_PLAY,
@@ -137,6 +136,9 @@ static void avrcp_stream_work_handler(struct k_work *work)
     action = atomic_set(&avrcp_pending_action,
                         AVRCP_STREAM_ACTION_NONE);
 
+    if (bt_dev.br.a2dp_role != BT_A2DP_SOURCE_ROLE) {
+        return;
+    }
     if (!default_conn) {
         printf("Not connected.\n");
         return;
@@ -186,10 +188,12 @@ static void avrcp_playback_status_work_handler(struct k_work *work)
 
 static void avrcp_schedule_playback_status(uint8_t status)
 {
+    if (bt_dev.br.a2dp_role != BT_A2DP_SOURCE_ROLE) {
+        return;
+    }
     atomic_set(&avrcp_pending_playback_status, status);
     k_work_submit(&avrcp_playback_status_work);
 }
-#endif
 #endif
 
 #if defined(BFLB_BREDR_PATCH_A2DP_DISCOVERY_CALLBACK)
@@ -201,7 +205,6 @@ static void a2dp_discovery_probe_complete(struct bt_conn *conn,
 }
 #endif
 
-#if defined(CONFIG_BT_A2DP_SOURCE)
 struct k_thread media_transport;
 static void a2dp_start_cfm(void);
 static void a2dp_suspend_cfm(void);
@@ -239,15 +242,12 @@ static void a2dp_source_test_tone_init(void)
 
     a2dp_source_test_tone_ready = true;
 }
-#endif
 static struct a2dp_callback a2dp_callbacks =
 {
     .chain = a2dp_chain,
     .stream = a2dp_stream,
-#if defined(CONFIG_BT_A2DP_SOURCE)
     .start_cfm = a2dp_start_cfm,
     .suspend_cfm = a2dp_suspend_cfm,
-#endif
 };
 #endif
 
@@ -326,16 +326,15 @@ BT_AVDTP_CLI(set_conf_reject);
 #endif
 
 #if defined(CONFIG_BT_A2DP)
+BT_A2DP_CLI(role);
 BT_A2DP_CLI(connect);
 BT_A2DP_CLI(stats);
 #if defined(BFLB_BREDR_PATCH_A2DP_DISCOVERY_CALLBACK)
 BT_A2DP_CLI(discovery_probe);
 #endif
-#if defined(CONFIG_BT_A2DP_SOURCE)
 BT_A2DP_CLI(discovery);
 BT_A2DP_CLI(suspend);
 BT_A2DP_CLI(resume);
-#endif
 #if defined(BR_EDR_PTS_TEST)
 BT_A2DP_CLI(disconnect);
 BT_A2DP_CLI(start_discovery);
@@ -496,16 +495,15 @@ BT_SPP_CLI(throughput_stop);
     SHELL_CMD_EXPORT_ALIAS(bredr_sdp_client_connect,bredr_sdp_client_connect,"");
     #endif
     #if defined(CONFIG_BT_A2DP)
+    SHELL_CMD_EXPORT_ALIAS(a2dp_role, a2dp_role, "a2dp_role [source|sink]");
     SHELL_CMD_EXPORT_ALIAS(a2dp_connect,a2dp_connect,"");
     SHELL_CMD_EXPORT_ALIAS(a2dp_stats,a2dp_stats,a2dp_stats Parameter:[Null: print once; seconds: periodic dump; 0: stop]);
     #if defined(BFLB_BREDR_PATCH_A2DP_DISCOVERY_CALLBACK)
     SHELL_CMD_EXPORT_ALIAS(a2dp_discovery_probe,a2dp_discovery_probe,"");
     #endif
-    #if defined(CONFIG_BT_A2DP_SOURCE)
     SHELL_CMD_EXPORT_ALIAS(a2dp_discovery,a2dp_start_disc, "");
     SHELL_CMD_EXPORT_ALIAS(a2dp_suspend,a2dp_source_suspend, "");
     SHELL_CMD_EXPORT_ALIAS(a2dp_resume, a2dp_source_resume, "");
-    #endif
     #if defined(BR_EDR_PTS_TEST)
     SHELL_CMD_EXPORT_ALIAS(a2dp_disconnect,a2dp_disconnect,"");
     SHELL_CMD_EXPORT_ALIAS(a2dp_start_discovery,a2dp_start_discovery,"");
@@ -605,16 +603,15 @@ const struct cli_command bredr_cmd_set[] STATIC_CLI_CMD_ATTRIBUTE = {
     #endif
         
     #if defined(CONFIG_BT_A2DP)
+    {"a2dp_role", "a2dp_role [source|sink]", a2dp_role},
     {"a2dp_connect", "", a2dp_connect},
     {"a2dp_stats", "", a2dp_stats},
     #if defined(BFLB_BREDR_PATCH_A2DP_DISCOVERY_CALLBACK)
     {"a2dp_discovery_probe", "", a2dp_discovery_probe},
 	#endif
-	#if defined(CONFIG_BT_A2DP_SOURCE)
     {"a2dp_start_disc", "", a2dp_discovery},
     {"a2dp_source_suspend", "", a2dp_suspend},
     {"a2dp_source_resume", "", a2dp_resume},
-	#endif
     #if defined(BR_EDR_PTS_TEST)
     {"a2dp_disconnect", "", a2dp_disconnect},
     {"a2dp_start_disc", "", a2dp_start_discovery},
@@ -706,7 +703,7 @@ BT_CLI(init)
 #if defined(BFLB_BREDR_PATCH_EXTENDED_INQUIRY_RESULT_CALLBACK)
     bt_br_discovery_result_cb_register(bredr_discovery_result_cb);
 #endif
-#if defined(CONFIG_BT_A2DP_SOURCE)
+#if defined(CONFIG_BT_A2DP)
     atomic_set(&avrcp_pending_action, AVRCP_STREAM_ACTION_NONE);
     k_work_init(&avrcp_stream_work, avrcp_stream_work_handler);
 #if defined(CONFIG_BT_AVRCP)
@@ -794,11 +791,11 @@ static void bredr_connected(struct bt_conn *conn, u8_t err)
 
     printf("bredr connected: %s \r\n", addr);
 
-#if defined(CONFIG_BT_A2DP_SINK)
+#if defined(CONFIG_BT_A2DP)
     /* Sink interoperability: only switch locally initiated ACL connections.
      * Use asynchronous HCI submission from the connection callback.
      */
-    if (auto_role_switch &&
+    if (bt_dev.br.a2dp_role == BT_A2DP_SINK_ROLE && auto_role_switch &&
         atomic_test_bit(conn->flags, BT_CONN_BR_INITIAL_MASTER) &&
         conn->role == BT_CONN_ROLE_MASTER) {
         int ret = bt_conn_br_switch_role(conn, BT_CONN_ROLE_SLAVE);
@@ -1328,7 +1325,6 @@ static void a2dp_chain(struct bt_conn *conn, uint8_t state)
 
     if (state == BT_A2DP_CHAIN_CONNECTED) {
         printf("a2dp connected. \n");
-        stream_pause = false;
     } else if (state == BT_A2DP_CHAIN_DISCONNECTED) {
         printf("a2dp disconnected. \n");
         stream_pause = true;
@@ -1341,24 +1337,19 @@ static void a2dp_stream(uint8_t state)
 
     if (state == BT_A2DP_STREAM_START) {
         printf("a2dp play. \n");
-#if defined(CONFIG_BT_A2DP_SOURCE)
-        stream_pause = false;
+        stream_pause = bt_dev.br.a2dp_role != BT_A2DP_SOURCE_ROLE;
 #if defined(CONFIG_BT_AVRCP)
         avrcp_schedule_playback_status(PLAY_STATUS_PLAYING);
 #endif
-#endif
     } else if (state == BT_A2DP_STREAM_SUSPEND) {
         printf("a2dp stop. \n");
-#if defined(CONFIG_BT_A2DP_SOURCE)
         stream_pause = true;
 #if defined(CONFIG_BT_AVRCP)
         avrcp_schedule_playback_status(PLAY_STATUS_PAUSED);
 #endif
-#endif
     }
 }
 
-#if defined(CONFIG_BT_A2DP_SOURCE)
 static bool media_task_create = false;
 static void media_thread(void *args)
 {
@@ -1415,7 +1406,24 @@ static void a2dp_suspend_cfm(void)
     avrcp_schedule_playback_status(PLAY_STATUS_PAUSED);
 #endif
 }
-#endif
+
+BT_A2DP_CLI(role)
+{
+    if (argc == 1) {
+        uint8_t role = bt_is_ready() ? bt_dev.br.a2dp_role : BT_A2DP_ROLE_NONE;
+        printf("A2DP role: %s\n", role == BT_A2DP_SOURCE_ROLE ? "source" :
+               role == BT_A2DP_SINK_ROLE ? "sink" : "off");
+        return;
+    }
+
+    if (argc != 2 || (strcmp(argv[1], "source") && strcmp(argv[1], "sink"))) {
+        printf("Usage: a2dp_role [source|sink]\n");
+        return;
+    }
+
+    int err = bt_a2dp_register(!strcmp(argv[1], "source") ? BT_A2DP_SOURCE : BT_A2DP_SINK);
+    printf("A2DP role %s: %d\n", argv[1], err);
+}
 
 BT_A2DP_CLI(connect)
 {
@@ -1478,7 +1486,6 @@ BT_A2DP_CLI(discovery_probe)
 }
 #endif
 
-#if defined(CONFIG_BT_A2DP_SOURCE)
 BT_A2DP_CLI(discovery)
 {
     int ret;
@@ -1529,7 +1536,6 @@ BT_A2DP_CLI(resume)
         printf("A2dp resume stream fail. ret(%d)\n",ret);
     }
 }
-#endif
 
 #if defined(BR_EDR_PTS_TEST)
 BT_A2DP_CLI(disconnect)
@@ -1704,11 +1710,12 @@ static void avrcp_chain(struct bt_conn *conn, uint8_t state)
     printf("%s, conn: %p \n", __func__, conn);
 
     if (state == BT_AVRCP_CHAIN_CONNECTED) {
-        #if defined(CONFIG_BT_A2DP_SOURCE)
-        avrcp_send_volume_notification(NULL);
-        #endif
-        #if defined(CONFIG_BT_A2DP_SINK)
-        avrcp_reg_play_status_notification(NULL);
+        #if defined(CONFIG_BT_A2DP)
+        if (bt_dev.br.a2dp_role == BT_A2DP_SOURCE_ROLE) {
+            avrcp_send_volume_notification(NULL);
+        } else if (bt_dev.br.a2dp_role == BT_A2DP_SINK_ROLE) {
+            avrcp_reg_play_status_notification(NULL);
+        }
         #endif
         printf("avrcp connected. \n");
     } else if (state == BT_AVRCP_CHAIN_DISCONNECTED) {
@@ -1746,7 +1753,7 @@ static void avrcp_passthrough_handler(uint8_t released, u8_t option_id)
 static void avrcp_handle_play(void)
 {
     printf("%s\r\n",__func__);
-#if defined(CONFIG_BT_A2DP_SOURCE)
+#if defined(CONFIG_BT_A2DP)
     atomic_set(&avrcp_pending_action, AVRCP_STREAM_ACTION_PLAY);
     k_work_submit(&avrcp_stream_work);
 #endif
@@ -1760,7 +1767,7 @@ static void avrcp_handle_stop(void)
 static void avrcp_handle_pause(void)
 {
     printf("%s\r\n",__func__);
-#if defined(CONFIG_BT_A2DP_SOURCE)
+#if defined(CONFIG_BT_A2DP)
     atomic_set(&avrcp_pending_action, AVRCP_STREAM_ACTION_PAUSE);
     k_work_submit(&avrcp_stream_work);
 #endif

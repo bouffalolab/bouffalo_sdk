@@ -383,9 +383,7 @@ int lwip_emac_start(const lwip_emac_port_cfg_t *port_cfgs, uint8_t port_count)
         board_emac_mdio_gpio_init(port_cfgs[i].mdio_port);
     }
 
-    LOG_I("Initialize lwIP stack\r\n");
-    tcpip_init(NULL, NULL);
-
+    /* TCP/IP is already initialized by SYSINIT; only create the EMAC netifs. */
     memcpy(factory_mac, default_mac, sizeof(factory_mac));
 #if !defined(BL702)
     /* Read the factory MAC address on chips that provide this API. */

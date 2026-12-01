@@ -10,7 +10,6 @@
 #include "bl_fw_api.h"
 #include "wifi_mgmr_ext.h"
 #include "wifi_mgmr.h"
-#include "fhost_api.h"
 
 #include "bflb_irq.h"
 #include "bflb_mtimer.h"
@@ -127,6 +126,19 @@ void bt_enable_cb(int err)
 {
     if (!err) {
         bt_addr_le_t bt_addr;
+#if defined(CONFIG_BT_GAP_PERIPHERAL_PREF_PARAMS)
+        /* 22.5 ms interval, peripheral latency 98, supervision timeout 10 s. */
+        struct bt_le_conn_param pref_params = {
+            .interval_min = 18,
+            .interval_max = 18,
+            .latency = 98,
+            .timeout = 1000,
+        };
+        int ret = bt_conn_set_peripheral_pref_params(&pref_params);
+        if (ret != 0) {
+            printf("Set BLE preferred connection parameters failed: %d\r\n", ret);
+        }
+#endif
         bt_get_local_public_address(&bt_addr);
         printf("BD_ADDR:(MSB)%02x:%02x:%02x:%02x:%02x:%02x(LSB) \r\n",
                 bt_addr.a.val[5], bt_addr.a.val[4], bt_addr.a.val[3], bt_addr.a.val[2], bt_addr.a.val[1], bt_addr.a.val[0]);
@@ -137,7 +149,7 @@ void bt_enable_cb(int err)
 #endif
 static void bluetooth_start_task(void *pvParameters)
 {
-#if defined(BL618DG)
+#if defined(BL618DG) && defined(CFG_BLE_ENABLE)
     bt_addr_le_t addr;
 #endif
     app_clock_init();
@@ -211,13 +223,7 @@ static void wifi_start_firmware_task(void *pvParameters)
 
     async_register_event_filter(EV_WIFI, wifi_event_handler, NULL);
 
-    wifi_task_create();
-
     vTaskDelay(500);
-
-    LOG_I("Starting fhost ...\r\n");
-
-    fhost_init();
 
     vTaskDelete(NULL);
 }
@@ -232,7 +238,6 @@ void wifi_event_handler(async_input_event_t ev, void *priv)
      switch (code) {
         case CODE_WIFI_ON_INIT_DONE: {
             LOG_I("[APP] [EVT] %s, CODE_WIFI_ON_INIT_DONE\r\n", __func__);
-            wifi_mgmr_task_start();
         } break;
         case CODE_WIFI_ON_MGMR_DONE: {
             LOG_I("[APP] [EVT] %s, CODE_WIFI_ON_MGMR_DONE\r\n", __func__);
@@ -626,17 +631,12 @@ static void proc_hellow_entry(void *pvParameters)
 }
 #endif
 
-void tcpip_init_done(void *arg)
-{
-}
-
 int main(void)
 {
 #if !defined(BL618DG)
     uint8_t soc_v, rt_v, aon_v;
 #endif
 
-    board_init();
     uart0 = bflb_device_get_by_name("uart0");
     extern int wl_ble_cmd_init(void);
     if (wl_ble_cmd_init() != 0) {
@@ -653,17 +653,8 @@ int main(void)
 #endif
 
     HBN_Enable_RTC_Counter();
-#if !defined(BL618DG)
-    pm_rc32k_auto_cal_init();
-#endif
-
-    bflb_mtd_init();
-    lfs_kv_init();
-
-    pm_sys_init();
 
 #ifdef CONFIG_LPAPP
-    bl_lp_init(); //wifi lowpower
     bl_lp_sys_callback_register(lp_enter, NULL, lp_exit, NULL);
 #endif
 #if defined(CONFIG_CLOCK_SOURCE_EF_PARAM) && CONFIG_CLOCK_SOURCE_EF_PARAM
@@ -676,15 +667,6 @@ extern int bl_sys_em_config(void);
     bl_sys_em_config();
 #endif
 
-    if (0 != rfparam_init(0, NULL, 0)) {
-        LOG_I("PHY RF init failed!\r\n");
-        return 0;
-    }
-
-    LOG_I("PHY RF init success!\r\n");
-
-    tcpip_init(tcpip_init_done, NULL);
-
 #if 0
     printf("[OS] Starting proc_hellow_entry task...\r\n");
     xTaskCreate(proc_hellow_entry, (char*)"hellow", 512, NULL, 10, NULL);
@@ -692,8 +674,5 @@ extern int bl_sys_em_config(void);
 
     xTaskCreate(wifi_start_firmware_task, "wifi init", 1024, NULL, 27, NULL);
     xTaskCreate(bluetooth_start_task, (char *)"bluetooth_start", 1024, NULL, 15, &bluetooth_start_handle);
-    vTaskStartScheduler();
-
-    while (1) {
-    }
+    return 0;
 }

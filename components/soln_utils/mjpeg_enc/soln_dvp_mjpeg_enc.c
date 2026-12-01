@@ -25,8 +25,8 @@
 #define DBG_TAG "SOLN_DVP_MJPEG"
 #include "log.h"
 
-#if !defined(BL616) && !defined(BL616CL)
-#error "This example code is only for BL616 and BL616CL"
+#if !defined(BL616) && !defined(BL616CL) && !defined(BL618DG)
+#error "This example code is only for BL616, BL616CL and BL618DG"
 #endif
 
 #define DVP_ISR_NOTIFY_INDEX  (0)
@@ -297,8 +297,13 @@ int soln_dvp_mjpeg_enc_task_init(uint8_t quality)
         return ret;
     }
 
-    /* creat record  */
-    xTaskCreate(dvp_mjpeg_enc_task, (char *)"dvp_mjpeg_enc_task", 384, NULL, 30, &dvp_mjpeg_enc_task_hd);
+    if (xTaskCreate(dvp_mjpeg_enc_task, (char *)"dvp_mjpeg_enc_task", 384, NULL, 30,
+                    &dvp_mjpeg_enc_task_hd) != pdPASS) {
+        bflb_irq_disable(cam0->irq_num);
+        bflb_irq_disable(mjpeg_enc_dev->irq_num);
+        LOG_E("Failed to create DVP MJPEG encoder task\r\n");
+        return -1;
+    }
 
     return 0;
 }

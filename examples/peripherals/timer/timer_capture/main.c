@@ -257,7 +257,6 @@ void timer_capture_init()
 int main(void)
 {
     int ch;
-    board_init();
     printf("Timer capture test\n");
     uart0 = bflb_device_get_by_name("uart0");
 

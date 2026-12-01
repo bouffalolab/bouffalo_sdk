@@ -111,7 +111,6 @@ void mjdec_isr(int irq, void *arg)
 int main(void)
 {
     uint8_t ret = 0;
-    board_init();
 
     mjdec = bflb_device_get_by_name("mjdec");
     ret = parse_sof0(jpeg_buffer, &X, &Y, &YUV_FORMAT, &header_skip);

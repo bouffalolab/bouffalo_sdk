@@ -16,8 +16,6 @@ static int factorial(int n)
 
 int main(void)
 {
-    board_init();
-
     char message[] = "hellokszhdfoiasjdkjnskjxnvuiolashdfoinaskjldfnvklasjhdfi213489o71234589073298dfl;asjdlfnkjzxncvhasdlkfljhasjkldjhnvjkaslndfvkljashdlifhui";
 
     /*!< All DBG macros will return the variables passed in */

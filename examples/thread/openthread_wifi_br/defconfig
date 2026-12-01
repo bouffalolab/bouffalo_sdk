@@ -1,9 +1,13 @@
--include $(BL_SDK_BASE)/examples/wifi/defconfig
+CONFIG_WIFI=y
+CONFIG_SHELL = y
+CONFIG_PING = y
 
-CONFIG_MBEDTLS_ECC_USE_HW    =y
+ifeq ($(CHIP),bl618dg)
+    CONFIG_WRAM_FOR_AP_SIZE = 0x28000
+endif
+
 CONFIG_POSIX                 =n
 
-CONFIG_BFLB_MTD              =y
 CONFIG_LITTLEFS              =y
 
 # thread
@@ -15,7 +19,6 @@ CONFIG_LMAC154_DBG_ALL       =n
 CONFIG_OTBR                  =y
 CONFIG_IPV6                  =y
 CONFIG_COREDUMP              =y
-CONFIG_PARTITION             =y
 
 CONFIG_MBEDTLS_PLATFORM_NO_SYSTEM_ALLOCATOR =y
 
@@ -28,3 +31,6 @@ CONFIG_MBEDTLS_DTLS                         =y
 CONFIG_MBEDTLS_SSL_DTLS_CONNECTION_ID       =y
 CONFIG_MBEDTLS_CMAC                         =y
 endif
+
+# FreeRTOS kernel settings
+CONFIG_FREERTOS_TICK_HOOK = y

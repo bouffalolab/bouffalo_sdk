@@ -203,6 +203,9 @@
  * @param resolution_x   CAM resolution x
  * @param resolution_y   CAM resolution y
  * @param h_blank        CAM Hsync blank
+ * @param dvp_fifo_threshold DVP line-output FIFO threshold; 0 selects the automatic calculation.
+ *                           Nonzero values must fit the hardware field and be at least 2.
+ *                           Ignored on BL702.
  * @param pixel_clock    CAM pixel clock
  * @param with_mjpeg     CAM with mjpeg or not
  * @param input_source   CAM input source, use @ref CAM_INPUT_SOURCE
@@ -215,6 +218,7 @@ struct bflb_cam_config_s {
     uint16_t resolution_x;
     uint16_t resolution_y;
     uint16_t h_blank;
+    uint16_t dvp_fifo_threshold;
     uint32_t pixel_clock;
     bool with_mjpeg;
     uint8_t input_source;

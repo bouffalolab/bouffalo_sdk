@@ -15,7 +15,6 @@ int main(void)
     uint8_t read_data[256];
     int ret;
 
-    board_init();
     board_i2c0_gpio_init();
 
     i2c0 = bflb_device_get_by_name("i2c0");

@@ -1,5 +1,25 @@
 mainmenu "SDK Configuration"
 
+config FREERTOS_MAX_PRIORITIES
+    default 32 if LWIP
+    default 7
+
+config FREERTOS_TIMER_QUEUE_LENGTH
+    default 16 if LWIP
+    default 4
+
+config FREERTOS_TIMER_TASK_STACK_DEPTH
+    default 1024 if LWIP
+    default FREERTOS_MINIMAL_STACK_SIZE
+
+config FREERTOS_TLS_POINTERS
+    default 1 if LWIP
+    default 0
+
+config FREERTOS_TLS_DELETE_CALLBACKS
+    default y if LWIP
+    default n
+
 source "$BL_SDK_BASE/Kconfig"
 
 config LVGL_V9_WITH_OSD_USB_VIDEO

@@ -34,7 +34,6 @@
 
 #include "wifi_mgmr_ext.h"
 #ifndef BL602
-#include "fhost_api.h"
 #include "wifi_mgmr.h"
 #endif
 
@@ -89,11 +88,6 @@ static rf_ota_wifi_config_t saved_wifi_config;
 
 extern void shell_init_with_task(struct bflb_device_s *shell);
 extern void wifi_event_handler(async_input_event_t ev, void *priv);
-#ifdef BL602
-extern void wifi_task_create(void);
-extern int fhost_init(void);
-extern int wifi_mgmr_task_start(void);
-#endif
 
 /****************************************************************************
  * Private Function Prototypes
@@ -310,13 +304,6 @@ void wifi_start_firmware_task(void *param)
 
     async_register_event_filter(EV_WIFI, wifi_event_handler, NULL);
 
-    wifi_task_create();
-
-    LOG_I("Starting fhost ...\r\n");
-#ifndef BL602
-    fhost_init();
-#endif
-
     vTaskDelete(NULL);
 }
 
@@ -327,7 +314,6 @@ void wifi_event_handler(async_input_event_t ev, void *priv)
     switch (code) {
         case CODE_WIFI_ON_INIT_DONE: {
             LOG_I("[APP] [EVT] %s, CODE_WIFI_ON_INIT_DONE\r\n", __func__);
-            wifi_mgmr_task_start();
         } break;
         case CODE_WIFI_ON_MGMR_DONE: {
             LOG_I("[APP] [EVT] %s, CODE_WIFI_ON_MGMR_DONE\r\n", __func__);
@@ -378,27 +364,12 @@ void wifi_event_handler(async_input_event_t ev, void *priv)
 
 int main(void)
 {
-    board_init();
-
     uart0 = bflb_device_get_by_name("uart0");
     shell_init_with_task(uart0);
 
-    bflb_mtd_init();
-    if (lfs_kv_init() == LFS_KV_OK) {
-        wifi_storage_ready = true;
-        rf_ota_wifi_config_load();
-    } else {
-        LOG_E("WiFi configuration storage init failed.\r\n");
-    }
-
-    if (0 != rfparam_init(0, NULL, 0)) {
-        LOG_I("PHY RF init failed!\r\n");
-        return 0;
-    }
-
-    LOG_I("PHY RF init success!\r\n");
-
-    tcpip_init(NULL, NULL);
+    /* The KV store is mounted by SYSINIT before main(). */
+    wifi_storage_ready = true;
+    rf_ota_wifi_config_load();
 
     if (xTaskCreate(rf_ota_wifi_config_task, "wifi config", 1024, NULL, 9, &wifi_config_task_handle) != pdPASS) {
         LOG_E("Failed to create WiFi config task.\r\n");
@@ -406,9 +377,5 @@ int main(void)
     }
 
     xTaskCreate(wifi_start_firmware_task, "wifi init", 1024, NULL, 10, NULL);
-
-    vTaskStartScheduler();
-
-    while (1) {
-    }
+    return 0;
 }

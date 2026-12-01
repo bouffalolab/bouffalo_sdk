@@ -1,5 +1,5 @@
 #include "bflb_mtimer.h"
-#include "bflb_dma.h"
+#include "dma_mgr.h"
 #include "board.h"
 #include "bflb_wo.h"
 
@@ -27,7 +27,6 @@ struct bflb_wo_cfg_s cfg = {
 struct bflb_dma_channel_config_s dma_cfg = {
     .direction = DMA_MEMORY_TO_PERIPH,
     .src_req = DMA_REQUEST_NONE,
-    .dst_req = DMA_REQUEST_WO,
     .src_addr_inc = DMA_ADDR_INCREMENT_ENABLE,
     .dst_addr_inc = DMA_ADDR_INCREMENT_DISABLE,
     .src_burst_count = DMA_BURST_INCR8,
@@ -36,7 +35,8 @@ struct bflb_dma_channel_config_s dma_cfg = {
     .dst_width = DMA_DATA_WIDTH_16BIT,
 };
 
-struct bflb_device_s *dma0_ch0;
+struct bflb_device_s *dma_channel;
+static dma_mgr_periph_info_t dma_channel_info;
 static ATTR_NOCACHE_RAM_SECTION struct bflb_dma_channel_lli_pool_s llipool[1];
 static ATTR_NOCACHE_RAM_SECTION struct bflb_dma_channel_lli_transfer_s transfers[1];
 
@@ -72,25 +72,37 @@ void rgb_to_buff(uint32_t *rgb, uint16_t *buff, uint32_t len, uint8_t pin)
 
 int main(void)
 {
-    board_init();
     wo = bflb_device_get_by_name("wo");
     bflb_wo_init(wo, &cfg);
     bflb_wo_pin_init(wo, PIN_USE, WO_MODE_WRITE);
     bflb_wo_enable_dma(wo);
-    dma0_ch0 = bflb_device_get_by_name("dma0_ch0");
-    bflb_dma_channel_tcint_mask(dma0_ch0, 1);
+    const dma_mgr_request_t request_dma_channel = { .periph = wo, .event = DMA_MGR_EVENT_TX };
+    int ret_dma_channel = dma_mgr_request(&request_dma_channel, &dma_channel);
+    if (ret_dma_channel == 0) {
+        ret_dma_channel = dma_mgr_get_periph_info(dma_channel, &dma_channel_info);
+        if (ret_dma_channel < 0) {
+            (void)dma_mgr_release(dma_channel);
+            dma_channel = NULL;
+        }
+    }
+    if (ret_dma_channel < 0) {
+        printf("DMA allocation failed: %d\r\n", ret_dma_channel);
+        return ret_dma_channel;
+    }
+    bflb_dma_channel_tcint_mask(dma_channel, 1);
     transfers[0].src_addr = (uint32_t)buff;
-    transfers[0].dst_addr = DMA_ADDR_WO_TDR;
+    transfers[0].dst_addr = dma_channel_info.fifo_addr;
     transfers[0].nbytes = BUFF_LEN * sizeof(uint16_t);
 
     while (1) {
         rgb_water();
         rgb_to_buff(rgb, buff, LED_NUM, PIN_USE);
         // bflb_wo_push_fifo(buff, BUFF_LEN);
-        bflb_dma_channel_init(dma0_ch0, &dma_cfg);
-        bflb_dma_channel_lli_reload(dma0_ch0, llipool, 1, transfers, 1);
-        bflb_dma_channel_start(dma0_ch0);
+        dma_cfg.dst_req = dma_channel_info.request_id;
+        bflb_dma_channel_init(dma_channel, &dma_cfg);
+        bflb_dma_channel_lli_reload(dma_channel, llipool, 1, transfers, 1);
+        bflb_dma_channel_start(dma_channel);
         arch_delay_ms(500);
-        bflb_dma_channel_stop(dma0_ch0);
+        bflb_dma_channel_stop(dma_channel);
     }
 }

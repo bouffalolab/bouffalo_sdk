@@ -15,14 +15,12 @@
 #include <FreeRTOS.h>
 #include <timers.h>
 #include "wifi_mgmr.h"
+#include "wifi_mgmr_ext.h"
+#include "async_event.h"
 #include "at_wifi_main.h"
-#ifndef CONFIG_WL80211
-#include "fhost.h"
-#endif
 #include "at_main.h"
 
 /* External function declarations */
-extern net_al_if_t fhost_to_net_if(uint8_t fhost_vif_idx);
 extern int at_wifi_main_init(void);
 
 int wifi_mgmr_sta_mac_set(uint8_t mac[6])
@@ -94,7 +92,7 @@ static void _wifi_fhost_event_cb(void *private_data, uint32_t code)
 
 struct netif *at_wifi_netif_get(uint8_t vif_idx)
 {
-    return fhost_to_net_if(vif_idx);
+    return wifi_mgmr_netif_get(vif_idx);
 }
 
 

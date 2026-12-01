@@ -6,7 +6,7 @@
  */
 #include "bus/spi/display_spi.h"
 #include "bflb_spi.h"
-#include "bflb_dma.h"
+#include "dma_mgr.h"
 #include <stddef.h>
 
 /* The core hands out &bus->base and this backend casts it back: base has to stay the first member */
@@ -47,7 +47,7 @@ static void spi_dma_config(display_spi_bus_t *bus, uint8_t width)
     struct bflb_dma_channel_config_s dma_cfg = {
         .direction = DMA_MEMORY_TO_PERIPH,
         .src_req = DMA_REQUEST_NONE,
-        .dst_req = DMA_REQUEST_SPI0_TX,
+        .dst_req = bus->dma_info.request_id,
         .src_addr_inc = DMA_ADDR_INCREMENT_ENABLE,
         .dst_addr_inc = DMA_ADDR_INCREMENT_DISABLE,
         .src_burst_count = DMA_BURST_INCR4,
@@ -59,11 +59,6 @@ static void spi_dma_config(display_spi_bus_t *bus, uint8_t width)
     if (bus->dma_width == width) {
         return; /* already programmed */
     }
-#if defined(DMA_REQUEST_SPI1_TX)
-    if (bus->spi->idx == 1) {
-        dma_cfg.dst_req = DMA_REQUEST_SPI1_TX;
-    }
-#endif
     bflb_dma_channel_init(bus->dma, &dma_cfg);
     /* channel_init() enables TC again; keep it masked until write_dma starts this transfer. */
     bflb_dma_channel_tcint_mask(bus->dma, true);
@@ -119,19 +114,22 @@ static int spi_init(display_bus_t *base)
     bus->dma = NULL;
     bus->dma_width = DMA_WIDTH_UNKNOWN;
     if (use_dma) {
-        bus->dma = bflb_device_get_by_name(bus->cfg.dma);
-        if (!bus->dma) {
-            return -ENODEV;
+        const dma_mgr_request_t request = { .periph = bus->spi, .event = DMA_MGR_EVENT_TX };
+        int ret = dma_mgr_request(&request, &bus->dma);
+        if (ret == 0) {
+            ret = dma_mgr_get_periph_info(bus->dma, &bus->dma_info);
+            if (ret < 0) {
+                (void)dma_mgr_release(bus->dma);
+                bus->dma = NULL;
+            }
         }
-        bus->tx_fifo_addr = DMA_ADDR_SPI0_TDR;
-#if defined(DMA_ADDR_SPI1_TDR)
-        if (bus->spi->idx == 1) {
-            bus->tx_fifo_addr = DMA_ADDR_SPI1_TDR;
+        if (ret < 0) {
+            bflb_spi_deinit(bus->spi);
+            return ret;
         }
-#endif
-    spi_dma_config(bus, DMA_DATA_WIDTH_32BIT);
+        spi_dma_config(bus, DMA_DATA_WIDTH_32BIT);
         bflb_dma_channel_irq_attach(bus->dma, spi_dma_isr, bus);
-    /* irq_attach() unmasks TC; no transfer is active during initialization. */
+        /* irq_attach() unmasks TC; no transfer is active during initialization. */
         bflb_dma_channel_tcint_mask(bus->dma, true);
     }
     if (bus->cfg.func_init) {
@@ -146,8 +144,14 @@ static void spi_deinit(display_bus_t *base)
     display_spi_bus_t *bus = to_spi_bus(base);
 
     if (bus->dma) {
+        bflb_spi_link_txdma(bus->spi, false);
         bflb_dma_channel_stop(bus->dma);
-        bflb_dma_channel_irq_detach(bus->dma);
+        int ret = dma_mgr_release_timeout(bus->dma, 100000U);
+        if (ret < 0) {
+            printf("DMA release failed: %d\r\n", ret);
+            return;
+        }
+        bus->dma = NULL;
     }
     bflb_spi_deinit(bus->spi);
     if (bus->cfg.func_deinit) {
@@ -249,7 +253,7 @@ static int spi_write_dma(display_bus_t *base, display_io_t *io, const display_io
     bool rgb565 = io->cfg.format == DISPLAY_FMT_RGB565;
     struct bflb_dma_channel_lli_transfer_s transfer = {
         .src_addr = (uint32_t)(uintptr_t)msg->tx,
-        .dst_addr = bus->tx_fifo_addr,
+        .dst_addr = bus->dma_info.fifo_addr,
         .nbytes = msg->len,
     };
 

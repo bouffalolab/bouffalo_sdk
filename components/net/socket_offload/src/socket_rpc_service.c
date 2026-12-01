@@ -60,6 +60,7 @@ struct rpc_work {
     int result;
     int error;
     size_t data_len;
+    size_t request_len; /* Request bytes copied to buffer after the RPC id. */
     bool busy;
     bool stopped;
     uint8_t buffer[RPC_BUFFER_SIZE] __attribute__((aligned(sizeof(uint32_t))));
@@ -560,7 +561,7 @@ static int handle_socket_send(void *data, struct rpmsg_rpc_svr *rpcs)
 {
     uint32_t rpc_id = *(uint32_t *)data;
     const uint8_t *fragment = (uint8_t *)data + MAX_FUNC_ID_LEN;
-    size_t fragment_len = rpcs->request_len - MAX_FUNC_ID_LEN - offsetof(struct rpc_request_fragment, data);
+    size_t fragment_len = ((struct rpc_work *)rpcs)->request_len;
     size_t base_header_len = rpc_id == RPC_SOCKET_SEND ?
                              sizeof(struct rpc_socket_send) : offsetof(struct rpc_socket_sendto, data);
     struct rpc_socket_sendto request = {0};
@@ -1050,20 +1051,19 @@ static void socket_rpc_task(void *arg)
     vTaskSuspend(NULL);
 }
 
-/* Copy each request into an idle worker and return to the RPMsg task. */
-static int dispatch_socket_request(void *data, size_t request_len)
+/* Copy each request into an idle worker and return to the RPMsg task.
+ *
+ * fragment_len is the payload length declared in the request header
+ * (struct rpc_request_fragment.total_len, the bytes following that header);
+ * the OpenAMP RPC service callback does not report the received frame length.
+ */
+static int dispatch_socket_request(void *data, size_t fragment_len)
 {
     struct rpc_request_fragment *request = (struct rpc_request_fragment *)((uint8_t *)data + MAX_FUNC_ID_LEN);
-    const size_t header_len = offsetof(struct rpc_request_fragment, data);
     struct rpc_work *work;
-    size_t fragment_len;
 
     if (g_rpc_server.stopping) { return -ENOTCONN; }
-    if (request_len <= MAX_FUNC_ID_LEN + header_len) {
-        return -EPROTO;
-    }
-    fragment_len = request_len - MAX_FUNC_ID_LEN - header_len;
-    if (fragment_len > RPC_REQUEST_DATA_LEN || request->offset != 0 || request->total_len != fragment_len) {
+    if (fragment_len > RPC_REQUEST_DATA_LEN || request->offset != 0) {
         return transmit_rpc_response(request->sequence, request->rpc_id, -1, EMSGSIZE, NULL, 0);
     }
     if (fragment_len < sizeof(int)) {
@@ -1083,7 +1083,7 @@ static int dispatch_socket_request(void *data, size_t request_len)
         g_rpc_server.workers = work;
     }
     work->sequence = request->sequence;
-    work->rpc.request_len = request_len;
+    work->request_len = fragment_len;
     work->busy = true;
     memcpy(work->buffer, &request->rpc_id, MAX_FUNC_ID_LEN + fragment_len);
     if (request->rpc_id != RPC_SOCKET_CREATE) {
@@ -1099,8 +1099,10 @@ static int dispatch_socket_request(void *data, size_t request_len)
 /* The OpenAMP callback's buffer remains valid until dispatch acknowledges it. */
 static int handle_socket_request(void *data, struct rpmsg_rpc_svr *rpcs)
 {
-    struct service_event event = { .type = SERVICE_REQUEST, .data = data, .len = rpcs->request_len };
+    struct rpc_request_fragment *request = (struct rpc_request_fragment *)((uint8_t *)data + MAX_FUNC_ID_LEN);
+    struct service_event event = { .type = SERVICE_REQUEST, .data = data, .len = request->total_len };
 
+    (void)rpcs;
     service_event_call(&event);
     return event.result;
 }

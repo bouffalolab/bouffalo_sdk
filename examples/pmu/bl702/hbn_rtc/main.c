@@ -5,8 +5,6 @@
 
 int main(void)
 {
-    board_init();
-
     pm_pds_mask_all_wakeup_src();
     pm_hbn_mask_all_wakeup_src();
 

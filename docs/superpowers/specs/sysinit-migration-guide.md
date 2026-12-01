@@ -56,9 +56,9 @@
 ```text
 复位 / SystemInit
   → start_load（加载 .data、清 .bss）
-  → libc TLS 初始化（picolibc）
   → System_Post_Init
       → SoC BOD / cache / XTAL 处理
+      → libc TLS 初始化（picolibc）
       → sysinit_run_pre_schedule()    // 单次遍历链接表
           → LOWEST / HW / CLOCK / INTR / DRIVERS（含 C++ 构造函数 cxx_runtime）
           → SERVICES（分区表 boot2、LittleFS、KV、低功耗服务）
@@ -90,7 +90,7 @@ sysinit 续跑任务（configMAX_PRIORITIES - 1）
 - 分隔符之后的记录允许阻塞、等待 `_SYS` 就绪事件、创建任务；
 - `main()` 已经是任务上下文，应用**不得再调用 `vTaskStartScheduler()`**；
   SYSINIT 构建中的旧调用由 `-Wl,--wrap,vTaskStartScheduler` 兼容入口拦截
-  （打印弃用提示 + `longjmp` 回 `APP` 记录，跳过其后代码），示例仍应删除该调用；
+  （打印弃用提示 + `longjmp` 回 `APP` 记录，跳过其后代码）；examples 已删除该调用及其后的 `while(1)`；
 - `APP/LAST` 的兼容事件记录会临时把续跑任务优先级降到 `1`，让 `main()` 创建的应用任务
   先完成事件注册，再收到 `INIT_DONE`/`MGMR_DONE`。
 
@@ -346,15 +346,18 @@ SYSINIT(foo, SI_SUB_DRIVERS, SI_ORDER_LAST, foo_sysinit, NULL);
    `bflb_boot2_init()`、`rfparam_init()`、`lfs_kv_init()`、`wifi_task_create()`、
    `fhost_init()`、`bflb_cxx_runtime_init()` 等），
    也不得手工调用 `sysinit_run_pre_schedule()`。
-4. 应用不再调用 `vTaskStartScheduler()`；SYSINIT 构建中的旧调用由 wrap 兼容入口吸收，
-   示例清理时删除。
+4. 应用不再调用 `vTaskStartScheduler()`，也不再保留其后的 `while(1)`；examples 已删除
+   这些调用并以显式 `return 0;` 结束 `main()`，非 example 的遗留应用仍由 wrap 兼容入口吸收。
 5. 应用层可选模块（AT 等）在自己的启动函数中注册事件；不占 `SI_SUB_WIRELESS`。
    案例：v1.0 wl80211 AT 的 `at_wifi_start()` 注册 `EV_WIFI` filter；`APP/LAST` 的优先级
    让出保证应用任务先完成注册，再收到兼容事件。
 6. 应用自己的媒体/镜像挂载、策略、配网、业务任务保持普通调用；SYSINIT 只做 SDK 固定初始化。
 
-> **迁移过渡期**：恢复版 examples 仍保留对 `board_init()` 等兼容入口的旧调用；这些调用只产生
-> 统一弃用告警、不重新执行初始化，不属于应用初始化依赖，后续随 examples 清理删除。
+> **应用侧已清理**：`examples/`（含 AT 内置示例）不再调用由 SYSINIT 接管的 `board_init()`、
+> `bflb_mtd_init()`、`lfs_kv_init()`、`rfparam_init()`、`tcpip_init()`、`bflb_cxx_runtime_init()`
+> 及 WiFi 后端启动等 deprecated 兼容入口；应用只保留业务 API、事件订阅和业务任务。
+> examples 也已删除 `vTaskStartScheduler()` 及其后的 `while(1)`；非 example 的遗留应用仍由
+> 链接期 wrap 兼容入口吸收。该入口不属于 deprecated 函数。
 
 ---
 
@@ -366,6 +369,7 @@ SYSINIT(foo, SI_SUB_DRIVERS, SI_ORDER_LAST, foo_sysinit, NULL);
 - [ ] 回调签名、`(void)arg;`、`SYSINIT` 紧跟回调、记录名唯一；
 - [ ] subsystem/order 选择有注释说明依赖；pre-sched 记录无阻塞；
 - [ ] 真实初始化只有一个发起位置；旧调用点已删除或改为兼容入口；
+- [ ] examples 无 `vTaskStartScheduler()` 及其后的 `while(1)` 遗留，`main()` 显式 `return 0;`；
 - [ ] 公开头文件有 deprecated 属性；定义处打印统一提示；兼容行为不重复初始化；
 - [ ] `CONFIG_COMPAT_V2` 守卫完整（声明、定义、打印、EasyFlash 兼容层等）；
 - [ ] 已确认 MFG/LPFW/Boot2（及显式 `CONFIG_SYSINIT=n` 的 Eflash Loader）是否依赖被迁移
@@ -379,8 +383,8 @@ SYSINIT(foo, SI_SUB_DRIVERS, SI_ORDER_LAST, foo_sysinit, NULL);
 
 - [ ] `CONFIG_COMPAT_V2=y` 构建通过；
 - [ ] **至少一个已清理工程/组件**在 `CONFIG_COMPAT_V2=n` 下构建通过（旧公开入口消失、内部
-      入口仍链接）。仍调用旧入口的恢复版 examples 在 `=n` 下会如预期链接失败，需随应用清理
-      删除旧调用后满足；该验收不要求恢复版 examples 在 `=n` 下可构建。
+      入口仍链接）；examples 已删除旧固定初始化调用，可选一个 WiFi 示例在 `=n` 下验证不再
+      引用旧声明。
 - [ ] `CONFIG_STRICT=y` 构建通过，deprecated 告警不升级为错误；
 - [ ] 普通应用 `CONFIG_SYSINIT=y`；Boot2 默认 `n`，Eflash Loader RAM 镜像显式 `n`；
       MFG/LPFW 按当前恢复策略保持默认 `y`（其独立启动归属要求见迁移规范），不以“三类

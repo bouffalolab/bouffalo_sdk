@@ -9,7 +9,6 @@
 
 /***************** i2s input cfg: *****************/
 
-#define I2S_INPUT_DMA_NUME          "dma0_ch0"
 #define I2S_INPUT_DMA_AUTO_DELE_EN  (1)
 
 #define I2S_INPUT_TASK_PRIORITY     (24)
@@ -18,7 +17,6 @@
 
 /***************** i2s output cfg: *****************/
 
-#define I2S_OUTPUT_DMA_NUME         "dma0_ch1"
 #define I2S_OUTPUT_DMA_AUTO_DELE_EN (1)
 
 #define I2S_OUTPUT_TASK_PRIORITY    (25)

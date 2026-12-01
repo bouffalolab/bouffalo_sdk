@@ -24,8 +24,6 @@ int main(void)
 {
     uint64_t start_time;
 
-    board_init();
-
     struct bflb_device_s *sha;
 
     sha = bflb_device_get_by_name(BFLB_NAME_SEC_SHA);

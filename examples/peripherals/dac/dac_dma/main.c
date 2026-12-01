@@ -1,13 +1,14 @@
 #include "bflb_dac.h"
 #include "bflb_mtimer.h"
-#include "bflb_dma.h"
+#include "dma_mgr.h"
 #include "bflb_l1c.h"
 #include "board.h"
 
 #define DAC_USE_EXTERNAL_REF 0
 
 struct bflb_device_s *dac;
-struct bflb_device_s *dma0_ch0;
+struct bflb_device_s *dma_channel;
+static dma_mgr_periph_info_t dma_channel_info;
 
 const uint16_t SIN_LIST[] = {
     500, 506, 513, 519, 525, 531, 538, 544, 550, 556,
@@ -45,7 +46,7 @@ static uint8_t dma_tc_flag0 = 0;
 
 struct bflb_dma_channel_lli_pool_s lli[1]; /* max trasnfer size 4064 * 1 */
 
-void dma0_ch0_isr(void *arg)
+void dma_channel_isr(void *arg)
 {
     dma_tc_flag0++;
     printf("tc done\r\n");
@@ -53,26 +54,37 @@ void dma0_ch0_isr(void *arg)
 
 int main(void)
 {
-    board_init();
     board_dac_gpio_init();
 
     dac = bflb_device_get_by_name("dac");
-    dma0_ch0 = bflb_device_get_by_name("dma0_ch0");
+    const dma_mgr_request_t request_dma_channel = { .periph = dac, .event = DMA_MGR_EVENT_TX };
+    int ret_dma_channel = dma_mgr_request(&request_dma_channel, &dma_channel);
+    if (ret_dma_channel == 0) {
+        ret_dma_channel = dma_mgr_get_periph_info(dma_channel, &dma_channel_info);
+        if (ret_dma_channel < 0) {
+            (void)dma_mgr_release(dma_channel);
+            dma_channel = NULL;
+        }
+    }
+    if (ret_dma_channel < 0) {
+        printf("DMA allocation failed: %d\r\n", ret_dma_channel);
+        return ret_dma_channel;
+    }
 
     struct bflb_dma_channel_config_s config;
 
     config.direction = DMA_MEMORY_TO_PERIPH;
     config.src_req = DMA_REQUEST_NONE;
-    config.dst_req = DMA_REQUEST_DAC;
     config.src_addr_inc = DMA_ADDR_INCREMENT_ENABLE;
     config.dst_addr_inc = DMA_ADDR_INCREMENT_DISABLE;
     config.src_burst_count = DMA_BURST_INCR1;
     config.dst_burst_count = DMA_BURST_INCR1;
     config.src_width = DMA_DATA_WIDTH_16BIT;
     config.dst_width = DMA_DATA_WIDTH_16BIT;
-    bflb_dma_channel_init(dma0_ch0, &config);
+    config.dst_req = dma_channel_info.request_id;
+    bflb_dma_channel_init(dma_channel, &config);
 
-    bflb_dma_channel_irq_attach(dma0_ch0, dma0_ch0_isr, NULL);
+    bflb_dma_channel_irq_attach(dma_channel, dma_channel_isr, NULL);
 
     /* 512K / 1 = 512K */
     bflb_dac_init(dac, DAC_CLK_DIV_1);
@@ -87,16 +99,25 @@ int main(void)
     struct bflb_dma_channel_lli_transfer_s transfers[1];
 
     transfers[0].src_addr = (uint32_t)SIN_LIST;
-    transfers[0].dst_addr = (uint32_t)DMA_ADDR_DAC_TDR;
+    transfers[0].dst_addr = (uint32_t)dma_channel_info.fifo_addr;
     transfers[0].nbytes = sizeof(SIN_LIST);
     bflb_l1c_dcache_clean_range((void*)SIN_LIST,sizeof(SIN_LIST));
 
-    bflb_dma_channel_lli_reload(dma0_ch0, lli, 1, transfers, 1);
-    bflb_dma_channel_start(dma0_ch0);
+    bflb_dma_channel_lli_reload(dma_channel, lli, 1, transfers, 1);
+    bflb_dma_channel_start(dma_channel);
 
     while (dma_tc_flag0 != 1) {
         bflb_mtimer_delay_ms(1);
     }
+
+    bflb_dac_link_txdma(dac, false);
+    bflb_dma_channel_stop(dma_channel);
+    int dma_release_ret = dma_mgr_release_timeout(dma_channel, 100000U);
+    if (dma_release_ret < 0) {
+        printf("DMA release failed: %d\r\n", dma_release_ret);
+        return dma_release_ret;
+    }
+    dma_channel = NULL;
 
     while (1) {
     }

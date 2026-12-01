@@ -24,7 +24,7 @@
 #include "bflb_led_matrix.h"
 #include <errno.h>
 #include "bflb_mtimer.h"
-#include "bflb_dma.h"
+#include "dma_mgr.h"
 #include "bflb_gpio.h"
 #include "bflb_clock.h"
 #include "bflb_common.h"
@@ -345,18 +345,40 @@ static void led_matrix_build_scan_sequence(void)
  *
  * @retval None
  */
-static void led_matrix_dma_init(void)
+static int led_matrix_dma_init(void)
 {
-    dma_pixel = bflb_device_get_by_name("dma0_ch0");
+    if (dma_pixel) {
+        return 0;
+    }
+    const dma_mgr_request_t request = {
+#if defined(BL616CL)
+        .periph = timer0,
+        .event = DMA_MGR_EVENT_TRIGGER,
+#else
+        .periph = spi,
+        .event = DMA_MGR_EVENT_TX,
+#endif
+    };
+    int ret = dma_mgr_request(&request, &dma_pixel);
+    if (ret < 0) {
+        return ret;
+    }
+    dma_mgr_periph_info_t info;
+    ret = dma_mgr_get_periph_info(dma_pixel, &info);
+    if (ret < 0) {
+        (void)dma_mgr_release(dma_pixel);
+        dma_pixel = NULL;
+        return ret;
+    }
     struct bflb_dma_channel_config_s pixel_config = {
 #if defined(BL616CL)
         .direction = DMA_PERIPH_TO_MEMORY,
-        .src_req = DMA_REQUEST_TIMER0,
+        .src_req = info.request_id,
         .dst_req = DMA_REQUEST_NONE,
 #else
         .direction = DMA_MEMORY_TO_PERIPH,
         .src_req = DMA_REQUEST_NONE,
-        .dst_req = DMA_REQUEST_SPI0_TX,
+        .dst_req = info.request_id,
 #endif
         .src_addr_inc = DMA_ADDR_INCREMENT_ENABLE,
         .dst_addr_inc = DMA_ADDR_INCREMENT_ENABLE,
@@ -366,6 +388,7 @@ static void led_matrix_dma_init(void)
         .dst_width = DMA_DATA_WIDTH_32BIT,
     };
     bflb_dma_channel_init(dma_pixel, &pixel_config);
+    return 0;
 }
 
 /**
@@ -503,7 +526,10 @@ int led_matrix_init(const led_matrix_gpio_config_t *config)
 
     led_matrix_gpio_init();
     led_matrix_timing_init();
-    led_matrix_dma_init();
+    int ret = led_matrix_dma_init();
+    if (ret < 0) {
+        return ret;
+    }
 
     led_matrix_clear();
     led_matrix_build_scan_sequence();

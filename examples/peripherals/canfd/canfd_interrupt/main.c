@@ -117,7 +117,6 @@ void canfd_isr(int irq, void *arg)
 
 int main(void)
 {
-    board_init();
     canfd = bflb_device_get_by_name(BFLB_NAME_CAN1);
     printf("canfd_%d = 0x%08lX\r\n", canfd->idx, canfd);
     board_canfd_gpio_init(canfd->idx);

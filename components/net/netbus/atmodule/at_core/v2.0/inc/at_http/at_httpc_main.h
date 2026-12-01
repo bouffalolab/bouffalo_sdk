@@ -124,15 +124,31 @@ typedef void (*httpc_result_fn)(void *arg, httpc_result_t httpc_result, u32_t rx
  */
 typedef err_t (*httpc_headers_done_fn)(httpc_state_t *connection, void *arg, struct pbuf *hdr, u16_t hdr_len, u32_t content_len);
 
+typedef struct httpc_header {
+    struct httpc_header *next;
+    char *value;
+    char name[];
+} httpc_header_t;
+
+/**
+ * @ingroup httpc
+ * Raw response data callback
+ *
+ * @param data response bytes or NULL at end of input
+ * @return 0 to continue, 1 on completion, or -1 on error
+ */
+typedef int (*httpc_raw_recv_fn)(void *arg, const char *data, size_t len);
+
 typedef struct _httpc_connection {
   ip_addr_t proxy_addr;
   u16_t proxy_port;
-  u16_t timeout;
+  u32_t timeout;
   u8_t use_proxy;
 #define REQ_TYPE_HEAD  1
 #define REQ_TYPE_GET   2
 #define REQ_TYPE_POST  3
 #define REQ_TYPE_PUT   4
+#define REQ_TYPE_DELETE 5
   u8_t req_type;
   u8_t *data;
 #define CONTENT_TYPE_WWW   0 // application/x-www-form-urlencoded
@@ -152,8 +168,15 @@ typedef struct _httpc_connection {
      It can abort the connection by returning != ERR_OK */
   httpc_headers_done_fn headers_done_fn;
 
+  const httpc_header_t *headers;
+  const httpc_header_t *global_headers;
+  httpc_raw_recv_fn raw_recv_fn;
+  size_t data_len;
+  u16_t tx_size;
+
 #if LWIP_ALTCP_TLS && LWIP_ALTCP_TLS_MBEDTLS
   struct altcp_tls_config *tls_config;
+  const char *sni;
 #endif
 
 } httpc_connection_t;

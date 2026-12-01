@@ -1,7 +1,7 @@
 #include "bflb_mtimer.h"
 #include "bflb_gpio.h"
 #include "bflb_auadc.h"
-#include "bflb_dma.h"
+#include "dma_mgr.h"
 #include "bflb_l1c.h"
 
 #include "bl616_glb.h"
@@ -38,6 +38,7 @@ static EventGroupHandle_t audio_record_event_group;
 
 static struct bflb_device_s *auadc_hd;
 static struct bflb_device_s *auadc_dma_hd;
+static dma_mgr_periph_info_t auadc_dma_hd_info;
 
 static ATTR_NOCACHE_RAM_SECTION __ALIGNED(32) struct bflb_dma_channel_lli_pool_s dma_lli_pool[CONFIG_SOLN_FBQ_AUD_PCM_LOCAL_NUM];
 
@@ -103,7 +104,7 @@ ATTR_TCM_SECTION static void auadc_dma_isr(void *arg)
 
     /* dma lli cfg */
     for (lli_index = 0; lli_index < frame_index; lli_index++) {
-        dma_lli_pool[lli_index].src_addr = DMA_ADDR_AUADC_RDR;
+        dma_lli_pool[lli_index].src_addr = auadc_dma_hd_info.fifo_addr;
         dma_lli_pool[lli_index].dst_addr = (uint32_t)(auadc_using_frame[lli_index]->data);
 
 #if (AUADC_DMA_AUTO_DELE_EN)
@@ -221,7 +222,7 @@ static void audio_record_resume_task(void *pvParameters)
 
         /* dma lli cfg */
         for (lli_index = 0; lli_index < frame_index; lli_index++) {
-            dma_lli_pool[lli_index].src_addr = DMA_ADDR_AUADC_RDR;
+            dma_lli_pool[lli_index].src_addr = auadc_dma_hd_info.fifo_addr;
             dma_lli_pool[lli_index].dst_addr = (uint32_t)(auadc_using_frame[lli_index]->data);
 
 #if (AUADC_DMA_AUTO_DELE_EN)
@@ -314,12 +315,11 @@ static void auadc_init(void)
 }
 
 /* audio adc dma init */
-static void auadc_dma_init(void)
+static int auadc_dma_init(void)
 {
     struct bflb_dma_channel_config_s auadc_dma_cfg;
 
     auadc_dma_cfg.direction = DMA_PERIPH_TO_MEMORY;
-    auadc_dma_cfg.src_req = DMA_REQUEST_AUADC_RX;
     auadc_dma_cfg.dst_req = DMA_REQUEST_NONE;
     auadc_dma_cfg.src_addr_inc = DMA_ADDR_INCREMENT_DISABLE;
     auadc_dma_cfg.dst_addr_inc = DMA_ADDR_INCREMENT_ENABLE;
@@ -328,13 +328,29 @@ static void auadc_dma_init(void)
     auadc_dma_cfg.src_width = DMA_DATA_WIDTH_16BIT;
     auadc_dma_cfg.dst_width = DMA_DATA_WIDTH_16BIT;
 
-    auadc_dma_hd = bflb_device_get_by_name(AUADC_DMA_NUME);
+    if (auadc_dma_hd) {
+        return -1;
+    }
+    const dma_mgr_request_t request = { .periph = auadc_hd, .event = DMA_MGR_EVENT_RX };
+    int ret = dma_mgr_request(&request, &auadc_dma_hd);
+    if (ret == 0) {
+        ret = dma_mgr_get_periph_info(auadc_dma_hd, &auadc_dma_hd_info);
+        if (ret < 0) {
+            (void)dma_mgr_release(auadc_dma_hd);
+            auadc_dma_hd = NULL;
+        }
+    }
+    if (ret < 0) {
+        return ret;
+    }
+    auadc_dma_cfg.src_req = auadc_dma_hd_info.request_id;
     bflb_dma_channel_init(auadc_dma_hd, &auadc_dma_cfg);
     bflb_dma_channel_irq_attach(auadc_dma_hd, auadc_dma_isr, NULL);
 
     for (uint8_t i = 0; i < CONFIG_SOLN_FBQ_AUD_PCM_LOCAL_NUM; i++) {
         dma_lli_pool[i].control.WORD = bflb_dma_feature_control(auadc_dma_hd, DMA_CMD_GET_LLI_CONTROL, 0);
     }
+    return 0;
 }
 
 int soln_aud_record_task_init(void)
@@ -346,7 +362,10 @@ int soln_aud_record_task_init(void)
     /* auadc init */
     auadc_init();
     /* auadc init */
-    auadc_dma_init();
+    int ret = auadc_dma_init();
+    if (ret < 0) {
+        return ret;
+    }
 
     /* audio_record event */
     audio_record_event_group = xEventGroupCreate();

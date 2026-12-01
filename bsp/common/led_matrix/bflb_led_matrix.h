@@ -47,7 +47,6 @@ typedef struct {
 #define GLB_GPIO_OUTPUT_HIGH 0x20000ae8
 
 /* LED_MATRIX_DMA led matrix dma configuration definition */
-#define LED_MATRIX_DMA_CH    0 /* DMA0 channel 0 for both scan backends */
 
 /* BL616CL TIMER0 timing calculations. SPI timing uses the runtime peripheral clock. */
 #if defined(BL616CL)

@@ -44,7 +44,7 @@ extern "C" {
  * false, DE true). SIM v1 ignores pclk_invert.
  */
 typedef struct {
-    const char *dma;                         /**< DMA channel, e.g. "dma0_ch3" */
+    const char *dma;                         /**< Nonempty: allocate DMA automatically */
     struct bflb_dma_channel_lli_pool_s *lli; /**< Two consecutive groups of DMA nodes, 16 bytes per node */
     uint16_t lli_count;                      /**< At least twice the nodes per frame; extra nodes are unused */
     uint8_t pin_clk;                         /**< PCLK pin */

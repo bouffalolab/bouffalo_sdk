@@ -17,6 +17,7 @@ void cmd_wifi_state_get(int argc, char *argv[]);
 void wifi_verbosity_cmd(int argc, char **argv);
 void cmd_wifi_sta_dhcp_client_start(int argc, char **argv);
 void cmd_wifi_sta_rssi_get(int argc, char *argv[]);
+void cmd_wifi_channel_noise_get(int argc, char *argv[]);
 void cmd_wifi_sta_channel_get(int argc, char *argv[]);
 void cmd_wifi_sta_ssid_passphr_get(int argc, char *argv[]);
 void cmd_wifi_sta_mac_get(int argc, char *argv[]);

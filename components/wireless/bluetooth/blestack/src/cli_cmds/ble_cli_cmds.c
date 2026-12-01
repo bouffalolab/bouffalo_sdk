@@ -27,10 +27,6 @@
 #include "multi_adv.h"
 #endif
 
-#if defined(CONFIG_HOGP_SERVER)
-#include "hog.h"
-#endif
-
 #include "bluetooth.h"
 #include "hci_driver.h"
 
@@ -168,9 +164,6 @@ BLE_CLI(stop_multi_advertise);
 
 BLE_CLI(set_tx_pwr);
 
-#if defined(CONFIG_HOGP_SERVER)
-BLE_CLI(hog_srv_notify);
-#endif
 #if defined(BFLB_BLE_DYNAMIC_SERVICE)
 #if defined(CONFIG_BT_PERIPHERAL)
 #if defined(CONFIG_BT_SPP_SERVER)
@@ -480,10 +473,6 @@ BLE_CLI(coex_rf_set)
     SHELL_CMD_EXPORT_ALIAS(blecli_get_all_conn_info, ble_conn_info, LE get all connection devices info Parameter:[Null]);
 #endif /* CONFIG_BT_CONN */
     SHELL_CMD_EXPORT_ALIAS(blecli_set_tx_pwr, ble_set_tx_pwr, Set tx power mode Parameter:[mode: 1 octet; value:5; 6; 7]);
-        
-#if defined(CONFIG_HOGP_SERVER)
-    SHELL_CMD_EXPORT_ALIAS(blecli_hog_srv_notify, ble_hog_srv_notify, HOG srv notify Parameter [hid usage] [press]);
-#endif /* CONFIG_HOGP_SERVER */
 #if defined(BFLB_BLE_DYNAMIC_SERVICE)
 #if defined(CONFIG_BT_PERIPHERAL)
     #if defined(CONFIG_BT_SPP_SERVER)
@@ -661,10 +650,6 @@ const struct cli_command btStackCmdSet[] STATIC_CLI_CMD_ATTRIBUTE = {
 #endif//CONFIG_BT_CONN
 
     {"ble_set_tx_pwr","Set tx power mode\r\nParameter [mode, 1 octet, value:5,6,7]\r\n", blecli_set_tx_pwr},
-        
-#if defined(CONFIG_HOGP_SERVER)
-    {"ble_hog_srv_notify", "HOG srv notify\r\nParameter [hid usage] [press]\r\n", blecli_hog_srv_notify},
-#endif
 #if defined(BFLB_BLE_DYNAMIC_SERVICE)
 #if defined(CONFIG_BT_PERIPHERAL)
     #if defined(CONFIG_BT_SPP_SERVER)
@@ -746,9 +731,6 @@ const struct cli_command btStackCmdSet[] STATIC_CLI_CMD_ATTRIBUTE = {
     {"ble_set_data_len", "", blecli_set_data_len},
     {"ble_conn_info", "", blecli_get_all_conn_info},
     {"ble_set_tx_pwr", "", blecli_set_tx_pwr},
-#if defined(CONFIG_HOGP_SERVER)
-    {"ble_hog_srv_notify", "", blecli_hog_srv_notify},
-#endif
 #endif
     {"ble_discover_cancel", "", blecli_discover_cancel},
     {"ble_write_cancel", "", blecli_write_cancel},
@@ -2760,33 +2742,6 @@ BLE_CLI(disable)
 }
 #endif /* BFLB_DISABLE_BT */
 
-#if defined(CONFIG_HOGP_SERVER)
-BLE_CLI(hog_srv_notify)
-{
-    uint16_t hid_usage;
-    uint8_t press;
-    int err = 0;
-
-    if(!default_conn){
-        vOutputString("Not connected\r\n");
-        return;
-    }
-
-    if(argc != 3){
-       vOutputString("Number of Parameters is not correct\r\n");
-       return;
-    }
-    get_uint16_from_string(&argv[1],&hid_usage);
-    get_uint8_from_string(&argv[2],&press);
-
-    err = hog_notify(default_conn,hid_usage,press);
-    if(err){
-        vOutputString("Failed to send notification\r\n");
-    }else{
-        vOutputString("Notification sent successfully\r\n");
-    }
-}
-#endif /* CONFIG_HOGP_SERVER */
 #if defined(BFLB_BLE_DYNAMIC_SERVICE)
 #if defined(CONFIG_BT_PERIPHERAL)
 

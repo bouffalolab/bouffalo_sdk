@@ -6,7 +6,7 @@
 
 #include "bl_spi_hard_4.h"
 #include "bflb_spi.h"
-#include "bflb_dma.h"
+#include "dma_mgr.h"
 #include "bflb_gpio.h"
 #include "bflb_l1c.h"
 
@@ -23,6 +23,7 @@ static volatile bool spi_async_callback_en_flag = true;
 
 /* dma device */
 static struct bflb_device_s *spi_dma_hd;
+static dma_mgr_periph_info_t spi_dma_hd_info;
 /* spi */
 static struct bflb_device_s *spi_hd;
 /* goio */
@@ -31,7 +32,6 @@ static struct bflb_device_s *gpio;
 /* The memory space of DMA */
 static struct bflb_dma_channel_lli_pool_s dma_tx_llipool[LCD_SPI_HARD_4_DMA_LLI_NUM];
 static struct bflb_dma_channel_lli_transfer_s dma_tx_transfers[1];
-static uint32_t spi_tx_fifo_address;
 
 static volatile bool spi_async_flag = false;
 static volatile bool spi_async_cycle_fill_flag = false;
@@ -104,7 +104,6 @@ int lcd_spi_hard_4_init(lcd_spi_hard_4_init_t *dbi_parra)
     struct bflb_dma_channel_config_s dma_spi_tx_cfg = {
         .direction = DMA_MEMORY_TO_PERIPH,
         .src_req = DMA_REQUEST_NONE,
-        .dst_req = DMA_REQUEST_SPI0_TX,
         .src_addr_inc = DMA_ADDR_INCREMENT_ENABLE,
         .dst_addr_inc = DMA_ADDR_INCREMENT_DISABLE,
         .src_burst_count = DMA_BURST_INCR4,
@@ -148,19 +147,22 @@ int lcd_spi_hard_4_init(lcd_spi_hard_4_init_t *dbi_parra)
         dma_spi_tx_cfg.dst_width = DMA_DATA_WIDTH_16BIT;
     }
 
-    if (spi_hd->idx == 0) {
-        dma_spi_tx_cfg.dst_req = DMA_REQUEST_SPI0_TX;
-        spi_tx_fifo_address = DMA_ADDR_SPI0_TDR;
-    }
-#if defined(DMA_REQUEST_SPI1_TX)
-    else if (spi_hd->idx == 1) {
-        dma_spi_tx_cfg.dst_req = DMA_REQUEST_SPI1_TX;
-        spi_tx_fifo_address = DMA_ADDR_SPI1_TDR;
-    }
-#endif
-
     /* dma init */
-    spi_dma_hd = bflb_device_get_by_name(LCD_SPI_HARD_4_DMA_NAME);
+    if (!spi_dma_hd) {
+        const dma_mgr_request_t request = { .periph = spi_hd, .event = DMA_MGR_EVENT_TX };
+        int ret = dma_mgr_request(&request, &spi_dma_hd);
+        if (ret == 0) {
+            ret = dma_mgr_get_periph_info(spi_dma_hd, &spi_dma_hd_info);
+            if (ret < 0) {
+                (void)dma_mgr_release(spi_dma_hd);
+                spi_dma_hd = NULL;
+            }
+        }
+        if (ret < 0) {
+            return ret;
+        }
+    }
+    dma_spi_tx_cfg.dst_req = spi_dma_hd_info.request_id;
     bflb_dma_channel_init(spi_dma_hd, &dma_spi_tx_cfg);
 
     /* dma int cfg */
@@ -268,7 +270,7 @@ int lcd_spi_hard_4_transmit_cmd_pixel_async(uint8_t cmd, uint32_t *pixel, size_t
         bflb_spi_link_txdma(spi_hd, true);
 
         dma_tx_transfers[0].src_addr = (uint32_t)(uintptr_t)pixel;
-        dma_tx_transfers[0].dst_addr = spi_tx_fifo_address;
+        dma_tx_transfers[0].dst_addr = spi_dma_hd_info.fifo_addr;
         if (pixel_format == LCD_SPI_LCD_PIXEL_FORMAT_RGB565) {
             dma_tx_transfers[0].nbytes = pixel_num * 2;
 
@@ -347,7 +349,7 @@ int lcd_spi_hard_4_transmit_cmd_pixel_fill_async(uint8_t cmd, uint32_t pixel_val
         bflb_dma_feature_control(spi_hd, DMA_CMD_SET_SRCADDR_INCREMENT, false);
 
         dma_tx_transfers[0].src_addr = (uint32_t)(uintptr_t)&pixel_val;
-        dma_tx_transfers[0].dst_addr = spi_tx_fifo_address;
+        dma_tx_transfers[0].dst_addr = spi_dma_hd_info.fifo_addr;
         if (pixel_format == LCD_SPI_LCD_PIXEL_FORMAT_RGB565) {
             dma_tx_transfers[0].nbytes = pixel_num * 2;
         }

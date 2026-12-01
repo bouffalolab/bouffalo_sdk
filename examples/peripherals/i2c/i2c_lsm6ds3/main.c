@@ -14,7 +14,6 @@ int main(void)
     struct bflb_i2c_msg_s msgs[2];
     uint8_t subaddr;
 
-    board_init();
     board_i2c0_gpio_init();
 
     i2c0 = bflb_device_get_by_name("i2c0");

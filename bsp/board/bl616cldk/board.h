@@ -1,6 +1,8 @@
 #ifndef _BOARD_H
 #define _BOARD_H
 
+#include <stdint.h>
+
 #if __has_include("board_overlay.h")
 #include "board_overlay.h"
 #else
@@ -17,6 +19,13 @@ void board_init(void) __attribute__((deprecated("handled by SYSINIT; will be rem
 /* Optional hardware hooks around the default board startup. */
 void board_early_init(void);
 void board_late_init(void);
+
+/* Initialize the BOOT GPIO as an active-high input; return 0 or a negative error. */
+int board_button_gpio_init(void);
+/* Pressed-button bitmap; each bit identifies a board-defined button.
+ * Zero means none pressed or not initialized. Applications define the
+ * actions for each bit and handle debounce. */
+uint32_t board_button_pressed(void);
 
 enum bflb_rtc_32k_clk_type board_get_rtc_32k_clk_type(void);
 

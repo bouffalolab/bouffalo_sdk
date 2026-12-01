@@ -20,7 +20,7 @@ extern "C" {
 
 #define AT_CMD_MAX_NUM 12
 #define AT_CMD_MAX_LEN 256
-#define AT_CMD_MAX_PARA 17
+#define AT_CMD_MAX_PARA (AT_CMD_MAX_LEN / 2 + 1)
 #define AT_CMD_MAX_FUNC 8
 
 typedef struct {
@@ -31,6 +31,7 @@ typedef struct {
     uint16_t para_num_min;
     uint16_t para_num_max;
     int (*at_test_cmd)(int argc, const char **argv);
+    uint8_t allow_empty_setup;
 } at_cmd_struct;
 
 typedef enum {
@@ -93,6 +94,7 @@ struct at_struct {
     at_function_ops function_ops[AT_CMD_MAX_FUNC];
 
     const at_cmd_struct *commands[AT_CMD_MAX_NUM];
+    at_func command_guards[AT_CMD_MAX_NUM];
     int num_commands;
     char *inbuf;
 };

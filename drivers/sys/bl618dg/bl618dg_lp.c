@@ -3,6 +3,7 @@
 #include "bflb_irq.h"
 #endif
 #include "bflb_l1c.h"
+#include "hardware/glb_reg.h"
 #if defined(CONFIG_BLUETOOTH) && !defined(CONFIG_BT_CONTROLLER_DISABLE)
 #include "btblecontroller_port.h"
 #endif
@@ -19,6 +20,7 @@ static ATTR_NOCACHE_RAM_SECTION lp_fw_jtag_t lp_fw_jtag_parameter = { 0 };
 static ATTR_NOCACHE_RAM_SECTION lp_fw_uart_t lp_fw_uart_cfg = { 0 };
 static ATTR_NOCACHE_RAM_SECTION lp_fw_clock_t lp_fw_clock_cfg = { 0 };
 static ATTR_NOCACHE_RAM_SECTION lp_fw_ble_para_t lp_fw_ble_parameter = { 0 };
+static ATTR_NOCACHE_RAM_SECTION lp_fw_spdt_para_t lp_fw_spdt_parameter = { 0 };
 static ATTR_NOCACHE_RAM_SECTION lp_fw_wake_plan_t wake_plan = { 0 };
 
 #if (BL_LP_TIME_DEBUG)
@@ -32,7 +34,6 @@ static uint64_t g_mtimer_timestamp_after_sleep_us = 0;  /* mtime 2 */
 static uint64_t g_virtual_timestamp_base_us = 0;        /* virtual time base */
 
 ATTR_TCM_CONST_SECTION iot2lp_para_t *const iot2lp_para = (iot2lp_para_t *)IOT2LP_PARA_ADDR;
-extern uint32_t *export_get_rx_buffer1_addr(void);
 
 bl_lp_fw_cfg_t lpfw_cfg = {
     .tim_wakeup_en = 1,
@@ -138,6 +139,11 @@ ATTR_TCM_CONST_SECTION int lp_fw_wake_plan_build(const lp_fw_wake_sched_t *sched
         }
     }
 
+    /* The APP return deadline applies even when Wi-Fi has the earlier event target. */
+    if (ble_valid && (ble_sched->flags & LPFW_RTC_SCHED_APP_RETURN) && ble_open < wake_rtc_us) {
+        wake_rtc_us = ble_open;
+    }
+
     plan->wake_rtc_us = wake_rtc_us - sched->mcu_init_lead_us;
     plan->event_mask = event_mask;
 
@@ -201,7 +207,7 @@ static int bl_lp_check_iot2lp_para_pointers(iot2lp_para_t *para)
 
 void bl_lp_wifi_param_update(bl_lp_fw_cfg_t *bl_lp_fw_cfg)
 {
-    iot2lp_para->wifi_parameter->wifi_rx_buff = (uint8_t *)((uint32_t)export_get_rx_buffer1_addr() & 0x2FFFFFFF);
+    iot2lp_para->wifi_parameter->wifi_rx_buff = (uint8_t *)((uintptr_t)bl_lp_fw_cfg->wifi_rx_buff & 0x2FFFFFFF);
 
     if (bl_lp_fw_cfg->tim_wakeup_en) {
         iot2lp_para->wifi_parameter->buf_addr = bl_lp_fw_cfg->buf_addr;
@@ -488,6 +494,61 @@ void bl_lp_info_clear(struct bl_lp_info_s *lp_info)
     lp_info->time_record_start_rtc_cnt = rtc_cnt_now;
 }
 
+int lp_fw_rf_path_validate(const lp_fw_spdt_para_t *spdt)
+{
+    if (spdt == NULL || spdt->spdt_enabled > 1U) {
+        return -1;
+    }
+    if (!spdt->spdt_enabled) {
+        return 0;
+    }
+    if (spdt->spdt_gpio_count == 0U || spdt->spdt_gpio_count > 2U) {
+        return -1;
+    }
+    for (unsigned int i = 0; i < 2U; ++i) {
+        if (i < spdt->spdt_gpio_count) {
+            if (spdt->spdt_gpio[i] >= BL_LP_WAKEUP_IO_MAX_NUM || (i && spdt->spdt_gpio[i] == spdt->spdt_gpio[0])) {
+                return -1;
+            }
+        } else if (spdt->spdt_gpio[i] != LP_FW_SPDT_GPIO_INVALID || spdt->spdt_gpio_cfg[i] != 0U) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
+int bl_lp_rf_path_set(const uint8_t *spdt_gpio, uint8_t spdt_enabled, uint8_t gpio_count)
+{
+    lp_fw_spdt_para_t *spdt = iot2lp_para->spdt_parameter;
+
+    if (spdt == NULL || spdt_enabled > 1U) {
+        return -1;
+    }
+    if (spdt_enabled) {
+        if (gpio_count == 0U || gpio_count > 2U || spdt_gpio == NULL) {
+            return -1;
+        }
+        for (unsigned int i = 0; i < gpio_count; ++i) {
+            if (spdt_gpio[i] >= BL_LP_WAKEUP_IO_MAX_NUM || (i && spdt_gpio[i] == spdt_gpio[0])) {
+                return -1;
+            }
+        }
+    } else {
+        gpio_count = 0U;
+    }
+    spdt->spdt_enabled = spdt_enabled;
+    spdt->spdt_gpio_count = gpio_count;
+    for (unsigned int i = 0; i < 2U; ++i) {
+        spdt->spdt_gpio[i] = i < gpio_count ? spdt_gpio[i] : LP_FW_SPDT_GPIO_INVALID;
+        spdt->spdt_gpio_cfg[i] = 0U;
+        if (i < gpio_count) {
+            /* Capture the GPIO configuration prepared by the application. */
+            spdt->spdt_gpio_cfg[i] = *(volatile uint32_t *)(GLB_BASE + GLB_GPIO_CFG0_OFFSET + 4U * spdt->spdt_gpio[i]);
+        }
+    }
+    return 0;
+}
+
 int bl_lp_fw_init(void)
 {
     int ret;
@@ -579,10 +640,15 @@ int bl_lp_fw_init(void)
     iot2lp_para->clock_config = &lp_fw_clock_cfg;
 
     memset(&lp_fw_ble_parameter, 0, sizeof(lp_fw_ble_parameter));
+    lp_fw_ble_parameter.version = LP_FW_BLE_PARA_VERSION;
     lp_fw_ble_parameter.dfe_mode = LP_FW_BLE_DFE_MODE_STANDALONE;
-    lp_fw_ble_parameter.spdt_enabled = 0U;
-    lp_fw_ble_parameter.spdt_gpio = LP_FW_BLE_SPDT_GPIO_INVALID;
     iot2lp_para->ble_parameter = &lp_fw_ble_parameter;
+
+    memset(&lp_fw_spdt_parameter, 0, sizeof(lp_fw_spdt_parameter));
+    /* No GPIO action until a board or application configures the RF path. */
+    lp_fw_spdt_parameter.spdt_gpio[0] = LP_FW_SPDT_GPIO_INVALID;
+    lp_fw_spdt_parameter.spdt_gpio[1] = LP_FW_SPDT_GPIO_INVALID;
+    iot2lp_para->spdt_parameter = &lp_fw_spdt_parameter;
 
     /* lpfw info */
     memset(&lp_info_struct, 0, sizeof(lp_info_struct));
@@ -783,10 +849,26 @@ int ATTR_TCM_SECTION bl_lp_fw_enter(bl_lp_fw_cfg_t *bl_lp_fw_cfg)
 
     lp_fw_bcn_loss_level_t *bcn_loss_cfg = NULL;
 
-    if (bl_lp_fw_cfg == NULL) {
+    if (bl_lp_fw_cfg == NULL || (bl_lp_fw_cfg->tim_wakeup_en && bl_lp_fw_cfg->wifi_rx_buff == NULL)) {
         return -1;
     }
+#if defined(CONFIG_LPFW_CUSTOM_RX)
+    if (bl_lp_fw_cfg->wifi_rx_buff == NULL && lp_fw_custom_rx_cfg_is_valid(iot2lp_para->custom_rx_parameter)) {
+        return -1;
+    }
+#endif
 
+    /* RF parameters and GPIO snapshots were prepared before sleep. Validate
+     * them before changing wakeup hardware. */
+    lp_fw_ble_para_t *ble = iot2lp_para->ble_parameter;
+    if (ble == NULL || ble->version != LP_FW_BLE_PARA_VERSION) {
+        return -1;
+    }
+    const lp_fw_spdt_para_t *spdt = iot2lp_para->spdt_parameter;
+    if (lp_fw_rf_path_validate(spdt) != 0 ||
+        (ble->dfe_mode != LP_FW_BLE_DFE_MODE_STANDALONE && ble->dfe_mode != LP_FW_BLE_DFE_MODE_COMBO)) {
+        return -1;
+    }
     enter_us = bflb_mtimer_get_time_us();
 
 
@@ -989,6 +1071,14 @@ int ATTR_TCM_SECTION bl_lp_fw_enter(bl_lp_fw_cfg_t *bl_lp_fw_cfg)
                           lp_fw_wake_plan_capability_get(iot2lp_para->wifi_parameter->ap_channel,
                                                          iot2lp_para->ble_parameter->dfe_mode),
                           iot2lp_para->wake_plan);
+    BL_LP_LOG("[WAKE_PLAN] ble_flags=0x%lx ble_target=%llu ble_lead=%lu ble_win=%lu plan_mask=0x%x plan_target=%llu now=%llu\\r\\n",
+              (unsigned long)iot2lp_para->wake_sched.ble_sched.flags,
+              (unsigned long long)iot2lp_para->wake_sched.ble_sched.target_rtc_us,
+              (unsigned long)iot2lp_para->wake_sched.ble_sched.wake_lead_us,
+              (unsigned long)iot2lp_para->wake_sched.ble_sched.window_max_us,
+              iot2lp_para->wake_plan->event_mask,
+              (unsigned long long)iot2lp_para->wake_plan->wake_rtc_us,
+              (unsigned long long)rtc_now_us);
 
     /* Back off a relative RTC wakeup that is too close to a periodic PDS timer. */
     if (pds_timer_enabled && rtc_wakeup_cmp_cnt == 0 && rtc_sleep_us) {

@@ -14,7 +14,6 @@ void wdg_isr(int irq, void *arg)
 
 int main(void)
 {
-    board_init();
     printf("Watchdog interrupt test\r\n");
 
     struct bflb_wdg_config_s wdg_cfg;

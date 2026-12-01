@@ -110,6 +110,7 @@ struct bt_dev_le {
 };
 
 enum {
+	BT_A2DP_ROLE_NONE,
 	BT_A2DP_SOURCE_ROLE,
 	BT_A2DP_SINK_ROLE,
 };

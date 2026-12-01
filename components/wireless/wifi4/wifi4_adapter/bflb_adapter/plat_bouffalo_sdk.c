@@ -191,6 +191,11 @@ long platform_rand(void)
 static bool wifi_firmware_ready;
 static bool wifi_manager_ready;
 
+bool wifi_mgmr_is_ready(void)
+{
+    return __atomic_load_n(&wifi_manager_ready, __ATOMIC_ACQUIRE);
+}
+
 static void wifi_sysinit_event_handler(async_input_event_t event, void *priv)
 {
     (void)priv;
@@ -251,7 +256,7 @@ static void wifi_sysinit_start(const void *arg)
         abort();
     }
     /* Wait for the manager so main() sees a fully initialized Wi-Fi stack. */
-    while (!__atomic_load_n(&wifi_manager_ready, __ATOMIC_ACQUIRE)) {
+    while (!wifi_mgmr_is_ready()) {
         vTaskDelay(1);
     }
     /* Back to the priority used by sysinit_freertos.c for the continuation

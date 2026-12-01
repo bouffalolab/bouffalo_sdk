@@ -9,14 +9,10 @@
 
 #include <wifi_pkt_hooks.h>
 #include <net_pkt_filter.h>
-#include <net_al.h>
-#include <fhost.h>
+#include <wifi_mgmr_ext.h>
 
 #include <nxspi.h>
 #include <nxspi_net.h>
-
-extern int fhost_tx_start(net_al_if_t net_if, net_al_tx_t net_buf,
-                          cb_fhost_tx cfm_cb, void *cfm_cb_arg);
 
 #define NXSPI_NET_STA_RX_RDY (1 << 0)
 #define NXSPI_NET_AP_RX_RDY (1 << 1)
@@ -41,25 +37,21 @@ static void custom_free(struct pbuf *p)
 int portwifi_eth_tx(nettrans_desc_t *msg, bool is_sta)
 {
     struct pbuf *p = (struct pbuf *)msg;
-    net_al_if_t net_if;
+    struct netif *net_if;
 
     if (!p) {
         printf("alloc error.\r\n");
         return -1;
     }
 
-    if (is_sta) {
-        net_if = fhost_env.vif[0].net_if;
-    } else {
-        net_if = fhost_env.vif[1].net_if;
-    }
+    net_if = wifi_mgmr_netif_get(is_sta ? MGMR_VIF_STA : MGMR_VIF_AP);
     if (!net_if) {
         pbuf_free(p);
         return -1;
     }
 
     // Push the buffer and verify the status
-    if (netif_is_up((struct netif *)net_if) && fhost_tx_start(net_if, p, NULL, NULL) == 0) {
+    if (netif_is_up(net_if) && wifi_mgmr_eth_tx(net_if, p, NULL, NULL) == 0) {
         return 0;
     } else {
         // Failed to push message to TX task, call pbuf_free only to decrease ref count

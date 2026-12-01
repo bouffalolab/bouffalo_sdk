@@ -13,8 +13,7 @@
  *   the interface stays free and can be any GPIO; the same holds for the D/C pin of the SPI interface;
  * - the `_cs_gpio_init` functions mux the CS pin of the interface to the controller, for a panel whose CS is driven
  *   by the hardware (an endpoint without software CS); call them together with the `_gpio_init` ones;
- * - the `_gpio_deinit` functions have nothing to do at the moment: when the display is released, the pins stay as
- *   they are.
+ * - the `_gpio_deinit` functions release or restore the pins when the display is stopped, as needed by the board.
  *
  * Every board of a chip that supports an interface implements the functions of that interface; a missing one is a
  * link error. A function that is not wired up yet is an empty one with a TODO comment.
@@ -27,6 +26,7 @@
  * | DBI QSPI             | board_display_qspi_gpio_init / _deinit, _cs_ variants   |
  * | Hardware SPI         | board_display_spi_gpio_init / _deinit                   |
  * | BL618DG RGB (DPU)    | board_display_dpu_gpio_init / _deinit                   |
+ * | BL616CL RGB/SRGB     | board_display_sim_v2_gpio_init / _deinit                |
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -92,6 +92,11 @@ void board_display_spi_gpio_deinit(void);
 void board_display_dpu_gpio_init(void);
 /** @brief Release the RGB pins of the BL618DG display processing unit. */
 void board_display_dpu_gpio_deinit(void);
+
+/** @brief Mux the BL616CL RGB/SRGB pins before starting scanout. */
+void board_display_sim_v2_gpio_init(void);
+/** @brief Release the BL616CL RGB/SRGB pins and restore the command port, if used. */
+void board_display_sim_v2_gpio_deinit(void);
 
 /** @} */ /* DISPLAY_DEFAULT_GPIO_EXT */
 /** @} */ /* DISPLAY */

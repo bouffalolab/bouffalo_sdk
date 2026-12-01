@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "scanout/sim_v1/display_sim_v1_hw.h"
+#include "dma_mgr.h"
 #include "display_os.h"
 #include <stddef.h>
 
@@ -129,6 +130,13 @@ static int sim_deinit(display_scanout_t *scanout)
     if (sim->opened) {
         display_sim_v1_hw_close(sim);
         sim->opened = false;
+    }
+    if (sim->dma) {
+        int ret = dma_mgr_release_timeout(sim->dma, 100000U);
+        if (ret < 0) {
+            return ret;
+        }
+        sim->dma = NULL;
     }
     return 0;
 }

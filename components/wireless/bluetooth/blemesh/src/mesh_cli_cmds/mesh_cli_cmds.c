@@ -46,7 +46,11 @@
 #endif
 
 #if defined(CONFIG_BT_SETTINGS)
+#if defined(CONFIG_IOT_SDK)
+#include "easyflash.h"
+#else
 #include "lfs_kv.h"
+#endif
 #endif
 #include <../../blestack/src/include/bluetooth/crypto.h>
 #include "local_operation.h"
@@ -2464,8 +2468,13 @@ static void mmdl_generic_server_cb(bflb_ble_mesh_generic_server_cb_event_t event
         case BFLB_BLE_MESH_MODEL_OP_GEN_ONPOWERUP_SET:
         case BFLB_BLE_MESH_MODEL_OP_GEN_ONPOWERUP_SET_UNACK:
             BT_WARN("GEN_ONPOWERUP_SET 0x%02x\n", param->value.state_change.onpowerup_set.onpowerup);
+#if defined(CONFIG_IOT_SDK)
+            ef_set_env_blob("onpowerup", &param->value.state_change.onpowerup_set.onpowerup,
+                sizeof(param->value.state_change.onpowerup_set.onpowerup));
+#else
             lfs_kv_set_blob("onpowerup", &param->value.state_change.onpowerup_set.onpowerup,
                 sizeof(param->value.state_change.onpowerup_set.onpowerup));
+#endif
         break;
         case BFLB_BLE_MESH_MODEL_OP_GEN_POWER_LEVEL_SET:
         case BFLB_BLE_MESH_MODEL_OP_GEN_POWER_LEVEL_SET_UNACK:{
@@ -2516,13 +2525,23 @@ static void mmdl_generic_server_cb(bflb_ble_mesh_generic_server_cb_event_t event
         break;
     }
 
+#if defined(CONFIG_IOT_SDK)
+    ef_set_env_blob("gpl_state", gpl_srv->state,
+            sizeof(*gpl_srv->state));
+#else
     lfs_kv_set_blob("gpl_state", gpl_srv->state,
             sizeof(*gpl_srv->state));
+#endif
     //BT_WARN("gpl_srv->state [%x][%x][%x][%x][%x]", gpl_srv->state->power_actual,
     //    gpl_srv->state->power_default, gpl_srv->state->power_last,
     //    gpl_srv->state->power_range_min, gpl_srv->state->power_range_max);
+#if defined(CONFIG_IOT_SDK)
+    ef_set_env_blob("target_onoff", &goo_srv->state.target_onoff,
+                    sizeof(goo_srv->state.target_onoff));
+#else
     lfs_kv_set_blob("target_onoff", &goo_srv->state.target_onoff,
                     sizeof(goo_srv->state.target_onoff));
+#endif
 }
 
 static void mmdl_lighting_server_cb(bflb_ble_mesh_lighting_server_cb_event_t event,
@@ -2726,26 +2745,46 @@ static void mmdl_lighting_server_cb(bflb_ble_mesh_lighting_server_cb_event_t eve
         BT_WARN( "Unknown Server event opcode[%lx] 0x%02x", param->ctx.recv_op, event);
         break;
     }
+#if defined(CONFIG_IOT_SDK)
+    ef_set_env_blob("lln_state", lln_srv->state,
+            sizeof(*lln_srv->state));
+#else
     lfs_kv_set_blob("lln_state", lln_srv->state,
             sizeof(*lln_srv->state));
+#endif
     //BT_WARN("lln_state [%x][%x][%x][%x][%x]", lln_srv->state->lightness_actual,
     //    lln_srv->state->lightness_default, lln_srv->state->lightness_last,
     //    lln_srv->state->lightness_range_min, lln_srv->state->lightness_range_max);
+#if defined(CONFIG_IOT_SDK)
+    ef_set_env_blob("lctl_state", lctl_srv->state,
+            sizeof(*lctl_srv->state));
+#else
     lfs_kv_set_blob("lctl_state", lctl_srv->state,
             sizeof(*lctl_srv->state));
+#endif
     //BT_WARN("lctl_state [%x][%x][%x][%x][%x][%x]", lctl_srv->state->temperature,
     //        lctl_srv->state->target_temperature, lctl_srv->state->temperature_default,
     //        lctl_srv->state->delta_uv, lctl_srv->state->target_delta_uv,
     //        lctl_srv->state->target_delta_uv);
+#if defined(CONFIG_IOT_SDK)
+    ef_set_env_blob("lhsl_state", lhsl_srv->state,
+           sizeof(*lhsl_srv->state));
+#else
     lfs_kv_set_blob("lhsl_state", lhsl_srv->state,
            sizeof(*lhsl_srv->state));
+#endif
     //BT_WARN("lhsl_state [%x][%x][%x][%x][%x][%x][%x][%x][%x]", lhsl_srv->state->saturation,
     //        lhsl_srv->state->saturation_default, lhsl_srv->state->target_saturation,
     //        lhsl_srv->state->hue, lhsl_srv->state->hue_default,
     //        lhsl_srv->state->target_hue, lhsl_srv->state->lightness,
     //        lhsl_srv->state->lightness_default, lhsl_srv->state->target_lightness);
+#if defined(CONFIG_IOT_SDK)
+    ef_set_env_blob("lxyl_state", lxyl_srv->state,
+           sizeof(*lxyl_srv->state));
+#else
     lfs_kv_set_blob("lxyl_state", lxyl_srv->state,
            sizeof(*lxyl_srv->state));
+#endif
     //BT_WARN("lxyl_state [%x][%x][%x][%x][%x][%x][%x][%x][%x]", lxyl_srv->state->x,
     //        lxyl_srv->state->x_default, lxyl_srv->state->target_x,
     //        lxyl_srv->state->y, lxyl_srv->state->y_default,
@@ -2790,37 +2829,67 @@ static void mmdl_ready(void)
     lxyl_m = bt_mesh_model_find(&mesh_comp->elem[0], BFLB_BLE_MESH_MODEL_ID_LIGHT_XYL_SRV);
     lxyl_srv = (bflb_ble_mesh_light_xyl_srv_t*)lxyl_m->user_data;
 
+#if defined(CONFIG_IOT_SDK)
+    ef_get_env_blob("onpowerup", &gpo_srv->state->onpowerup,
+        sizeof(gpo_srv->state->onpowerup), NULL);
+#else
     lfs_kv_get_blob("onpowerup", &gpo_srv->state->onpowerup,
         sizeof(gpo_srv->state->onpowerup), NULL);
+#endif
     BT_WARN("onpowerup_state.onpowerup = %d", gpo_srv->state->onpowerup);
 
+#if defined(CONFIG_IOT_SDK)
+    ef_get_env_blob("gpl_state", gpl_srv->state,
+            sizeof(*gpl_srv->state), NULL);
+#else
     lfs_kv_get_blob("gpl_state", gpl_srv->state,
             sizeof(*gpl_srv->state), NULL);
+#endif
     BT_WARN("gpl_state [%x][%x][%x][%x][%x]", gpl_srv->state->power_actual,
             gpl_srv->state->power_default, gpl_srv->state->power_last,
             gpl_srv->state->power_range_min, gpl_srv->state->power_range_max);
 
+#if defined(CONFIG_IOT_SDK)
+    ef_get_env_blob("lln_state", lln_srv->state,
+            sizeof(*lln_srv->state), NULL);
+#else
     lfs_kv_get_blob("lln_state", lln_srv->state,
             sizeof(*lln_srv->state), NULL);
+#endif
     BT_WARN("lln_state [%x][%x][%x][%x][%x]", lln_srv->state->lightness_linear,
         lln_srv->state->lightness_default, lln_srv->state->lightness_last,
         lln_srv->state->lightness_range_min, lln_srv->state->lightness_range_max);
 
+#if defined(CONFIG_IOT_SDK)
+    ef_get_env_blob("lctl_state", lctl_srv->state,
+           sizeof(*lctl_srv->state), NULL);
+#else
     lfs_kv_get_blob("lctl_state", lctl_srv->state,
            sizeof(*lctl_srv->state), NULL);
+#endif
     BT_WARN("lctl_state [%x][%x][%x][%x][%x][%x]", lctl_srv->state->temperature,
             lctl_srv->state->target_temperature, lctl_srv->state->temperature_default,
             lctl_srv->state->delta_uv, lctl_srv->state->target_delta_uv,
             lctl_srv->state->target_delta_uv);
+#if defined(CONFIG_IOT_SDK)
+    ef_get_env_blob("lhsl_state", lhsl_srv->state,
+           sizeof(*lhsl_srv->state), NULL);
+#else
     lfs_kv_get_blob("lhsl_state", lhsl_srv->state,
            sizeof(*lhsl_srv->state), NULL);
+#endif
     BT_WARN("lhsl_state [%x][%x][%x][%x][%x][%x][%x][%x][%x]", lhsl_srv->state->saturation,
             lhsl_srv->state->saturation_default, lhsl_srv->state->target_saturation,
             lhsl_srv->state->hue, lhsl_srv->state->hue_default,
             lhsl_srv->state->target_hue, lhsl_srv->state->lightness,
             lhsl_srv->state->lightness_default, lhsl_srv->state->target_lightness);
+#if defined(CONFIG_IOT_SDK)
+    ef_get_env_blob("lxyl_state", lxyl_srv->state,
+           sizeof(*lxyl_srv->state), NULL);
+#else
     lfs_kv_get_blob("lxyl_state", lxyl_srv->state,
            sizeof(*lxyl_srv->state), NULL);
+#endif
     BT_WARN("lxyl_state [%x][%x][%x][%x][%x][%x][%x][%x][%x]", lxyl_srv->state->x,
             lxyl_srv->state->x_default, lxyl_srv->state->target_x,
             lxyl_srv->state->y, lxyl_srv->state->y_default,
@@ -2883,8 +2952,13 @@ static void mmdl_ready(void)
 
     }
     else if(gpo_srv->state->onpowerup == 2){
+#if defined(CONFIG_IOT_SDK)
+        ef_get_env_blob("target_onoff", &goo_srv->state.onoff,
+            sizeof(goo_srv->state.onoff), NULL);
+#else
         lfs_kv_get_blob("target_onoff", &goo_srv->state.onoff,
             sizeof(goo_srv->state.onoff), NULL);
+#endif
         BT_WARN("onoff_server.state.onoff = %d", goo_srv->state.onoff);
         /*  last known value of the Generic Power Actual state before the node is powered down */
         gpl_srv->state->power_actual = gpl_srv->state->target_power_actual;

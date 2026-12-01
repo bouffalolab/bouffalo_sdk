@@ -95,6 +95,8 @@
 #if defined(BL618DG)
 /* Leave FHOST RX buffers available for retransmissions and other traffic. */
 #define TCP_OOSEQ_MAX_PBUFS           8
+/* Report retained out-of-order blocks so the peer can recover missing data. */
+#define LWIP_TCP_SACK_OUT             1
 #endif
 #define MEMP_NUM_TCP_SEG              ((4 * TCP_SND_BUF) / TCP_MSS)
 #if defined(BL618DG)

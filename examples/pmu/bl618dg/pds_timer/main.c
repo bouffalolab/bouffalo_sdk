@@ -15,8 +15,6 @@ int main(void)
     uint32_t tmpVal = 0;
     uint32_t num = 0;
 
-    board_init();
-
     HBN_32K_Sel(HBN_32K_RC);
 
     while (1) {

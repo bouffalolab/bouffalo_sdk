@@ -1,6 +1,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include "at_kv.h"
+#ifdef AT_NET_OTA
+#include "at_net_ota.h"
+#endif
 #include "lfs_port.h"
 
 /* On-flash record: header followed by length bytes of value data. */
@@ -34,6 +37,11 @@ int at_kv_deinit(void)
 {
     int ret;
 
+#ifdef AT_NET_OTA
+    if (at_net_ota_busy()) {
+        return LFS_ERR_IO;
+    }
+#endif
     if (kv_fs == NULL) {
         return 0;
     }
@@ -149,8 +157,8 @@ int at_kv_parse_number(int type, const char *text, int64_t *value)
     return 0;
 }
 
-int at_kv_set(const char *namespace, const char *key, uint8_t type,
-              const void *value, size_t length)
+static int at_kv_write(const char *namespace, const char *path, const char *key, uint8_t type,
+                       const void *value, size_t length)
 {
     uint8_t *data, *updated;
     at_kv_entry_t entry;
@@ -193,7 +201,7 @@ int at_kv_set(const char *namespace, const char *key, uint8_t type,
             size += sizeof(entry) + length;
         }
     }
-    ret = lfs_file_open(kv_fs, &file, namespace, LFS_O_WRONLY | LFS_O_CREAT | LFS_O_TRUNC);
+    ret = lfs_file_open(kv_fs, &file, path, LFS_O_WRONLY | LFS_O_CREAT | LFS_O_TRUNC);
     if (ret == 0) {
         ret = lfs_file_write(kv_fs, &file, data, size);
         close_ret = lfs_file_close(kv_fs, &file);
@@ -204,6 +212,22 @@ int at_kv_set(const char *namespace, const char *key, uint8_t type,
         }
     }
     free(data);
+    return ret;
+}
+
+int at_kv_set(const char *namespace, const char *key, uint8_t type,
+              const void *value, size_t length)
+{
+    return at_kv_write(namespace, namespace, key, type, value, length);
+}
+
+int at_kv_replace_binary(const char *namespace, const char *key, const void *data, size_t length)
+{
+    /* Longer than AT_KV_NAME_MAX, so it cannot collide with an AT namespace. */
+    const char *stage = ".at_ota_pending_certificate";
+    int ret = at_kv_write(namespace, stage, key, AT_KV_BINARY, data, length);
+    if (!ret) ret = lfs_rename(kv_fs, stage, namespace);
+    if (ret && kv_fs) lfs_remove(kv_fs, stage);
     return ret;
 }
 
@@ -224,7 +248,7 @@ int at_kv_foreach(const char *namespace, at_kv_foreach_cb_t callback, void *arg)
             return ret;
         }
         while ((ret = lfs_dir_read(kv_fs, &dir, &info)) > 0) {
-            if (info.type == LFS_TYPE_REG) {
+            if (info.type == LFS_TYPE_REG && strlen(info.name) <= AT_KV_NAME_MAX) {
                 ret = callback(info.name, 0, arg);
                 if (ret != 0) {
                     break;

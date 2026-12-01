@@ -4,6 +4,7 @@
 
 static unsigned queued, received, delivered, polls, blocking_polls, nonblocking_polls;
 static uint32_t packet_ssrc = 42;
+static int dtls_traffic;
 
 uint32_t ports_get_epoch_time(void) { return 1000; }
 /* Consent behavior is covered by ice_transport; this test isolates RTP draining. */
@@ -21,7 +22,13 @@ void sctp_incoming_data(Sctp *sctp, char *buf, size_t len)
 { (void)sctp; (void)buf; (void)len; assert(0); }
 int mbedtls_ssl_check_pending(const mbedtls_ssl_context *ssl) { (void)ssl; return 0; }
 int dtls_srtp_read(DtlsSrtp *dtls, uint8_t *buf, size_t len)
-{ (void)dtls; (void)buf; (void)len; assert(0); return -1; }
+{
+    (void)dtls;
+    (void)buf;
+    (void)len;
+    assert(dtls_traffic);
+    return MBEDTLS_ERR_SSL_WANT_READ;
+}
 int dtls_srtp_probe(uint8_t *buf) { return buf[0] >= 20 && buf[0] < 64; }
 int dtls_srtp_decrypt_rtp_packet(DtlsSrtp *dtls, uint8_t *buf, int *len)
 { (void)dtls; (void)buf; (void)len; return srtp_err_status_ok; }
@@ -35,6 +42,11 @@ static int receive_packet(Agent *agent, uint8_t *buf, int capacity)
     if (!queued) return 0;
     assert(capacity >= 13);
     memset(buf, 0, 13);
+    if (dtls_traffic) {
+        buf[0] = 0x17;
+        queued--;
+        return 13;
+    }
     buf[0] = 0x80;
     buf[1] = PT_OPUS;
     uint16_t seq = htons(received);
@@ -119,5 +131,14 @@ int main(void)
 #if CONFIG_LIBPEER_RTP_PACKET_INFO
     assert(peer_connection_get_audio_packet_info(&pc, &info) == -1);
 #endif
+    /* DTLS control bursts must return before starving an uplink producer. */
+    dtls_traffic = 1;
+    queued = CONFIG_PEER_RX_BATCH_SIZE + 3;
+    unsigned before_polls = polls;
+    assert(peer_connection_loop(&pc) == 0);
+    assert(polls == before_polls + CONFIG_PEER_RX_BATCH_SIZE);
+    assert(queued == 3 && delivered == 44);
+    assert(peer_connection_loop(&pc) == 0);
+    assert(queued == 0 && delivered == 44);
     puts("RTP bursts drain in order within the bounded receive budget");
 }

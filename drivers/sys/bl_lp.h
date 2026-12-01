@@ -33,17 +33,18 @@
     }
 
 /* Cause of wakeup */
-#define LPFW_WAKEUP_UNKOWN              (0)
-#define LPFW_WAKEUP_TIME_OUT            (1 << 0)
-#define LPFW_WAKEUP_WIFI                (1 << 1)
-#define LPFW_WAKEUP_WIFI_BROADCAST      (1 << 2)
-#define LPFW_WAKEUP_AP_LOSS             (1 << 3)
-#define LPFW_WAKEUP_IO                  (1 << 4)
-#define LPFW_WAKEUP_ACOMP               (1 << 5)
-#define LPFW_WAKEUP_BLE                 (1 << 6)
-#define LPFW_WAKEUP_LOSS_CFG_OVER       (1 << 7)
-#define LPFW_WAKEUP_CUSTOM_RX           (1 << 8)
-#define LPFW_WAKEUP_KEYSCAN             (1 << 9)
+#define LPFW_WAKEUP_UNKOWN              (0U)
+#define LPFW_WAKEUP_TIME_OUT            (1U << 0)
+#define LPFW_WAKEUP_WIFI                (1U << 1) /* TIM has the associated STA's AID set */
+#define LPFW_WAKEUP_WIFI_BROADCAST      (1U << 2)
+#define LPFW_WAKEUP_AP_LOSS             (1U << 3)
+#define LPFW_WAKEUP_IO                  (1U << 4)
+#define LPFW_WAKEUP_ACOMP               (1U << 5)
+#define LPFW_WAKEUP_BLE                 (1U << 6)
+#define LPFW_WAKEUP_LOSS_CFG_OVER       (1U << 7)
+#define LPFW_WAKEUP_CUSTOM_RX           (1U << 8)
+#define LPFW_WAKEUP_KEYSCAN             (1U << 9)
+#define LPFW_WAKEUP_WIFI_SCHED_ABORT    (1U << 10) /* LPFW could not schedule the next beacon window */
 
 /* Conversion of units */
 #define BL_US_TO_PDS_CNT(us)  ((us) * 512 / 15625)  /* us * 32768 / 1000 /1000 */

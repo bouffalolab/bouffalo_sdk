@@ -20,7 +20,9 @@ extern "C" {
  *
  * @param [in] dev device handle
  * @param [in] data pointer to trng data
- * @return A negated errno value on failure.
+ * @return 0 on success, a negated errno value on failure:
+ *         -ENODEV if the SEC_ENG peripheral clock is disabled,
+ *         -ETIMEDOUT if the TRNG does not finish in time.
  */
 int bflb_trng_read(struct bflb_device_s *dev, uint8_t data[32]);
 
@@ -29,7 +31,9 @@ int bflb_trng_read(struct bflb_device_s *dev, uint8_t data[32]);
  *
  * @param [in] data pointer to trng data
  * @param [in] len length to read
- * @return A negated errno value on failure.
+ * @return 0 on success, a negated errno value on failure:
+ *         -ENODEV if the SEC_ENG peripheral clock is disabled,
+ *         -ETIMEDOUT if the TRNG does not finish in time.
  */
 int bflb_trng_readlen(uint8_t *data, uint32_t len);
 

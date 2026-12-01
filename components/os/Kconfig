@@ -10,6 +10,8 @@ config FREERTOS
     help
       Build applications on top of FreeRTOS.  Disable for bare-metal projects.
 
+source "$BL_SDK_BASE/components/os/freertos/Kconfig"
+
 config PS_EXTEND
     bool "FreeRTOS power-save extension"
     default n
@@ -33,6 +35,8 @@ config DCDC_ENABLE
 
 config TICKLESS_EXT
     bool "Extended tickless idle"
+    select FREERTOS
+    select FREERTOS_TICKLESS_IDLE
     default n
     help
       Enable extended tickless idle support in power management.
@@ -41,6 +45,7 @@ config TICKLESS_ACCURATE
     bool "Accurate tickless idle"
     default n
     depends on TICKLESS_EXT
+    select FREERTOS_GET_IDLE_TASK_HANDLE
     help
       Keep tick accounting accurate during tickless idle.
 

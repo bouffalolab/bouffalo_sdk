@@ -47,7 +47,6 @@ int main(void)
     uint64_t last_dump_time;
     int ret;
 
-    board_init();
     printf("Touch V2 self-capacitance continuous scan example\r\n");
 
     ret = touch_gpio_init();

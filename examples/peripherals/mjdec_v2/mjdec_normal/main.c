@@ -64,8 +64,6 @@ void mjdec_isr(int irq, void *arg)
 
 int main(void)
 {
-    board_init();
-
     mjdec = bflb_device_get_by_name(BFLB_NAME_MJDEC);
     printf("mjdec = 0x%08lX\r\n", mjdec);
 

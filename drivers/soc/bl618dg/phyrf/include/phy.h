@@ -230,6 +230,10 @@ void phy_get_version(uint32_t *version_1, uint32_t *version_2);
  */
 void phy_set_channel(const void *chan, uint8_t index);
 
+/* Invalidate the cached channel after RF mode changes. Set a WiFi channel before
+ * using channel-dependent operations again. */
+void phy_invalidate_channel(void);
+
 /**
  ****************************************************************************************
  * @brief Set channel function with an explicit calibration mode.

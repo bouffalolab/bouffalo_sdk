@@ -46,7 +46,6 @@ void start_main(void *param)
 #ifdef CONFIG_LWIP
     LOG_I("lwip statck init\r\n");
     /* Initialize the LwIP stack */
-    tcpip_init(NULL, NULL);
 #endif
 
     vTaskDelete(NULL);
@@ -59,8 +58,6 @@ void start_main(void *param)
  */
 int main(void)
 {
-    board_init();
-
     LOG_I("CherryUSB Device/Host demo, CherryUSB version: %s (0x%X)\r\n", CHERRYUSB_VERSION_STR, CHERRYUSB_VERSION);
 
 #if defined(BOARD_USB_VIA_GPIO)
@@ -68,7 +65,5 @@ int main(void)
 #endif
 
     xTaskCreate(start_main, (char *)"start_task", 1024, NULL, configMAX_PRIORITIES - 1, &start_handle);
-
-    LOG_I("[OS] start scheduler\r\n");
-    vTaskStartScheduler();
+    return 0;
 }

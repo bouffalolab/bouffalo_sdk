@@ -5,7 +5,6 @@
 
 #include "fbq_core.h"
 
-#define AUADC_DMA_NUME           "dma0_ch0"
 #define AUADC_DMA_AUTO_DELE_EN   (1)
 
 #define AUADC_TASK_PRIORITY_MAIN (22)

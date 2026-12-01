@@ -379,6 +379,13 @@ mm_heap_t *mm_find_heap_by_addr(void *addr);
 void *kmalloc(size_t size, uint32_t flags);
 
 /**
+ * @brief Try complete allocation flags in array order until one succeeds.
+ * MM_FLAG_HEAP_ANY uses the configured heap order at that position.
+ * Returns NULL on exhaustion, invalid heap ID, or a NULL or empty list.
+ */
+void *kmalloc_prefer(size_t size, const uint32_t *flag_list, size_t count);
+
+/**
  * @brief Core implementation of kfree
  *
  * Intelligent address recognition, uses a dedicated lookup function to find the corresponding heap.

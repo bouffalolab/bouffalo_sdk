@@ -48,4 +48,9 @@
 #define mbedtls_gcm_crypt_and_tag gcm_software_private_gcm_crypt_and_tag
 #define mbedtls_gcm_auth_decrypt gcm_software_private_gcm_auth_decrypt
 #define mbedtls_gcm_free gcm_software_private_gcm_free
+
+#if (defined(__GNUC__) || defined(__clang__)) && defined(__riscv) && defined(__riscv_xlen) && (__riscv_xlen == 32)
+#include "gcm_software_xor.h"
+#endif
+
 #endif

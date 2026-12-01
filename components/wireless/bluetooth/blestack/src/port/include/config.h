@@ -215,18 +215,10 @@
 * range 65 to 2000 if SMP enabled,otherwise range 23 to 2000
 */
 #ifndef CONFIG_BT_L2CAP_TX_MTU
-#ifdef CONFIG_BT_SMP
-#if defined(CONFIG_BT_A2DP_SOURCE)
+#if defined(CONFIG_BT_A2DP)
 #define CONFIG_BT_L2CAP_TX_MTU 672
 #else
-#define CONFIG_BT_L2CAP_TX_MTU 247 //96 //65
-#endif
-#else
-#if defined(CONFIG_BT_A2DP_SOURCE)
-#define CONFIG_BT_L2CAP_TX_MTU 672
-#else
-#define CONFIG_BT_L2CAP_TX_MTU 247 //96 //65
-#endif
+#define CONFIG_BT_L2CAP_TX_MTU 247
 #endif
 #endif
 

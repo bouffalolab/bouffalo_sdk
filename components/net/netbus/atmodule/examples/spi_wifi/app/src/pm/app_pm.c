@@ -470,15 +470,11 @@ int app_pm_init(void)
     printf("SOC:%d RT:%d AON:%d\r\n", soc_v, rt_v, aon_v);
 
     HBN_Enable_RTC_Counter();
-    pm_rc32k_auto_cal_init();
-
-    pm_sys_init();
 
     /* Register nxspi sleep check callback */
     pm_sleep_check_register("nxspi", nxspi_sleep_check_cb, 10);
 
 #ifdef CONFIG_LPAPP
-    bl_lp_init();
     bl_lp_sys_callback_register(lp_enter, NULL, lp_exit, NULL);
 #endif
 

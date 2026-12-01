@@ -1,5 +1,18 @@
 sdk_generate_library()
 
+if(CONFIG_COMPAT_V2)
+    set(freertos_app_dir "${SDK_DEMO_PATH}")
+    if(NOT freertos_app_dir)
+        set(freertos_app_dir "${CMAKE_SOURCE_DIR}")
+    endif()
+    foreach(config_dir IN ITEMS "${freertos_app_dir}" "${freertos_app_dir}/config_file")
+        if(EXISTS "${config_dir}/FreeRTOSConfig.h")
+            sdk_add_compile_definitions("SDK_FREERTOS_APP_CONFIG=\"${config_dir}/FreeRTOSConfig.h\"")
+            break()
+        endif()
+    endforeach()
+endif()
+
 # MTIME base addresses for different chips
 if("${CHIP}" STREQUAL "bl602" OR "${CHIP}" STREQUAL "bl702" OR "${CHIP}" STREQUAL "bl702l")
     set(MTIME_BASE "0x0200BFF8UL")

@@ -19,9 +19,6 @@ int main(void)
     bflb_mtd_handle_t handle;
     int ret;
 
-    board_init();
-
-    bflb_mtd_init();
     ret = bflb_mtd_open("core", &handle, BFLB_MTD_OPEN_FLAG_BUSADDR);
     if (ret < 0) {
         puts("No valid coredump partition found\r\n");
@@ -36,11 +33,7 @@ int main(void)
 
     uart0 = bflb_device_get_by_name("uart0");
     shell_init_with_task(uart0);
-
-    vTaskStartScheduler();
-
-    while (1) {
-    }
+    return 0;
 }
 
 int shell_crash(int argc, char **argv)

@@ -54,7 +54,7 @@
 
 #define AT_WIFI_SUPPORT_STORE_CHANNEL
 #ifndef AT_RECONNECT_STACK
-#define AT_RECONNECT_STACK 256
+#define AT_RECONNECT_STACK 384
 #endif
 #ifdef CONFIG_ATMODULE_WIFI_AP
 static void wifi_ap_update_sta_ip(uint8_t mac[6], uint32_t ip);

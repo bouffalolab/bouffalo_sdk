@@ -16,8 +16,6 @@ int main(void)
 {
     uint8_t data[32];
 
-    board_init();
-
     struct bflb_device_s *trng;
 
     trng = bflb_device_get_by_name(BFLB_NAME_SEC_TRNG);

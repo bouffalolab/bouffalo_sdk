@@ -7,7 +7,6 @@ static uint8_t uart_txbuf[128] = { 0 };
 
 int main(void)
 {
-    board_init();
     board_uartx_gpio_init();
 
     for (uint8_t i = 0; i < 128; i++) {

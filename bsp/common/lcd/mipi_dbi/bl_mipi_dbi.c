@@ -6,7 +6,7 @@
 
 #include "bl_mipi_dbi.h"
 #include "bflb_dbi.h"
-#include "bflb_dma.h"
+#include "dma_mgr.h"
 #include "bflb_gpio.h"
 #include "bflb_l1c.h"
 
@@ -46,6 +46,7 @@ static volatile bool dbi_async_callback_en_flag = true;
 
 /* dma device */
 static struct bflb_device_s *dbi_dma_hd;
+static dma_mgr_periph_info_t dbi_dma_hd_info;
 /* sim dbi typeB device */
 static struct bflb_device_s *dbi_hd;
 
@@ -100,6 +101,8 @@ int lcd_dbi_async_callback_enable(bool enable)
 
 int lcd_dbi_init(lcd_dbi_init_t *dbi_parra)
 {
+    dbi_hd = bflb_device_get_by_name("dbi");
+
     /* dbi cfg */
     struct bflb_dbi_config_s dbi_cfg = {
         .clk_mode = DBI_CLOCK_MODE_1,
@@ -116,7 +119,6 @@ int lcd_dbi_init(lcd_dbi_init_t *dbi_parra)
     struct bflb_dma_channel_config_s dma_dbi_config = {
         .direction = DMA_MEMORY_TO_PERIPH,
         .src_req = DMA_REQUEST_NONE,
-        .dst_req = DMA_REQUEST_DBI_TX,
         .src_addr_inc = DMA_ADDR_INCREMENT_ENABLE,
         .dst_addr_inc = DMA_ADDR_INCREMENT_DISABLE,
         .src_burst_count = DMA_BURST_INCR4,
@@ -162,10 +164,24 @@ int lcd_dbi_init(lcd_dbi_init_t *dbi_parra)
     LCD_DBI_GPIO_INIT_FUNC();
 
     /* get dma dev */
-    dbi_dma_hd = bflb_device_get_by_name(LCD_DBI_DMA_NAME);
+    if (!dbi_dma_hd) {
+        const dma_mgr_request_t request = { .periph = dbi_hd, .event = DMA_MGR_EVENT_TX };
+        int ret = dma_mgr_request(&request, &dbi_dma_hd);
+        if (ret == 0) {
+            ret = dma_mgr_get_periph_info(dbi_dma_hd, &dbi_dma_hd_info);
+            if (ret < 0) {
+                (void)dma_mgr_release(dbi_dma_hd);
+                dbi_dma_hd = NULL;
+            }
+        }
+        if (ret < 0) {
+            return ret;
+        }
+    }
 #if defined(BL616CL)
-    if (dbi_dma_hd->sub_idx < 6) {
-        /* ch0~ch1: 64Byte, ch2~ch5: 32Byte, ch6~ch7: 16Byte */
+    dma_mgr_caps_t caps;
+    if (dma_mgr_get_caps(dbi_dma_hd, &caps) == 0 && caps.max_burst_bytes >= 32) {
+        /* Use INCR8 only when the allocated channel supports 32-byte bursts. */
         dbi_cfg.tx_fifo_threshold = 7;
         dma_dbi_config.src_burst_count = DMA_BURST_INCR8;
         dma_dbi_config.dst_burst_count = DMA_BURST_INCR8;
@@ -178,7 +194,6 @@ int lcd_dbi_init(lcd_dbi_init_t *dbi_parra)
     }
 
     /* dbi init */
-    dbi_hd = bflb_device_get_by_name("dbi");
     bflb_dbi_init(dbi_hd, &dbi_cfg);
     /* cs continuous mode */
     bflb_dbi_feature_control(dbi_hd, DBI_CMD_CS_CONTINUE, true);
@@ -189,6 +204,7 @@ int lcd_dbi_init(lcd_dbi_init_t *dbi_parra)
     bflb_irq_enable(dbi_hd->irq_num);
 
     /* dma init */
+    dma_dbi_config.dst_req = dbi_dma_hd_info.request_id;
     bflb_dma_channel_init(dbi_dma_hd, &dma_dbi_config);
     return 0;
 }
@@ -200,6 +216,21 @@ int lcd_dbi_ex_qspi_addr_cfg(uint8_t addr_byte_size, uint32_t addr_val)
     return 0;
 }
 #endif
+
+/* Abort through the driver that owns the dynamically allocated channel. */
+void lcd_dbi_abort(void)
+{
+    if (dbi_hd) {
+        bflb_dbi_link_txdma(dbi_hd, false);
+        bflb_dbi_tcint_mask(dbi_hd, true);
+    }
+    if (dbi_dma_hd) {
+        bflb_dma_channel_stop(dbi_dma_hd);
+        while (bflb_dma_channel_isbusy(dbi_dma_hd)) {}
+    }
+    dbi_async_flag = false;
+    dbi_async_cycle_fill_flag = false;
+}
 
 int lcd_dbi_is_busy(void)
 {
@@ -235,7 +266,7 @@ int lcd_dbi_transmit_cmd_pixel_async(uint8_t cmd, uint32_t *pixel, size_t pixel_
 
     /* dma transfers cfg */
     dma_tx_transfers[0].src_addr = (uint32_t)pixel;
-    dma_tx_transfers[0].dst_addr = DMA_ADDR_DBI_TDR;
+    dma_tx_transfers[0].dst_addr = dbi_dma_hd_info.fifo_addr;
     dma_tx_transfers[0].nbytes = data_size;
     bflb_dma_channel_lli_reload(dbi_dma_hd, dma_tx_llipool, LCD_DBI_DMA_LLI_NUM, dma_tx_transfers, 1);
 
@@ -275,7 +306,7 @@ int lcd_dbi_transmit_cmd_pixel_fill_sync(uint8_t cmd, uint32_t pixel_val, size_t
         words_cnt -= fifo_cnt;
 
         for (; fifo_cnt > 0; fifo_cnt--) {
-            putreg32(pixel_val, DMA_ADDR_DBI_TDR);
+            putreg32(pixel_val, dbi_dma_hd_info.fifo_addr);
         }
     }
 
@@ -302,7 +333,7 @@ int lcd_dbi_transmit_cmd_pixel_fill_async(uint8_t cmd, uint32_t pixel_val, size_
 
     /* dma transfers cfg */
     dma_tx_transfers[0].src_addr = (uint32_t)&pixel_val;
-    dma_tx_transfers[0].dst_addr = DMA_ADDR_DBI_TDR;
+    dma_tx_transfers[0].dst_addr = dbi_dma_hd_info.fifo_addr;
     dma_tx_transfers[0].nbytes = data_size;
     bflb_dma_channel_lli_reload(dbi_dma_hd, dma_tx_llipool, LCD_DBI_DMA_LLI_NUM, dma_tx_transfers, 1);
 

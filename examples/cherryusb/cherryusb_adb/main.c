@@ -36,8 +36,6 @@ static void start_main(void *param)
  */
 int main(void)
 {
-    board_init();
-
     LOG_I("CherryUSB ADB device demo\r\n");
 
 #if defined(BOARD_USB_VIA_GPIO)
@@ -45,10 +43,5 @@ int main(void)
 #endif
 
     xTaskCreate(start_main, (char *)"start_task", 1024, NULL, configMAX_PRIORITIES - 2, &start_handle);
-
-    LOG_I("[OS] start scheduler\r\n");
-    vTaskStartScheduler();
-
-    while (1) {
-    }
+    return 0;
 }

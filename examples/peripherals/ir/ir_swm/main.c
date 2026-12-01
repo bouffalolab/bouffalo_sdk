@@ -21,8 +21,6 @@ int main(void)
 {
     uint32_t i;
 
-    board_init();
-
     printf("IR SWM case:\r\n");
 
     board_ir_gpio_init();

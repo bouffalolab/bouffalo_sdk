@@ -4,8 +4,6 @@
 
 int main(void)
 {
-    board_init();
-
     /* We use following test vector to show how BFLB_ECDSA works��
      * this can be found in https://tools.ietf.org/html/rfc6979#page-33 */
 #if 0

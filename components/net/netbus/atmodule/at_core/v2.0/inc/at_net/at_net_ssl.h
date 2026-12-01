@@ -24,13 +24,21 @@ extern "C" {
 
 typedef struct {
     int ssl_inited;
+    uint8_t recv_wants_write;
     mbedtls_net_context net;
     mbedtls_x509_crt ca_cert;
     mbedtls_x509_crt owncert;
     mbedtls_ssl_config conf;
     mbedtls_ssl_context ssl;
     mbedtls_pk_context pkey;
+    int *ciphersuites;
+    char common_name[255];
 } ssl_param_t;
+
+typedef struct {
+    int tls_error;
+    uint32_t cert_flags;
+} ssl_conn_error_t;
 
 typedef struct {
     char *ca_cert;
@@ -49,6 +57,11 @@ typedef struct {
     int pskhint_len;
 
     char *sni;
+    int *ciphersuites;
+    char common_name[255];
+    uint64_t handshake_deadline_ms;
+    int (*verify_cert)(void *, mbedtls_x509_crt *, int, uint32_t *);
+    ssl_conn_error_t *error; /* Optional error output. */
 } ssl_conn_param_t;
 
 void *mbedtls_ssl_accept(int fd, const char *ca_cert, int ca_cert_len,
@@ -59,9 +72,13 @@ int mbedtls_ssl_send(void *ssl, const char *buffer, int length);
 
 int mbedtls_ssl_recv(void *ssl, char *buffer, int length);
 
+int at_net_ssl_pending(void *ssl);
+int at_net_ssl_recv_wants_write(void *ssl);
+
 int mbedtls_ssl_close(void *ssl);
 
 int mbedtls_ssl_verify_credential(const char *data, int len);
+int mbedtls_ssl_verify_private_key(const char *data, int len);
 
 int mbedtls_ssl_verify_cert_key_match(const char *cert_data, int cert_len, const char *key_data, int key_len);
 

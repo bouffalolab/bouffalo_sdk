@@ -14,8 +14,6 @@ int main(void)
 {
     uint32_t i;
 
-    board_init();
-
     for (i = 0; i < sizeof(write_buf); i++) {
         write_buf[i] = i & 0xff;
     }

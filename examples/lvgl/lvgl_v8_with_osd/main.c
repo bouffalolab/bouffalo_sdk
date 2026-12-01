@@ -119,7 +119,6 @@ void lvgl_main(void *param)
 
 int main(void)
 {
-    board_init();
 
     board_jtag_gpio_init();
     struct bflb_wdg_config_s wdg_cfg;
@@ -151,10 +150,10 @@ int main(void)
     xTaskCreate(lvgl_main, (char *)"lvgl_task", 2048, NULL, configMAX_PRIORITIES - 3, &lvgl_handle);
     xTaskCreate(image_switch_task, (char *)"img_switch", 2048, NULL, configMAX_PRIORITIES - 2, &image_switch_handle);
     xTaskCreate(filesystem_reader_task, (char *)"fs_reader", 2048, NULL, configMAX_PRIORITIES - 1, NULL);
-    vTaskStartScheduler();
 #else
     lvgl_main(NULL);
 #endif
+    return 0;
 }
 
 #warning "bsp/common/lcd/lcd.h is deprecated and will be removed in the next major SDK release; migrate to CONFIG_BSP_DISPLAY and the new Display framework."

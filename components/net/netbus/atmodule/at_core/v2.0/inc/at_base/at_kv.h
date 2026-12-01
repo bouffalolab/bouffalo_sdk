@@ -29,6 +29,7 @@ int at_kv_parse_number(int type, const char *text, int64_t *value);
 /* type == 0 deletes a key; NULL key clears the namespace. */
 int at_kv_set(const char *namespace, const char *key, uint8_t type,
               const void *value, size_t length);
+int at_kv_replace_binary(const char *namespace, const char *key, const void *data, size_t length);
 typedef int (*at_kv_foreach_cb_t)(const char *name, uint8_t type, void *arg);
 /* NULL namespace enumerates namespaces; otherwise enumerates keys and types. */
 int at_kv_foreach(const char *namespace, at_kv_foreach_cb_t callback, void *arg);

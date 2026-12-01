@@ -5,7 +5,6 @@
 #include <stddef.h>
 
 #define RFPARAM_BL618DG_TRIM_SLOT_COUNT 3
-#define RFPARAM_BL618DG_TRIM_VALUE_COUNT 8
 
 /* Non-A0 layout, matching MFG mfg_rfcal_trim_cfg. All bits are relative
  * to the start of a field; 5G values skip the enable/parity bits. */
@@ -91,6 +90,14 @@ static const struct rfparam_efuse_power_cfg power_fields[RFPARAM_DG_POWER_TYPE_M
     [RFPARAM_DG_BZ_HP] = { .base = 0x168, .words = 3, .trim = &poweroffset_bz_cfg },
     [RFPARAM_DG_BZ_LP] = { .base = 0x174, .words = 3, .trim = &poweroffset_bz_cfg },
 };
+
+uint8_t rfparam_bl618dg_poweroffset_count(rfparam_bl618dg_power_type_t type)
+{
+    if ((unsigned int)type >= RFPARAM_DG_POWER_TYPE_MAX) {
+        return 0;
+    }
+    return power_fields[type].trim->value_count;
+}
 
 static uint32_t power_cache[RFPARAM_DG_POWER_TYPE_MAX][4];
 static uint8_t power_cached[RFPARAM_DG_POWER_TYPE_MAX];

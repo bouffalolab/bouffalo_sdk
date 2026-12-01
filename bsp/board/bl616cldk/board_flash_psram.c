@@ -709,6 +709,10 @@ static uint32_t psram_winbond_default_init(uint8_t psram_info)
             break;
     }
 
+    if (psram_id_value == PSRAM_ID_WINBOND_4MB) {
+        return PSram_Ctrl_Set_Output_Delay(PSRAM0_ID, 0xFC);
+    }
+
     return SUCCESS;
 }
 
@@ -731,8 +735,16 @@ uint32_t board_psram_x8_init(void)
 
     /* Verify whether the PSRAM initialization has been completed on the chip */
     if (BL616CL_PSRAM_INIT_DONE) {
+        uint16_t psram_id_value = 0;
+
         puts("psram already init\r\n");
-        return 0;
+        if (PSram_Ctrl_Winbond_Read_Reg(PSRAM0_ID, PSRAM_WINBOND_REG_ID0, &psram_id_value) != SUCCESS) {
+            return ERROR;
+        }
+        if (psram_id_value == PSRAM_ID_WINBOND_4MB) {
+            return PSram_Ctrl_Set_Output_Delay(PSRAM0_ID, 0xFC);
+        }
+        return SUCCESS;
     }
 
     /* power init */

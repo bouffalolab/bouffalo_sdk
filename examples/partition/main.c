@@ -38,8 +38,6 @@ static void _dump_partition(pt_table_stuff_config *part)
 
 int main(void)
 {
-    board_init();
-
     pt_table_set_flash_operation(bflb_flash_erase, bflb_flash_write, bflb_flash_read);
 
     pt_table_stuff_config ptstuff[2];

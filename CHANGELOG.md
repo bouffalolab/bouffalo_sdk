@@ -1,5 +1,139 @@
 # CHANGELOG
 
+## v2.3.40 — since v2.3.39 (2026-11-19 → 2026-12-01)
+
+### Breaking Changes
+
+- **Wi-Fi examples**: The `examples/wifi/sta/` directory has been flattened into `examples/wifi/`, and the TCP, UDP, HTTP, HTTPS, MQTT and OTA station sources are now one `wifi_sta` example whose build options select which of the six features are included. Build scripts that reference the previous `examples/wifi/sta/...` paths must be updated, and the coverage-dump example has been removed.
+
+- **Wi-Fi host (FHOST) interfaces**: The FHOST internal headers are no longer on the global include path and the host environment structure is private. Applications that included FHOST headers directly must use the Wi-Fi manager interfaces, which now also provide frame transmission and status queries for AT, bridge and other manager clients. Public scan and status structures gained fields, so pre-built libraries that consume them must be rebuilt.
+
+- **Remote-core messaging**: The OpenAMP change that exposed RPC frame lengths and configurable capacity has been reverted, and the dual-core socket offload service returns to the previous fixed-capacity framing.
+
+### New Features
+
+- **AT command interface**
+  - The optional AT 2.0 core now covers the full Wi-Fi command set and TCP/IP control, and adds HTTP, HTTPS, MQTT and WebSocket clients, including MQTT over WebSocket and secure WebSocket
+  - Added Bluetooth support to AT 2.0: GAP, GATT and bonding commands, BLE pass-through, Wi-Fi provisioning over BLE and XZ-compressed firmware updates through Bouffalo OAD
+  - Added classic Bluetooth commands for BR/EDR initialization, discovery, transmit-power control and security, together with SPP
+  - Added HID-over-GATT commands for keyboard, mouse and consumer-control reports
+  - Added peripheral, Ethernet, web-provisioning, user, OTA and file-system commands, and documented all new commands and reports in the English and Chinese AT references
+
+- **Bluetooth**
+  - Added an optional HID-over-GATT device profile for keyboards, mice and consumer control, with report state kept per connection and restored after the host restarts
+  - BL618DG: periodic directed advertising now runs in the low-power firmware, in a 45 ms window every 10 s while the application core sleeps, and the application takes over the connection using the original receive timing when a connect indication arrives; ten complete cycles measured about 173 µA at 3.3 V with SDK defaults
+
+- **Wi-Fi**
+  - Added a channel noise-floor query that returns the current noise in dBm, also available from the shell
+  - Added access-point EDCA parameter set and get: all four WMM access categories in one request with a single beacon refresh, and readback of the installed values
+  - Added a Wi-Fi manager readiness query, and manager interfaces for frame transmission and iperf status so AT, bridge and other manager clients no longer depend on raw host state
+  - WPA3-SAE: scan results now report whether an access point supports hunting-and-pecking, hash-to-element only or both, and the connected event reports the method actually used
+  - BL618DG: board RF parameters now carry separate 2.4 GHz, 5 GHz and Bluetooth/Zigbee antenna-path transmit-power offsets that account for switch and duplexer loss
+
+- **Display**
+  - Added the BL616CL Vision board with parallel RGB and serial RGB panels: ST7265 800×480, ST7701P 480×480 and NV3047 480×272 variants, 16-bit, 24-bit or XRGB8888 output selectable per application, and a DMA-backed GPIO scanout backend that reports the same frame lifecycle events as the other backends
+  - Display panel timing and reset/backlight wiring now come from the board configuration, with application overrides still available
+
+- **Peripherals**
+  - Added W25Q512JVEIQ and UC25IQ32-128 flash support
+  - Added a DMA channel manager that binds a channel, its peripheral and its events to one allocation, with mandatory and optional instance, channel and maximum-burst constraints and a capability query; the low-level HAL and ROM driver interfaces are unchanged
+  - `random()` now reads the hardware true random number generator on every call and falls back to the software generator with a warning when the read fails; the toolchain `rand()`/`srand()` delegate to it, so lwIP, the supplicant and the MAC software use the hardware source without changes
+
+- **Boards and startup**
+  - Startup logs on the BL616CL and BL618DG application cores now print the package, flash, PSRAM and eFuse versions
+  - Added board media defaults: camera source, panel reset and backlight wiring, reference PSRAM layouts with application overrides, and pressed-button bitmaps through weak board hooks
+  - Startup now prints a warning when high-speed flash is enabled but the configured flash clock is below 80 MHz
+
+- **IPC / dual-core**
+  - RPMsg gained a nonblocking send with an optional descriptor reserve for control messages, so bulk producers can yield when only the control reserve remains
+  - BL618DG manufacturing firmware added autoboot and direct boot from flash address 0x0
+
+- **Build / RTOS / memory**
+  - Wi-Fi is now enabled with a single stack selection and its file-system dependencies are selected in Kconfig; old MAC software profile selection values remain accepted
+  - FreeRTOS is configured through Kconfig with a shared default configuration; an application that supplies its own FreeRTOSConfig.h still takes precedence while the SDK v2 compatibility option is enabled
+  - Added a heap allocation call that tries a caller-supplied list of heap preferences in order until one succeeds, so an application can express "this heap first, then that one" instead of a single fixed choice
+  - libpeer: the receive batch budget per peer loop is configurable, with the previous 32 packets kept as the default
+
+### Bug Fixes
+
+- **Wi-Fi**
+  - iperf: fixed a crash in the final summary at 1 TiB, and UDP multicast clients no longer fail the gateway and ARP preflight on an access point that runs a DHCP server
+  - Fixed the access-point channel remaining stale after a channel switch announcement, and cross-band switch requests are now rejected
+  - TKIP-only SoftAPs now use legacy rates in non-HT 20 MHz mode
+  - RTS/CTS is no longer used for group-addressed data, which stalled broadcast and multicast transmission
+  - Fixed payload corruption when an open access point forwards a native 802.3 frame whose first transmit descriptor stays empty after the headers are built
+  - Ad-hoc networks now send four-address data without QoS control, and 20/40 MHz coexistence now advertises the extended capability
+  - Buffered broadcast and multicast frames are released once the TIM advertisement is confirmed
+  - Power save: a station that only sees its AID in a beacon now registers its unicast TIM request, waits for the access point response after the null frame is acknowledged, and keeps the pending request accounted for when traffic detection ends the receive window
+  - STA TWT: teardown failures are now reported to applications and the shell, negotiated flow IDs are no longer reserved twice, and an expired setup request no longer discards an existing agreement
+  - A transmit confirmation is now returned when a frame push is rejected, so the transmit path no longer stalls
+  - BL618DG: socket transmits copy payloads into Wi-Fi RAM so host DMA gets a valid address for application buffers that live outside Wi-Fi RAM
+  - BL618DG: coexistence builds are validated before linking — a missing RF topology, an invalid single-antenna switch pin or an unapproved dual-antenna build is now rejected, and the coexistence roles are resolved from the supported RF plans with a read-only plan capability check
+  - Bridging: replies to bridged traffic are no longer dropped on the ingress port
+  - Wi-Fi 4 firmware: fixed a null 4-address header in the transmit path that failed strict builds; the 4-address handling is now compiled only for mesh builds
+  - wl80211: fixed a race between access-point stop and restart, and the transmit result is now passed to the completion callback
+  - Station status strings are now initialized and length-bounded, so an empty or unterminated value cannot be read past the status buffer
+
+- **Bluetooth**
+  - Pairings removed by the application are now written back to the key pool, so a removed bond stays removed after a reboot and the other bonds are preserved
+  - GATT write callbacks can now distinguish fragments committed by an execute-write request from ordinary writes
+  - BL618DG: the low-power firmware channel map can be updated while a link is at zero latency, and the BLE RSSI conversion now follows the BL618DG calibration
+  - Links that the low-power firmware cannot take over are now left to the platform instead of aborting every sleep attempt
+  - The OAD server now selects partition support on its own instead of relying on a storage backend to enable it
+
+- **AT command interface**
+  - HTTP requests are now kept allocated until a pending DNS lookup returns, and connection setup is serialized on the TCP/IP thread
+  - `AT+CIPSTART` now honors its requested timeout, because sockets are switched to nonblocking mode with the correct flag instead of a value that made the call fail
+
+- **Low power**
+  - The Wi-Fi receive buffer is now supplied before low-power entry
+  - BL618DG: BLE connections are preserved across power-down sleep, and the Bluetooth application return deadline is honored
+  - A beacon received without a TIM element no longer faults the Wi-Fi task
+  - BL618DG: a failure to schedule the next beacon window is now reported as a dedicated wake reason and routed to access-point probing
+  - Fixed redefinition of the BL702 soft-interrupt macros in low-power builds
+
+- **Audio**
+  - sonic: fixed flush padding in the input play time, 64-bit accumulation of the resampler contributions, and change-speed failures not reaching the stream writer
+  - speexdsp: each channel's filter history is now reset at its own stride, so the right channel no longer keeps stale samples
+
+- **Peripherals**
+  - TRNG reads now fail when the security engine clock is gated instead of returning a fixed bogus value, and the real error is propagated
+  - The camera DVP FIFO threshold is now configurable per image-sensor mode, with the automatic calculation retained when it is unset
+
+- **Startup / IPC**
+  - Dual-core: the flash-suspend acknowledgement is now published from tightly coupled memory, so the peer cannot take the flash controller early; it stays parked until resume
+  - BL618DG: the application board now uses the BL618DG Wi-Fi clock masks
+
+- **Manufacturing**
+  - BL618DG manufacturing firmware boots directly from flash address 0x0 again, and the command that clears the manufacturing flag now returns a clear error in direct-boot mode
+
+- **Host drivers**
+  - The Linux host driver retries a failed firmware upload instead of skipping the download, and uses a semaphore so it no longer triggers a mutex warning on multi-core platforms
+
+- **Build**
+  - Fixed compilation failures in reduced and driver-only configurations, including the high-performance TCP example, the BL602 AT firmware that ran out of Wi-Fi RAM, the Bluetooth controller FreeRTOS ports and a public tree-list header that failed strict builds
+
+### Improvements
+
+- Updated the BL618DG low-power firmware to v2.5.6 and refreshed its RF PHY library
+- Strict builds no longer silence the GCC 14 compatibility diagnostics: implicit function declarations, integer conversions, incompatible pointer types, return and missing-parameter mismatches, array bounds and string and format overruns now fail the build, and only deprecated declarations remain exempt. Defects that were previously hidden as warnings can now surface as build errors
+- BL616 and BL616CL low-power firmware images no longer carry unused SYSINIT records, reducing them to about 28 KB
+- BL618DG: retuned the TCP throughput configuration with a 320 KiB Wi-Fi RAM partition for the application core, 50 host receive buffers, a 256-MSS receive window with scale 3, a 48-MSS send buffer and chained buffer output; a reference build reached about 82 Mbit/s TCP receive in local testing
+- BL618DG bridge: Ethernet receive rings now use shared lwIP buffers posted directly to the hardware, replaced before the frame is handed to the bridge and reused when the pool is exhausted; WDS transmit reuses Wi-Fi RAM buffers, and the bridge idle check no longer depends on raw station state
+- Media: SCTP acknowledgements are coalesced within an incoming packet, with bounded delayed SACKs, optional flight control for unreliable DATA and atomic backpressure reported as retryable; the software GCM backend uses aligned word XOR on 32-bit words
+- Wi-Fi: channel programming now selects fast or full RF calibration instead of relying on a deferred calibration pass
+- Wi-Fi: temperature compensation is enabled by default and can be disabled through the calibration configuration, and A-MSDU receive is controlled by the host driver
+- Wi-Fi host driver updated to version 210
+- FHOST public headers are now separate from the private ones, and the affected examples use the Wi-Fi manager interfaces
+- UART channel lifetimes are now managed through the DMA manager
+- FreeRTOS tickless wake diagnostics now record the next delayed task and its wake tick from the power-management pre-sleep hook, still enabled with the existing build option
+- Low-power sleep checking now warns when a timer deadline is overdue
+- LittleFS now selects its flash MTD backend
+- The optional Matter component can be built from a separately installed checkout, and builds without that checkout are still supported
+- Flash programming tooling updated to FlashCube v1.4.5
+- The applications no longer call deprecated SDK initialization entry points and rely on the SYSINIT framework alone
+- The channel-clear-assessment shell command is now available in FCC/CE certification builds for debugging
+
 ## v2.3.39 — since v2.3.38 (2026-11-04 → 2026-11-19)
 
 ### Breaking Changes

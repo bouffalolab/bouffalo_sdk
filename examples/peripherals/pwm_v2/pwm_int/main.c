@@ -71,7 +71,6 @@ void pwm_isr(int irq, void *arg)
 
 int main(void)
 {
-    board_init();
     board_pwm_gpio_init();
 
     pwm = bflb_device_get_by_name("pwm_v2_0");

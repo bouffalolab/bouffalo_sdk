@@ -1870,6 +1870,19 @@ static int __ieee802_11_set_beacon(struct hostapd_data *hapd)
 		params.freq = &freq;
 
 	res = hostapd_drv_set_ap(hapd, &params);
+#ifdef CONFIG_MACSW
+	if (res == 0) {
+		const u8 *ie = get_vendor_ie(params.tail, params.tail_len,
+					     WMM_IE_VENDOR_TYPE);
+		const struct wmm_parameter_element *wmm = ie ?
+			(const struct wmm_parameter_element *) (ie + 2) : NULL;
+
+		hapd->beacon_wmm_valid = wmm && ie[1] == sizeof(*wmm) &&
+			wmm->oui_subtype == WMM_OUI_SUBTYPE_PARAMETER_ELEMENT;
+		if (hapd->beacon_wmm_valid)
+			os_memcpy(hapd->beacon_wmm_ac, wmm->ac, sizeof(wmm->ac));
+	}
+#endif
 	hostapd_free_ap_extra_ies(hapd, beacon, proberesp, assocresp);
 	if (res)
 		wpa_printf(MSG_ERROR, "Failed to set beacon parameters");

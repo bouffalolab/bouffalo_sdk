@@ -47,18 +47,9 @@ static void app_start_task(void *pvParameters)
 
 int main(void)
 {
-    board_init();
-
     printf("EMAC lwIP unified TCP/UDP/HTTP demo\r\n");
 
     LOG_I("Create app_start task.\r\n");
     xTaskCreate(app_start_task, (char *)"app_start_task", 512, NULL, configMAX_PRIORITIES - 1, NULL);
-
-    LOG_I("Start Scheduler.\r\n");
-    vTaskStartScheduler();
-
-    LOG_E("vTaskStart failed.\r\n");
-
-    while (1) {
-    }
+    return 0;
 }

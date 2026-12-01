@@ -462,8 +462,6 @@ int main(void)
     struct IODEV dev = { 0 };
     int ret;
 
-    board_init();
-
     LOG_I("tpjdec display test\r\n");
 
     dbi_hd = bflb_device_get_by_name(CONFIG_DISPLAY_DEFAULT_DEV);

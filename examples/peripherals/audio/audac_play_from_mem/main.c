@@ -1,5 +1,5 @@
 #include "bflb_audac.h"
-#include "bflb_dma.h"
+#include "dma_mgr.h"
 #include "board.h"
 
 // clang-format off
@@ -21,6 +21,7 @@ static uint16_t sin_0db_l32_r16_2ch[64] = {
 // clang-format on
 
 struct bflb_device_s *audac_dma_hd;
+static dma_mgr_periph_info_t audac_dma_hd_info;
 struct bflb_device_s *audac_hd;
 static struct bflb_dma_channel_lli_pool_s lli_pool[10];
 
@@ -44,7 +45,7 @@ void audio_isr_cb(int irq, void *arg)
     bflb_irq_disable(audac_hd->irq_num);
 }
 
-void audac_dma_init(void)
+int audac_dma_init(void)
 {
     uint32_t dma_lli_cnt;
     struct bflb_dma_channel_lli_transfer_s transfers[1];
@@ -52,7 +53,6 @@ void audac_dma_init(void)
 
     audac_dma_cfg.direction = DMA_MEMORY_TO_PERIPH;
     audac_dma_cfg.src_req = DMA_REQUEST_NONE;
-    audac_dma_cfg.dst_req = DMA_REQUEST_AUDAC_TX;
     audac_dma_cfg.src_addr_inc = DMA_ADDR_INCREMENT_ENABLE;
     audac_dma_cfg.dst_addr_inc = DMA_ADDR_INCREMENT_DISABLE;
     audac_dma_cfg.src_burst_count = DMA_BURST_INCR8;
@@ -60,17 +60,31 @@ void audac_dma_init(void)
     audac_dma_cfg.src_width = DMA_DATA_WIDTH_16BIT;
     audac_dma_cfg.dst_width = DMA_DATA_WIDTH_16BIT;
 
-    audac_dma_hd = bflb_device_get_by_name("dma0_ch0");
+    const dma_mgr_request_t request_audac_dma_hd = { .periph = audac_hd, .event = DMA_MGR_EVENT_TX };
+    int ret_audac_dma_hd = dma_mgr_request(&request_audac_dma_hd, &audac_dma_hd);
+    if (ret_audac_dma_hd == 0) {
+        ret_audac_dma_hd = dma_mgr_get_periph_info(audac_dma_hd, &audac_dma_hd_info);
+        if (ret_audac_dma_hd < 0) {
+            (void)dma_mgr_release(audac_dma_hd);
+            audac_dma_hd = NULL;
+        }
+    }
+    if (ret_audac_dma_hd < 0) {
+        printf("DMA allocation failed: %d\r\n", ret_audac_dma_hd);
+        return ret_audac_dma_hd;
+    }
+    audac_dma_cfg.dst_req = audac_dma_hd_info.request_id;
     bflb_dma_channel_init(audac_dma_hd, &audac_dma_cfg);
     bflb_dma_channel_irq_attach(audac_dma_hd, audio_dma_callback, NULL);
 
     transfers[0].src_addr = (uint32_t)sin_0db_l32_r16_2ch;
-    transfers[0].dst_addr = (uint32_t)DMA_ADDR_AUDAC_TDR;
+    transfers[0].dst_addr = (uint32_t)audac_dma_hd_info.fifo_addr;
     transfers[0].nbytes = sizeof(sin_0db_l32_r16_2ch);
 
     bflb_l1c_dcache_clean_range(sin_0db_l32_r16_2ch, sizeof(sin_0db_l32_r16_2ch));
     dma_lli_cnt = bflb_dma_channel_lli_reload(audac_dma_hd, lli_pool, 10, transfers, 1);
     bflb_dma_channel_lli_link_head(audac_dma_hd, lli_pool, dma_lli_cnt);
+    return 0;
 }
 
 /* audio dac init */
@@ -109,7 +123,6 @@ static void audac_init(void)
 int main(void)
 {
     /* board init */
-    board_init();
 
     printf("audac case start \r\n");
 
@@ -120,7 +133,10 @@ int main(void)
     audac_init();
 
     /* dma init */
-    audac_dma_init();
+    int ret = audac_dma_init();
+    if (ret < 0) {
+        return ret;
+    }
     bflb_dma_channel_start(audac_dma_hd);
 
     /* audac start */

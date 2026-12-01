@@ -16,8 +16,6 @@ bl_lp_hbn_fw_cfg_t bl_lp_hbn_fw_cfg = {
 
 int main(void)
 {
-    board_init();
-
     static bl_lp_io_cfg_t lp_wake_io_cfg = {
         /* input enable, use @ref BL_LP_IO_INPUT_EN */
         .io_0_15_ie = BL_LP_IO_INPUT_DISABLE,

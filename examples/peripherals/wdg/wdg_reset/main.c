@@ -7,7 +7,6 @@ struct bflb_device_s *wdg;
 
 int main(void)
 {
-    board_init();
     printf("Watchdog reset test\r\n");
 
     struct bflb_wdg_config_s wdg_cfg;

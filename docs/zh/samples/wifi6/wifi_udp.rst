@@ -15,7 +15,7 @@ none
 Software Implementation
 -----------------------------
 
-For more detailed code, please refer to examples/wifi/sta/wifi_udp
+For more detailed code, please refer to examples/wifi/wifi_sta/udp
 
 Compile and Program
 -----------------------------
@@ -23,7 +23,7 @@ Compile and Program
 - Compilation, the Makefile file has already configured other parameters ( CHIP and BOARD ), and does not need to be filled in by the user.
 
 .. code-block:: bash
-    $ cd examples/wifi/sta/wifi_udp
+    $ cd examples/wifi/wifi_sta
     $ make
 
 - Program

@@ -54,6 +54,9 @@
 #include "lwip/mem.h"
 #include "lwip/altcp_tls.h"
 #include "lwip/init.h"
+#if LWIP_DNS && !NO_SYS
+#include "lwip/priv/tcpip_priv.h"
+#endif
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -172,11 +175,18 @@ typedef enum ehttpc_parse_state {
   HTTPC_PARSE_RX_DATA
 } httpc_parse_state_t;
 
+typedef enum {
+  HTTPC_DNS_IDLE = 0,
+  HTTPC_DNS_PENDING,
+  HTTPC_DNS_CLOSED
+} httpc_dns_state_t;
+
 typedef struct _httpc_state
 {
   struct altcp_pcb* pcb;
   ip_addr_t remote_addr;
   u16_t remote_port;
+  httpc_dns_state_t dns_state;
   int timeout_ticks;
   struct pbuf *request;
   struct pbuf *rx_hdrs;
@@ -197,7 +207,7 @@ typedef struct _httpc_state
 static void
 httpc_tcp_poll(void *arg);
 
-/** Free http client state and deallocate all resources within */
+/** Release HTTP resources, keeping the request alive while DNS owns a reference. */
 static err_t
 httpc_free_state(httpc_state_t* req)
 {
@@ -213,9 +223,13 @@ httpc_free_state(httpc_state_t* req)
   }
 
   tpcb = req->pcb;
+  req->pcb = NULL;
   sys_untimeout(httpc_tcp_poll, req);
-  mem_free(req);
-  req = NULL;
+  if (req->dns_state == HTTPC_DNS_PENDING) {
+    req->dns_state = HTTPC_DNS_CLOSED;
+  } else {
+    mem_free(req);
+  }
 
   if (tpcb != NULL) {
     err_t r;
@@ -476,6 +490,13 @@ httpc_get_internal_addr(httpc_state_t* req, const ip_addr_t *ipaddr)
   return err;
 }
 
+static err_t
+httpc_start_addr(httpc_state_t *req, const ip_addr_t *addr)
+{
+  sys_timeout(req->timeout_ticks, httpc_tcp_poll, req);
+  return httpc_get_internal_addr(req, addr);
+}
+
 #if LWIP_DNS
 /** DNS callback
  * If ipaddr is non-NULL, resolving succeeded and the request can be sent, otherwise it failed.
@@ -488,6 +509,12 @@ httpc_dns_found(const char* hostname, const ip_addr_t *ipaddr, void *arg)
   httpc_result_t result;
 
   LWIP_UNUSED_ARG(hostname);
+
+  if (req->dns_state == HTTPC_DNS_CLOSED) {
+    mem_free(req);
+    return;
+  }
+  req->dns_state = HTTPC_DNS_IDLE;
 
   if (ipaddr != NULL) {
     err = httpc_get_internal_addr(req, ipaddr);
@@ -507,24 +534,55 @@ httpc_dns_found(const char* hostname, const ip_addr_t *ipaddr, void *arg)
 
 /** Start the http request after converting 'server_name' to ip address (DNS or address string) */
 static err_t
-httpc_get_internal_dns(httpc_state_t* req, const char* server_name)
+httpc_start_dns(httpc_state_t *req, const char *server_name)
 {
   err_t err;
   LWIP_ASSERT("req != NULL", req != NULL);
 
 #if LWIP_DNS
   err = dns_gethostbyname(server_name, &req->remote_addr, httpc_dns_found, req);
+  if (err == ERR_INPROGRESS) {
+    req->dns_state = HTTPC_DNS_PENDING;
+    sys_timeout(req->timeout_ticks, httpc_tcp_poll, req);
+    return ERR_OK;
+  }
 #else
   err = ipaddr_aton(server_name, &req->remote_addr) ? ERR_OK : ERR_ARG;
 #endif
 
   if (err == ERR_OK) {
     /* cached or IP-string */
-    err = httpc_get_internal_addr(req, &req->remote_addr);
-  } else if (err == ERR_INPROGRESS) {
-    return ERR_OK;
+    err = httpc_start_addr(req, &req->remote_addr);
   }
   return err;
+}
+
+#if LWIP_DNS && !NO_SYS
+struct httpc_dns_call {
+  struct tcpip_api_call_data call;
+  httpc_state_t *req;
+  const char *server_name;
+};
+
+static err_t
+httpc_start_dns_on_core(struct tcpip_api_call_data *call)
+{
+  struct httpc_dns_call *args = (struct httpc_dns_call *)call;
+  return httpc_start_dns(args->req, args->server_name);
+}
+#endif
+
+static err_t
+httpc_get_internal_dns(httpc_state_t *req, const char *server_name)
+{
+#if LWIP_DNS && !NO_SYS
+  struct httpc_dns_call args = { .req = req, .server_name = server_name };
+
+  /* Register DNS and arm the HTTP timeout on the same thread as their callbacks. */
+  return tcpip_api_call(httpc_start_dns_on_core, &args.call);
+#else
+  return httpc_start_dns(req, server_name);
+#endif
 }
 
 static int
@@ -627,7 +685,6 @@ httpc_init_connection_common(httpc_state_t **connection, const httpc_connection_
   altcp_arg(req->pcb, req);
   altcp_recv(req->pcb, httpc_tcp_recv);
   altcp_err(req->pcb, httpc_tcp_err);
-  sys_timeout(req->timeout_ticks, httpc_tcp_poll, req);
   //altcp_poll(req->pcb, httpc_tcp_poll, HTTPC_POLL_INTERVAL);
   altcp_sent(req->pcb, httpc_tcp_sent);
 
@@ -704,9 +761,9 @@ at_httpc_get_file(const ip_addr_t* server_addr, u16_t port, const char* uri, con
   }
 
   if (settings->use_proxy) {
-    err = httpc_get_internal_addr(req, &settings->proxy_addr);
+    err = httpc_start_addr(req, &settings->proxy_addr);
   } else {
-    err = httpc_get_internal_addr(req, server_addr);
+    err = httpc_start_addr(req, server_addr);
   }
   if(err != ERR_OK) {
     httpc_free_state(req);
@@ -748,7 +805,7 @@ at_httpc_get_file_dns(const char* server_name, u16_t port, const char* uri, cons
   }
 
   if (settings->use_proxy) {
-    err = httpc_get_internal_addr(req, &settings->proxy_addr);
+    err = httpc_start_addr(req, &settings->proxy_addr);
   } else {
     err = httpc_get_internal_dns(req, server_name);
   }
@@ -899,9 +956,9 @@ at_httpc_get_file_to_disk(const ip_addr_t* server_addr, u16_t port, const char* 
   }
 
   if (settings->use_proxy) {
-    err = httpc_get_internal_addr(req, &settings->proxy_addr);
+    err = httpc_start_addr(req, &settings->proxy_addr);
   } else {
-    err = httpc_get_internal_addr(req, server_addr);
+    err = httpc_start_addr(req, server_addr);
   }
   if(err != ERR_OK) {
     httpc_fs_free(filestate);
@@ -951,7 +1008,7 @@ at_httpc_get_file_dns_to_disk(const char* server_name, u16_t port, const char* u
   }
 
   if (settings->use_proxy) {
-    err = httpc_get_internal_addr(req, &settings->proxy_addr);
+    err = httpc_start_addr(req, &settings->proxy_addr);
   } else {
     err = httpc_get_internal_dns(req, server_name);
   }

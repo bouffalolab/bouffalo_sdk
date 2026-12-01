@@ -198,7 +198,6 @@ exit:
 
 int main(void)
 {
-    board_init();
     if (xcodec_cli_init()) {
         printf("xcodec: unable to initialize CLI\r\n");
         return 1;
@@ -207,6 +206,5 @@ int main(void)
         printf("xcodec: unable to create task\r\n");
         return 1;
     }
-    vTaskStartScheduler();
     return 0;
 }

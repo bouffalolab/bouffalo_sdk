@@ -335,7 +335,6 @@ void peri_pwm_init(void)
 
 int main(void)
 {
-    board_init();
     foc_init(&svpwm);
     peri_pwm_init();
     // printf("angle = %5d, sector = %d, sin = %5d, cos = %5d, x = %5d, y = %5d, z = %5d, aon = %5d, bon = %5d, con = %5d, u = %5d, v = %5d, w = %5d\n",

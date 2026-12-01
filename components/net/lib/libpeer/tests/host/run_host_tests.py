@@ -62,6 +62,15 @@ with tempfile.TemporaryDirectory(prefix='libpeer-host-') as directory:
                               input='#include "config.h"\n', text=True, capture_output=True)
     assert rejected.returncode != 0 and 'RX window in 2..32' in rejected.stderr
     print('Unsupported single-slot receive window rejected at compile time', flush=True)
+    for batch, valid in (('1', True), ('12', True), ('14', True), ('16', True), ('32', True),
+                         ('0', False), ('-1', False), ('4294967296ULL', False)):
+        result = subprocess.run([os.environ.get('CC', 'cc'), '-I' + str(peer),
+                                 '-DCONFIG_PEER_RX_BATCH_SIZE=' + batch, '-E', '-x', 'c', '-'],
+                                input='#include "config.h"\n', text=True, capture_output=True)
+        assert (result.returncode == 0) == valid, (batch, result.stderr)
+        if not valid:
+            assert 'must fit a positive unsigned int' in result.stderr
+    print('Receive batch configuration accepts valid budgets and rejects truncation', flush=True)
     output = Path(directory) / 'agent_lifecycle'
     subprocess.run([*common, '-Wno-unused-variable', '-ffunction-sections',
                     '-fdata-sections', str(host / 'test_agent_lifecycle.c'),

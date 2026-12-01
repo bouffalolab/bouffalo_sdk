@@ -1,5 +1,0 @@
--include $(BL_SDK_BASE)/examples/wifi/defconfig
-
-CONFIG_WIFI_IPERF=y
-CONFIG_HTTPD=y
-# CONFIG_WIFI_GATEWAY=y

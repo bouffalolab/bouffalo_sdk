@@ -1,3 +1,14 @@
+config PSRAM_LENGTH
+    default 0x1000000
+
+if SOLN_UTILS && SOLN_VIDEO_GROUP && SOLN_FBQ_VID_JPEG_LOCAL_EN
+
+config SOLN_VID_DVP_JPEG_ENC_EN
+    depends on !SOLN_VID_JPEG_ENC_EN
+    default y
+
+endif
+
 # The card socket connects only CMD, CLK and DAT0.
 config SDH_BUS_WIDTH_1LINE
     bool
@@ -13,12 +24,54 @@ endif
 
 if BSP_AUDIO_PLAYER
 
-# Electrical slot roles have not been measured on this PCB. Zero means unknown;
-# do not inherit the other board's single-microphone slot-3 assumption.
+# JY6166 microphones occupy slots 2/3; JY6311 provides the slot-0 DAC reference.
 config BOARD_AUDIO_CAPTURE_MIC_MASK
-    default 0x00 if AUDIO_CODEC_JY6316_ENABLE
+    default 0x0c if AUDIO_CODEC_JY6316_ENABLE
 
 config BOARD_AUDIO_CAPTURE_REF_MASK
-    default 0x00 if AUDIO_CODEC_JY6316_ENABLE
+    default 0x01 if AUDIO_CODEC_JY6316_ENABLE
+
+endif
+
+if SOLN_VID_DVP_JPEG_ENC_EN
+config SOLN_VID_DEFAULT_WIDTH
+    default 1280
+
+config SOLN_VID_DEFAULT_HEIGHT
+    default 720
+endif
+
+# EK79007 1024x600 on the Sirius MIPI DSI connector, matching the board's
+# audio-video role. The display framework replaces the legacy lcd_conf_user.h
+# selection.
+if BSP_DISPLAY && DISPLAY_DEFAULT
+
+choice DISPLAY_DEFAULT_TYPE
+    default DISPLAY_DEFAULT_TYPE_VIDEO
+endchoice
+
+choice DISPLAY_DEFAULT_VIDEO_MODULE
+    default DISPLAY_DEFAULT_VIDEO_EK79007_2LANE
+endchoice
+
+config DISPLAY_DEFAULT_DSI_LANES
+    default 2
+
+choice DISPLAY_DEFAULT_VIDEO_FORMAT
+    default DISPLAY_DEFAULT_VIDEO_FORMAT_RGB565
+endchoice
+
+choice DISPLAY_DEFAULT_BACKLIGHT_MODE
+    default DISPLAY_DEFAULT_BACKLIGHT_GPIO if DISPLAY_DEFAULT_DSI
+endchoice
+
+config DISPLAY_DEFAULT_BACKLIGHT_PIN
+    default 20 if DISPLAY_DEFAULT_DSI
+
+config PSRAM
+    default y if DISPLAY_DEFAULT_TYPE_VIDEO && (LVGL8_PORT_DISP || LVGL9_PORT_DISP)
+
+config PSRAM_FOR_AP_SIZE
+    default 0x400000 if DISPLAY_DEFAULT_TYPE_VIDEO && (LVGL8_PORT_DISP || LVGL9_PORT_DISP)
 
 endif

@@ -195,8 +195,6 @@ int main(void)
     uint32_t jedec_id = 0;
     uint8_t lb;
 
-    board_init();
-
     LOG_I("Flash security register test\r\n");
     LOG_I("================================\r\n");
     bflb_mtimer_delay_ms(1000);

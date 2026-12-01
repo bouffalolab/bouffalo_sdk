@@ -108,13 +108,15 @@ typedef enum {
     } \
 } while(0);
 
-#define AT_CMD_PARSE_NUMBER(i, num) do {\
-    if (!at_arg_get_number(argv[i], num)) { \
+#define AT_CMD_PARSE_NUMBER_WITH(i, num, parse) do {\
+    if (!parse(argv[i], num)) { \
         AT_CMD_PRINTF("para parse error!\r\n");    \
         at_cmd_set_error(AT_CMD_ERROR_PARA_PARSE_FAIL(i)); \
         return AT_RESULT_CODE_ERROR; \
     } \
 } while(0);
+#define AT_CMD_PARSE_NUMBER(i, num) AT_CMD_PARSE_NUMBER_WITH(i, num, at_arg_get_number)
+#define AT_CMD_PARSE_CHECKED_NUMBER(i, num) AT_CMD_PARSE_NUMBER_WITH(i, num, at_arg_get_checked_number)
 
 #define AT_CMD_PARSE_OPT_STRING(i, string, max, valid) do { \
     if(argc > i && !at_arg_is_null(argv[i])) { \
@@ -138,6 +140,13 @@ typedef enum {
     } \
 } while(0);
 
+#define AT_CMD_PARSE_OPT_CHECKED_NUMBER(i, num, valid) do { \
+    if (argc > i && !at_arg_is_null(argv[i])) { \
+        AT_CMD_PARSE_CHECKED_NUMBER(i, num); \
+        valid = 1; \
+    } \
+} while (0)
+
 #define AT_DEBUG_POINT(a) //at_port_debug_gpio_set(a)
 
 uint32_t at_cmd_get_version(void);
@@ -146,7 +155,11 @@ int at_cmd_get_compile_time(char *time, size_t buf_len);
 
 void at_cmd_syslog(uint32_t error);
 
+int at_cmd_parse_uint(const char *arg, uint32_t maximum, uint32_t *value);
+int at_cmd_recv_exact(uint8_t *data, int length);
+
 int at_cmd_register(const at_cmd_struct *cmds, int num_cmds);
+int at_cmd_register_guarded(const at_cmd_struct *cmds, int num_cmds, at_func guard);
 
 int at_cmd_unregister(const at_cmd_struct *cmds, int num_cmds);
 
@@ -164,6 +177,7 @@ int at_cmd_set_error(uint32_t error);
 int at_arg_is_null(const char *arg);
 
 int at_arg_get_number(const char *arg, int *value);
+int at_arg_get_checked_number(const char *arg, int *value);
 
 int at_arg_get_string(const char *arg, char *string, int max);
 

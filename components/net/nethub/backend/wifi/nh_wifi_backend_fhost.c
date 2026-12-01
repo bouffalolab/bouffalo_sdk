@@ -4,12 +4,8 @@
 
 #include "lwip/netif.h"
 
-#include <fhost.h>
-#include <net_al.h>
+#include <wifi_mgmr_ext.h>
 #include <wifi_pkt_hooks.h>
-
-extern int fhost_tx_start(net_al_if_t net_if, net_al_tx_t net_buf,
-                          cb_fhost_tx cfm_cb, void *cfm_cb_arg);
 
 static void nh_wifi_user_cfm_cb(uint32_t frame_id, bool acknowledged, void *arg)
 {
@@ -32,20 +28,14 @@ int nh_wifi_backend_init(void)
 
 nh_wifi_backend_tx_result_t nh_wifi_backend_tx(struct pbuf *p, bool is_sta)
 {
-    net_al_if_t net_if;
+    struct netif *net_if = wifi_mgmr_netif_get(is_sta ? MGMR_VIF_STA : MGMR_VIF_AP);
 
-    if (is_sta) {
-        net_if = fhost_env.vif[0].net_if;
-    } else {
-        net_if = fhost_env.vif[1].net_if;
-    }
-
-    if (net_if == NULL || !netif_is_up((struct netif *)net_if)) {
+    if (net_if == NULL || !netif_is_up(net_if)) {
         pbuf_free(p);
         return NH_WIFI_BACKEND_TX_ERR_NETIF_DOWN;
     }
 
-    if (fhost_tx_start(net_if, p, nh_wifi_user_cfm_cb, NULL) != 0) {
+    if (wifi_mgmr_eth_tx(net_if, p, nh_wifi_user_cfm_cb, NULL) != 0) {
         pbuf_free(p);
         return NH_WIFI_BACKEND_TX_ERR_SEND;
     }

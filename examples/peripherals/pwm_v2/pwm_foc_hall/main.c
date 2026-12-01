@@ -104,7 +104,6 @@ uint8_t hall_get(void)
 
 int main(void)
 {
-    board_init();
     pwm = bflb_device_get_by_name("pwm_v2_0");
     gpio = bflb_device_get_by_name("gpio");
     bflb_gpio_init(gpio, APP_HALL_PIN_U, GPIO_INPUT | GPIO_PULLUP | GPIO_SMT_EN | GPIO_DRV_0);

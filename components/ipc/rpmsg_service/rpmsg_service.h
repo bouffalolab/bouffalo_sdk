@@ -54,6 +54,28 @@ int rpmsg_service_register_endpoint(const char *name, rpmsg_ept_cb cb);
 int rpmsg_service_send(int endpoint_id, const void *data, size_t len);
 
 /**
+ * @brief Try to send without waiting, preserving TX descriptors for control.
+ *
+ * Allocate/reclaim a TX buffer before inspecting transport capacity. A send is
+ * allowed only when more than @p reserve descriptors remain free. Reserve zero
+ * permits control replies to consume the remaining capacity; nonzero reserves
+ * are supported on the master only (-ENOTSUP on the slave).
+ *
+ * All TX writers sharing this transport must use one serialized owner (including
+ * calls to other send APIs). This is a capacity policy, not a concurrent-writer
+ * arbitration mechanism. As with get_endpoint, peer unbind requires coordinated
+ * reset. No OpenAMP buffer remains held after any return path.
+ *
+ * @retval >=0 number of sent bytes
+ * @retval -EINVAL invalid endpoint, pointer or zero length
+ * @retval -ENOTCONN endpoint is not bound
+ * @retval -EMSGSIZE length exceeds the transport or INT_MAX
+ * @retval -EAGAIN insufficient TX capacity
+ * @retval <0 an error reported by OpenAMP
+ */
+int rpmsg_service_try_send_with_reserve(int endpoint_id, const void *data, size_t len, unsigned int reserve);
+
+/**
  * @brief Check if endpoint is bound.
  *
  * Checks if remote endpoint has been created
@@ -66,6 +88,12 @@ int rpmsg_service_send(int endpoint_id, const void *data, size_t len);
  * @retval false endpoint not bound
  */
 bool rpmsg_service_endpoint_is_bound(int endpoint_id);
+
+/** Bound endpoint for nonblocking OpenAMP operations, or NULL before binding.
+ * Register before start. The pointer is invalid after peer unbind; coordinated
+ * AP/NP reset is required to restart the current SDK transport.
+ */
+struct rpmsg_endpoint *rpmsg_service_get_endpoint(int endpoint_id);
 
 /**
  * @brief Start the RPMsg service

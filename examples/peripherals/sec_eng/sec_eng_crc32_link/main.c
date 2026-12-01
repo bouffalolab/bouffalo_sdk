@@ -101,8 +101,6 @@ static uint32_t bflb_data_compare(const uint8_t *expected, uint8_t *input, uint3
 
 int main(void)
 {
-    board_init();
-
     printf("Sec Eng Case: crc32 run in link mode\r\n");
 
     struct bflb_device_s *sha;

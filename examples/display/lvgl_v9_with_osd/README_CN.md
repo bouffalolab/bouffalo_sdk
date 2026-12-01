@@ -13,9 +13,10 @@ UI 根据 LVGL 显示分辨率布局，按短边选择字体，并在分辨率�
 
 ## 平台与运行模式
 
-仅支持 **BL618DG AP**，其他芯片及 NP 核会被拒绝。
-随附配置使用 `BOARD=bl618dgdk`、16 MiB AP PSRAM；默认面板为
-EK79007 1024x600 MIPI DSI 2 lane，复位引脚为 GPIO2。
+仅支持 **BL618DG**。随附配置为 AP 预留 16 MiB PSRAM；默认面板为
+EK79007 1024x600 MIPI DSI 2 lane。
+多核使用时须按实际硬件设置 `CONFIG_PSRAM_LENGTH`，并保证 AP/NP 的 RAM 和 PSRAM
+分区配置一致。
 
 | 模式 | `CONFIG_LVGL_V9_WITH_OSD_USB_VIDEO` | `CONFIG_LVGL_V9_WITH_OSD_OTA` | JPEG 来源与网络服务 |
 |---|---|---|---|
@@ -33,32 +34,32 @@ EK79007 1024x600 MIPI DSI 2 lane，复位引脚为 GPIO2。
 ## 编译与烧录
 
 配置好 SDK 工具链后，在 `examples/display/lvgl_v9_with_osd` 目录执行下列命令。
-每种模式和面板配置使用独立构建目录，通过命令行明确覆盖配置，无需 `menuconfig`。
+默认模式使用默认构建目录，其他模式使用独立目录避免配置混用；无需 `menuconfig`。
 
 ```sh
 # 仅 FS
-make CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap CPU_MODEL=b0 BUILD_DIR=build/fs CONFIG_LVGL_V9_WITH_OSD_USB_VIDEO=n CONFIG_LVGL_V9_WITH_OSD_OTA=n
+make CHIP=bl618dg BOARD=bl618dgdk CPU_MODEL=b0 CONFIG_LVGL_V9_WITH_OSD_USB_VIDEO=n CONFIG_LVGL_V9_WITH_OSD_OTA=n
 
 # USB 视频
-make CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap CPU_MODEL=b0 BUILD_DIR=build/usb CONFIG_LVGL_V9_WITH_OSD_USB_VIDEO=y CONFIG_LVGL_V9_WITH_OSD_OTA=n
+make CHIP=bl618dg BOARD=bl618dgdk CPU_MODEL=b0 BUILD_DIR=build/usb CONFIG_LVGL_V9_WITH_OSD_USB_VIDEO=y CONFIG_LVGL_V9_WITH_OSD_OTA=n
 
 # FS + WiFi HTTP OTA
-make CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap CPU_MODEL=b0 BUILD_DIR=build/ota CONFIG_LVGL_V9_WITH_OSD_USB_VIDEO=n CONFIG_LVGL_V9_WITH_OSD_OTA=y
+make CHIP=bl618dg BOARD=bl618dgdk CPU_MODEL=b0 BUILD_DIR=build/ota CONFIG_LVGL_V9_WITH_OSD_USB_VIDEO=n CONFIG_LVGL_V9_WITH_OSD_OTA=y
 
 # USB 视频 + WiFi HTTP OTA
-make CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap CPU_MODEL=b0 BUILD_DIR=build/usb_ota CONFIG_LVGL_V9_WITH_OSD_USB_VIDEO=y CONFIG_LVGL_V9_WITH_OSD_OTA=y
+make CHIP=bl618dg BOARD=bl618dgdk CPU_MODEL=b0 BUILD_DIR=build/usb_ota CONFIG_LVGL_V9_WITH_OSD_USB_VIDEO=y CONFIG_LVGL_V9_WITH_OSD_OTA=y
 ```
 
-产物位于 `<BUILD_DIR>/build_out/display_lvgl_v9_with_osd_bl618dg_ap.{elf,bin,map}`。
+产物默认位于 `build/build_out/`；指定独立目录时位于 `<BUILD_DIR>/build_out/`。
 OTA 构建还生成 RAW `.bin.ota` 包。
 
 连接烧录串口，按开发板说明进入下载模式。先完成编译，再烧录对应的已有产物：
 
 ```sh
-make flash CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap CPU_MODEL=b0 BUILD_DIR=build/fs COMX=xxx CONFIG_LVGL_V9_WITH_OSD_USB_VIDEO=n CONFIG_LVGL_V9_WITH_OSD_OTA=n
-make flash CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap CPU_MODEL=b0 BUILD_DIR=build/usb COMX=xxx CONFIG_LVGL_V9_WITH_OSD_USB_VIDEO=y CONFIG_LVGL_V9_WITH_OSD_OTA=n
-make flash CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap CPU_MODEL=b0 BUILD_DIR=build/ota COMX=xxx CONFIG_LVGL_V9_WITH_OSD_USB_VIDEO=n CONFIG_LVGL_V9_WITH_OSD_OTA=y
-make flash CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap CPU_MODEL=b0 BUILD_DIR=build/usb_ota COMX=xxx CONFIG_LVGL_V9_WITH_OSD_USB_VIDEO=y CONFIG_LVGL_V9_WITH_OSD_OTA=y
+make flash CHIP=bl618dg BOARD=bl618dgdk CPU_MODEL=b0 COMX=xxx CONFIG_LVGL_V9_WITH_OSD_USB_VIDEO=n CONFIG_LVGL_V9_WITH_OSD_OTA=n
+make flash CHIP=bl618dg BOARD=bl618dgdk CPU_MODEL=b0 BUILD_DIR=build/usb COMX=xxx CONFIG_LVGL_V9_WITH_OSD_USB_VIDEO=y CONFIG_LVGL_V9_WITH_OSD_OTA=n
+make flash CHIP=bl618dg BOARD=bl618dgdk CPU_MODEL=b0 BUILD_DIR=build/ota COMX=xxx CONFIG_LVGL_V9_WITH_OSD_USB_VIDEO=n CONFIG_LVGL_V9_WITH_OSD_OTA=y
+make flash CHIP=bl618dg BOARD=bl618dgdk CPU_MODEL=b0 BUILD_DIR=build/usb_ota COMX=xxx CONFIG_LVGL_V9_WITH_OSD_USB_VIDEO=y CONFIG_LVGL_V9_WITH_OSD_OTA=y
 ```
 
 只运行所选模式对应的烧录命令。将 `xxx` 替换为实际串口，烧录波特率默认为 2000000，
@@ -99,7 +100,9 @@ make flash CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap CPU_MODEL=b0 BUILD_DIR=build/u
 	Base 独立使用 NV12。
 - DSI lane 数默认跟随模块。必要时通过 `CONFIG_DISPLAY_DEFAULT_DSI_LANES`
 	和 lane 顺序选项匹配实际接线。
-- 背光默认为 **`CONFIG_DISPLAY_DEFAULT_BACKLIGHT_NONE=y`**，面板和背光需外部供电。
+- 复位和背光默认配置由板级配置提供；使用前请核对实际接线，
+	并按需为面板和背光供电。
+	没有板级默认配置时，软件复位和背光控制默认关闭；如面板需要，请按接线配置。
 	BL618DG USB 使用 **GPIO40/41**，使用 USB 时**不能将 GPIO40 配置为背光**。
 	不要将参考头文件中的 GPIO40 背光设置复制到生效配置。
 - RGB/DPI 要求 **`CONFIG_DPI_DISPLAY_BOARD_MODE=y`**，使控制信号使用 GPIO0..3，
@@ -107,8 +110,8 @@ make flash CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap CPU_MODEL=b0 BUILD_DIR=build/u
 	在 FS（含 FS + OTA）模式下，CMake 还会强制 SDH **1-line** 协商，读取任务不占用
 	GPIO43/44，将其留给 RGB；这两个引脚与 SDH DAT3/DAT2 复用。
 	板级模式与 1-line 协商均不可缺少，仅修改 GPIO 复用不够。
-- **GPIO2 是 RGB 控制信号**。使用 RGB 时必须以 **`CONFIG_DISPLAY_DEFAULT_RESET_USED=n`**
-	覆盖 DSI 默认复位配置；只有实际复位接到了其他空闲 GPIO 时，才设置
+- **GPIO2 是 RGB 控制信号**。若板级默认使用 GPIO2 复位，使用 RGB 时须以
+	**`CONFIG_DISPLAY_DEFAULT_RESET_USED=n`** 覆盖；只有实际复位接到了其他空闲 GPIO 时，才设置
 	`CONFIG_DISPLAY_DEFAULT_RESET_USED=y` 并通过 `CONFIG_DISPLAY_DEFAULT_RESET_PIN`
 	指定真实引脚。CMake 会拒绝将 GPIO0..3 中任一 RGB 控制引脚用作复位。
 - RGB 命令口默认 **CS=GPIO34、SCK=GPIO35、数据=GPIO36**（3 线）。
@@ -120,7 +123,7 @@ make flash CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap CPU_MODEL=b0 BUILD_DIR=build/u
 例如，标准 RGB 1024x600、FS 输入、不使用 GPIO 复位：
 
 ```sh
-make CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap CPU_MODEL=b0 BUILD_DIR=build/fs_rgb CONFIG_LVGL_V9_WITH_OSD_USB_VIDEO=n CONFIG_LVGL_V9_WITH_OSD_OTA=n CONFIG_DISPLAY_DEFAULT_VIDEO_RGB_1024X600=y CONFIG_DISPLAY_DEFAULT_RESET_USED=n
+make CHIP=bl618dg BOARD=bl618dgdk CPU_MODEL=b0 BUILD_DIR=build/fs_rgb CONFIG_LVGL_V9_WITH_OSD_USB_VIDEO=n CONFIG_LVGL_V9_WITH_OSD_OTA=n CONFIG_DISPLAY_DEFAULT_VIDEO_RGB_1024X600=y CONFIG_DISPLAY_DEFAULT_RESET_USED=n
 ```
 
 ## SD 视频资源（FS 和 FS + OTA）

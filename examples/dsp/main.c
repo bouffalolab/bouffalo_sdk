@@ -61,8 +61,6 @@
 
 int main(void)
 {
-    board_init();
-
     printf("Example run riscv_dsp2_fir_q15!\r\n");
     riscv_dsp2_fir_q15();
     printf("Example run riscv_dsp2_matrix_q31!\r\n");

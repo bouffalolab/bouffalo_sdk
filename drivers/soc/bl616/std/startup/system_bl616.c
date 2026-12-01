@@ -7,6 +7,7 @@
 #include "rv_pmp.h"
 
 #include "sysinit.h"
+#include "picolibc_port.h"
 
 /* sf_ctrl_2 */
 #define SF_CTRL_2_OFFSET       (0x70)
@@ -264,6 +265,9 @@ static int ATTR_TCM_SECTION __attribute__((noinline)) system_setup_xtal_config()
 
 void System_Post_Init(void)
 {
+    *(volatile uint32_t *)(uintptr_t)0x20000544u |= (1u << 8);
+    *(volatile uint32_t *)(uintptr_t)0x20000580u &= ~(1u << 4);
+
     /* config chip pod */
     System_BOD_Init();
 
@@ -281,6 +285,11 @@ void System_Post_Init(void)
 #ifndef CONFIG_FREERTOS
     /* global IRQ enable */
     __enable_irq();
+#endif
+
+#ifndef BFLB_BOOT2
+    /* Boot2 does not reserve the boot TLS block in its linker script. */
+    bflb_picolibc_init_boot_tls();
 #endif
 
     sysinit_run_pre_schedule();

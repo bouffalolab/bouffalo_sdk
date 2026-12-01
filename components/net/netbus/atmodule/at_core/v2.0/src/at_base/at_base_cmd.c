@@ -20,6 +20,8 @@
 #include "at_core.h"
 #include "at_port.h"
 #include "at_base_config.h"
+#include "at_user_cmd.h"
+#include "at_base_sysmsgfilter.h"
 #include "at_pal.h"
 #include "bflb_adc.h"
 #include "bflb_boot2.h"
@@ -31,11 +33,12 @@
 #include "bl_sys.h"
 #include "board_rf.h"
 #include "at_ota.h"
+#if defined(CONFIG_ATMODULE_BLE_OTA)
+#include "at_ble_ota.h"
+#endif
 #include "at_through.h"
-#include "at_fs.h"
 #include "at_wifi/at_wifi_main.h"
 #include "mm.h"
-#include <sys/fcntl.h>
 #include <at_main.h>
 #include <inttypes.h>
 #include "bflb_core.h"
@@ -46,15 +49,6 @@
 #endif
 
 //extern uint32_t kfree_size(uint32_t heap_id);
-
-#define AT_FS_TYPE_LFS        0 // default littlefs
-
-#define AT_FS_DELETE          0
-#define AT_FS_CREATE          1
-#define AT_FS_WRITE           2
-#define AT_FS_READ            3
-#define AT_FS_QUERY_SIZE      4
-#define AT_FS_QUERY_LIST      5
 
 #define AT_SYSFLASH_ERASE     0
 #define AT_SYSFLASH_WRITE     1
@@ -69,8 +63,15 @@
 
 #define AT_CMD_GET_VERSION(v) (int)((v>>24)&0xFF),(int)((v>>16)&0xFF),(int)((v>>8)&0xFF),(int)(v&0xFF)
 
+#ifdef AT_NET_OTA
+#include "at_net_ota.h"
+#endif
+
 static int at_exe_cmd_rst(int argc, const char **argv)
 {
+#ifdef AT_NET_OTA
+    if (at_net_ota_busy()) return AT_RESULT_CODE_ERROR;
+#endif
     int i;
     if (!at) {
         AT_CMD_PRINTF("[AT] at struct not initialized in at_exe_cmd_rst\r\n");
@@ -222,6 +223,9 @@ static int at_exe_cmd_open_echo(int argc, const char **argv)
 
 static int at_exe_cmd_restore(int argc, const char **argv)
 {
+#ifdef AT_NET_OTA
+    if (at_net_ota_busy()) return AT_RESULT_CODE_ERROR;
+#endif
     int i;
 
     /* stop all service */
@@ -309,57 +313,14 @@ static int at_query_cmd_sysmsgfilter(int argc, const char **argv)
     return AT_RESULT_CODE_OK;
 }
 
-/* The command parser supplies non-NULL argument strings, including empty ones. */
-static int at_base_parse_uint(const char *arg, uint32_t maximum, uint32_t *value)
-{
-    uint32_t number = 0;
-
-    if (!*arg) {
-        return 0;
-    }
-
-    for (; *arg; arg++) {
-        uint32_t digit = (unsigned char)*arg - '0';
-
-        if (digit > 9 ||
-            digit > maximum ||
-            number > (maximum - digit) / 10) {
-            return 0;
-        }
-
-        number = number * 10 + digit;
-    }
-
-    *value = number;
-    return 1;
-}
-
 static int at_setup_cmd_sysmsgfilter(int argc, const char **argv)
 {
     uint32_t enabled;
 
-    if (!at_base_parse_uint(argv[0], 1, &enabled)) {
+    if (!at_cmd_parse_uint(argv[0], 1, &enabled)) {
         return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
     }
     return at_base_sysmsgfilter_set_enabled(enabled);
-}
-
-static int at_sysmsgfilter_recv_exact(uint8_t *data, int length)
-{
-    int received = 0;
-
-    while (received < length) {
-        int count = AT_CMD_DATA_RECV(
-            data + received, length - received);
-
-        if (count <= 0) {
-            return AT_RESULT_WITH_SUB_CODE(AT_SUB_IO_ERROR);
-        }
-
-        received += count;
-    }
-
-    return AT_RESULT_CODE_OK;
 }
 
 static int at_setup_cmd_sysmsgfiltercfg(int argc, const char **argv)
@@ -368,7 +329,7 @@ static int at_setup_cmd_sysmsgfiltercfg(int argc, const char **argv)
     base_sysmsgfilter_rule rule = {0};
     int result;
 
-    if (!at_base_parse_uint(argv[0], 2, &operation)) {
+    if (!at_cmd_parse_uint(argv[0], 2, &operation)) {
         return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
     }
     if (operation == 0) {
@@ -378,10 +339,10 @@ static int at_setup_cmd_sysmsgfiltercfg(int argc, const char **argv)
         return at_base_sysmsgfilter_update(0, NULL);
     }
     if ((argc != 3 && argc != 4) ||
-        !at_base_parse_uint(argv[1], BASE_SYSMSGFILTER_PART_MAX, &head_len) ||
-        !at_base_parse_uint(argv[2], BASE_SYSMSGFILTER_PART_MAX, &tail_len) ||
+        !at_cmd_parse_uint(argv[1], BASE_SYSMSGFILTER_PART_MAX, &head_len) ||
+        !at_cmd_parse_uint(argv[2], BASE_SYSMSGFILTER_PART_MAX, &tail_len) ||
         head_len + tail_len == 0 ||
-        (argc == 4 && !at_base_parse_uint(argv[3], BASE_SYSMSGFILTER_CFLAGS_MAX, &cflags))) {
+        (argc == 4 && !at_cmd_parse_uint(argv[3], BASE_SYSMSGFILTER_CFLAGS_MAX, &cflags))) {
         return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
     }
 
@@ -392,12 +353,12 @@ static int at_setup_cmd_sysmsgfiltercfg(int argc, const char **argv)
     at_response_result(AT_RESULT_CODE_OK);
     AT_CMD_RESPONSE(AT_CMD_MSG_WAIT_DATA);
 
-    result = at_sysmsgfilter_recv_exact(rule.head, head_len);
+    result = at_cmd_recv_exact(rule.head, head_len);
     if (result != AT_RESULT_CODE_OK) {
         return result;
     }
 
-    result = at_sysmsgfilter_recv_exact(rule.tail, tail_len);
+    result = at_cmd_recv_exact(rule.tail, tail_len);
     if (result != AT_RESULT_CODE_OK) {
         return result;
     }
@@ -520,7 +481,7 @@ static int at_uart_parse_config(const char **argv, base_uart_cfg *config)
     }
 
     for (int i = 0; i < 5; i++) {
-        if (!at_base_parse_uint(argv[i], maximum[i], &value[i]) || value[i] < minimum[i]) {
+        if (!at_cmd_parse_uint(argv[i], maximum[i], &value[i]) || value[i] < minimum[i]) {
             return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
         }
     }
@@ -670,7 +631,7 @@ static int at_setup_cmd_transintvl(int argc, const char **argv)
     uint32_t interval;
     uint16_t previous;
 
-    if (!at_base_parse_uint(argv[0], BASE_TRANSINTVL_MAX_MS, &interval)) {
+    if (!at_cmd_parse_uint(argv[0], BASE_TRANSINTVL_MAX_MS, &interval)) {
         return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
     }
 
@@ -693,7 +654,7 @@ static int at_query_cmd_systimestamp(int argc, const char **argv)
 {
     int64_t timestamp_ms;
 
-    timestamp_ms = at_base_config->systime_stamp + (int64_t)at_current_ms_get();
+    timestamp_ms = at_base_time_get_ms();
 
     at_report_string("+SYSTIMESTAMP:%lld", (long long)(timestamp_ms / 1000));
 
@@ -704,12 +665,11 @@ static int at_setup_cmd_systimestamp(int argc, const char **argv)
 {
     uint32_t timestamp;
 
-    if (!at_base_parse_uint(argv[0], INT32_MAX, &timestamp)) {
+    if (!at_cmd_parse_uint(argv[0], INT32_MAX, &timestamp)) {
         return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
     }
 
-    at_base_config->systime_stamp =
-        (int64_t)timestamp * 1000 - (int64_t)at_current_ms_get();
+    at_base_time_set_ms((int64_t)timestamp * 1000);
 
     return AT_RESULT_CODE_OK;
 }
@@ -728,7 +688,7 @@ static int at_setup_cmd_sleep(int argc, const char **argv)
     if (sleep_mode < BASE_SLEEP_MODE_DISABLE || sleep_mode > BASE_SLEEP_MODE_MODEM_LISTEN_INTERVAL) {
         return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
     }
-    if (sleep_mode == BASE_SLEEP_MODE_MODEM_LISTEN_INTERVAL) {
+    if (sleep_mode == BASE_SLEEP_MODE_MODEM_LISTEN_INTERVAL && !at_wifi_modem_sleep_listen_interval_supported()) {
         return AT_RESULT_WITH_SUB_CODE(AT_SUB_UNSUPPORT_CMD);
     }
     if (sleep_mode != BASE_SLEEP_MODE_DISABLE &&
@@ -739,6 +699,7 @@ static int at_setup_cmd_sleep(int argc, const char **argv)
     switch (sleep_mode) {
     case BASE_SLEEP_MODE_DISABLE:
     case BASE_SLEEP_MODE_MODEM:
+    case BASE_SLEEP_MODE_MODEM_LISTEN_INTERVAL:
 #ifdef CONFIG_LPAPP
         if (at_base_config->sleep_mode == BASE_SLEEP_MODE_LIGHT) {
             pm_disable_tickless();
@@ -747,7 +708,7 @@ static int at_setup_cmd_sleep(int argc, const char **argv)
 #endif
         if (at_wifi_config->wifi_mode == WIFI_STATION_MODE && !at_wifi_config->wlan_disable &&
             wifi_mgmr_sta_state_get()) {
-            int ret = sleep_mode == BASE_SLEEP_MODE_DISABLE ? wifi_mgmr_sta_ps_exit() : wifi_mgmr_sta_ps_enter();
+            int ret = at_wifi_modem_sleep_apply(sleep_mode);
             if (ret != 0) {
                 return AT_RESULT_WITH_SUB_CODE(AT_SUB_CMD_EXEC_FAIL);
             }
@@ -765,6 +726,7 @@ static int at_setup_cmd_sleep(int argc, const char **argv)
     }
 
     at_base_config->sleep_mode = (base_sleep_mode)sleep_mode;
+    at_user_sleep_changed(2, sleep_mode != BASE_SLEEP_MODE_DISABLE);
     return AT_RESULT_CODE_OK;
 }
 
@@ -949,6 +911,9 @@ static int at_sysmfg_foreach(const char *name, uint8_t type, void *arg)
 
 static int at_query_cmd_sysmfg(int argc, const char **argv)
 {
+#ifdef AT_NET_OTA
+    if (at_net_ota_busy()) return AT_RESULT_CODE_ERROR;
+#endif
     if (at_kv_foreach(NULL, at_sysmfg_foreach, NULL) != 0) {
         return AT_RESULT_WITH_SUB_CODE(AT_SUB_CMD_EXEC_FAIL);
     }
@@ -957,6 +922,9 @@ static int at_query_cmd_sysmfg(int argc, const char **argv)
 
 static int at_setup_cmd_sysmfg(int argc, const char **argv)
 {
+#ifdef AT_NET_OTA
+    if (at_net_ota_busy()) return AT_RESULT_CODE_ERROR;
+#endif
     int operation, ret = 0;
     char namespace[AT_KV_NAME_MAX + 1], key_buf[AT_KV_NAME_MAX + 1];
     const char *key = NULL;
@@ -1741,7 +1709,20 @@ static at_ota_handle_t g_ota_handle = NULL;
 static int g_ota_recv_total = 0;
 static int g_ota_recv_cnt   = 0;
 static int g_ota_start = 0;
+#ifdef AT_NET_OTA
+bool at_base_ota_busy(void)
+{
+    return g_ota_start || g_ota_handle;
+}
+#endif
 static StaticSemaphore_t ota_sem_buffer;
+
+#if defined(CONFIG_ATMODULE_BLE_OTA)
+bool at_uart_ota_active(void)
+{
+    return g_ota_start || g_ota_handle;
+}
+#endif
 
 struct ota_buf {
     SemaphoreHandle_t ota_sem;
@@ -1833,13 +1814,27 @@ static int at_setup_ota_start(int argc, const char **argv)
         return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
     }
 
+    taskENTER_CRITICAL();
+#if defined(CONFIG_ATMODULE_BLE_OTA)
+    if (ota && at_ble_ota_active()) {
+        taskEXIT_CRITICAL();
+        return AT_RESULT_CODE_ERROR;
+    }
+#endif
+#ifdef AT_NET_OTA
+    if (at_net_ota_busy()) {
+        taskEXIT_CRITICAL();
+        return AT_RESULT_CODE_ERROR;
+    }
+#endif
+    g_ota_start = ota;
+    taskEXIT_CRITICAL();
+
     struct at_workq wq = {
         .pfunc = ota_start_process,
         .arg = (void *)ota,
     };
     at_workq_send(AT_EVENT_OTA, &wq, portMAX_DELAY);
-
-    g_ota_start = ota;
 
     return AT_RESULT_CODE_OK;
 }
@@ -1912,127 +1907,6 @@ static int at_setup_ota_finish_reset(int argc, const char **argv)
     at_workq_send(0, &wq, portMAX_DELAY);
 
     return AT_RESULT_CODE_OK;
-}
-#endif
-
-#ifdef CONFIG_ATMODULE_FS
-static int at_setup_fs(int argc, const char **argv)
-{
-    int ret = -1;
-    int type, opt, offset, len, recv_size = 0;
-    uint8_t offset_valid = 0;
-    uint8_t len_valid = 0;
-    char filename[128] = {0};
-    char *buffer, *buf;
-    struct at_direct dir_res;
-    at_dir_t dir;
-
-    AT_CMD_PARSE_NUMBER(0, &type);
-    AT_CMD_PARSE_NUMBER(1, &opt);
-    AT_CMD_PARSE_STRING(2, filename, sizeof(filename));
-    AT_CMD_PARSE_OPT_NUMBER(3, &offset, offset_valid);
-    AT_CMD_PARSE_OPT_NUMBER(4, &len, len_valid);
-
-    if (type != AT_FS_TYPE_LFS) {
-        return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
-    }
-
-    switch (opt) {
-        case AT_FS_DELETE:
-            ret = at_fs_remove(filename);
-        break;
-        case AT_FS_CREATE:
-            ret = at_fs_open(filename, O_CREAT | O_RDWR);
-            if (ret < 0) {
-                break;
-            }
-            at_fs_close(ret);
-            ret = AT_RESULT_CODE_OK;
-        break;
-        case AT_FS_WRITE:
-
-            if (!offset_valid || !len_valid) {
-                return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
-            }
-
-            buffer = at_calloc(len, 1);
-            if (!buffer) {
-                return AT_RESULT_WITH_SUB_CODE(AT_SUB_NO_MEMORY);
-            }
-            at_response_result(AT_RESULT_CODE_OK);
-            AT_CMD_RESPONSE(AT_CMD_MSG_WAIT_DATA);
-
-            while(recv_size < len) {
-                recv_size += AT_CMD_DATA_RECV(buffer + recv_size, len - recv_size);
-            }
-
-            at_report_string("Recv %d bytes\r\n", recv_size);
-
-            if (at_write_file(filename, offset, buffer, len) != len) {
-                at_free(buffer);
-                return AT_RESULT_WITH_SUB_CODE(AT_SUB_IO_ERROR);
-            }
-            at_free(buffer);
-
-            if (len == recv_size) {
-                ret = AT_RESULT_CODE_SEND_OK;
-            } else {
-                ret = AT_RESULT_CODE_SEND_FAIL;
-            }
-        break;
-        case AT_FS_READ:
-            if (!offset_valid || !len_valid) {
-                return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
-            }
-
-            buffer = at_calloc(len + 1, 1);
-            if (!buffer) {
-                return AT_RESULT_WITH_SUB_CODE(AT_SUB_NO_MEMORY);
-            }
-
-            buf = at_malloc(len + 32);
-            if (!buf) {
-                at_free(buffer);
-                return AT_RESULT_WITH_SUB_CODE(AT_SUB_NO_MEMORY);
-            }
-
-            ret = at_read_file(filename, offset, buffer, len);
-            if (ret < 0) {
-                at_free(buf);
-                at_free(buffer);
-                return AT_RESULT_WITH_SUB_CODE(AT_SUB_IO_ERROR);
-            }
-            ret = snprintf(buf, len + 32, "+FS:READ,%d,%s\r\n", ret, buffer);
-            AT_CMD_DATA_SEND(buf, ret);
-            at_free(buffer);
-            at_free(buf);
-            ret = AT_RESULT_CODE_OK;
-        break;
-        case AT_FS_QUERY_SIZE:
-            ret = at_filesize_get(filename);
-            if (ret < 0) {
-                return AT_RESULT_WITH_SUB_CODE(AT_SUB_IO_ERROR);
-            }
-            at_report_string("+FS:SIZE,%d\r\n", ret);
-            ret = AT_RESULT_CODE_OK;
-        break;
-        case AT_FS_QUERY_LIST:
-            dir = at_fs_opendir(filename);
-            if (!dir) {
-                return AT_RESULT_WITH_SUB_CODE(AT_SUB_IO_ERROR);
-            }
-            at_report_string("+FS:LIST\r\n");
-            while (at_fs_readdir(dir, &dir_res) == 0) {
-                at_report_string("%s\r\n", dir_res.d_name);
-            }
-            at_fs_closedir(dir);
-            ret = AT_RESULT_CODE_OK;
-        break;
-        default:
-            return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
-    }
-
-    return ret;
 }
 #endif
 
@@ -2293,7 +2167,15 @@ static int at_exe_cmd_sysrollback(int argc, const char **argv)
     }
 
 #if defined(CONFIG_ATMODULE_OTA) && CONFIG_ATMODULE_OTA
+#ifdef AT_NET_OTA
+    if (at_net_ota_busy()) return AT_RESULT_CODE_ERROR;
+#endif
     if (g_ota_start || g_ota_handle) {
+        return AT_RESULT_CODE_ERROR;
+    }
+#endif
+#if defined(CONFIG_ATMODULE_BLE_OTA)
+    if (at_ble_ota_active()) {
         return AT_RESULT_CODE_ERROR;
     }
 #endif
@@ -2401,9 +2283,6 @@ static const at_cmd_struct at_base_cmd[] = {
     {"+OTASTART",       at_query_ota_start, at_setup_ota_start, NULL, 1, 1},
     {"+OTASEND",        NULL, at_setup_ota_send, NULL, 1, 1},
     {"+OTAFIN",         NULL, NULL, at_setup_ota_finish_reset, 0, 0},
-#endif
-#ifdef CONFIG_ATMODULE_FS
-    {"+FS",             NULL, at_setup_fs, NULL, 3, 5},
 #endif
 #ifdef CONFIG_ATMODULE_MINIDUMP
     {"+MINIDUMP",       NULL, NULL, at_minidump, 0, 0},

@@ -28,6 +28,9 @@
 #include <lwip/netifapi.h>
 
 #include <wifi_mgmr_ext.h>
+#include "bl60x_fw_api.h"
+#include "bl60x_wifi_driver/bl_msg_tx.h"
+#include "bl60x_wifi_driver/wifi_mgmr.h"
 
 extern int wifi_mgmr_rf_pwr_off(void);
 extern int wifi_mgmr_rf_pwr_on(void);
@@ -45,6 +48,23 @@ extern int at_wifi_main_init(void);
 
 #define AT_WIFI_ADAPTER_PRINTF AT_CMD_PRINTF
 
+bool at_wifi_modem_sleep_listen_interval_supported(void)
+{
+    return false;
+}
+
+int at_wifi_modem_sleep_apply(int mode)
+{
+    switch (mode) {
+    case BASE_SLEEP_MODE_DISABLE:
+        return wifi_mgmr_sta_ps_exit();
+    case BASE_SLEEP_MODE_MODEM:
+        return wifi_mgmr_sta_ps_enter(PS_MODE_ON_DYN);
+    default:
+        return -1;
+    }
+}
+
 static int at_wifi_event_code_get(uint32_t code)
 {
     if (code == CODE_WIFI_ON_MGMR_DONE) {
@@ -55,8 +75,6 @@ static int at_wifi_event_code_get(uint32_t code)
         return AT_WIFI_EVENT_GOTIP;
     } else if (code == CODE_WIFI_ON_DISCONNECT) {
         return AT_WIFI_EVENT_DISCONNECTED;
-    } else if (code == CODE_WIFI_ON_SCAN_DONE) {
-        return AT_WIFI_EVENT_SCAN_DONE;
     } else if (code == CODE_WIFI_ON_AP_STARTED) {
         return AT_WIFI_EVENT_AP_STARTED;
     } else if (code == CODE_WIFI_ON_AP_STOPPED) {
@@ -95,10 +113,25 @@ void mfg_config(void)
 
 static void wifi_event_handler(async_input_event_t event, void *private_data)
 {
+#ifdef CONFIG_ATMODULE_WIFI_STA
+    if (event->code == CODE_WIFI_ON_SCAN_DONE) {
+        at_scan_done_event(event->value == WIFI_SCAN_DONE_EVENT_OK);
+        return;
+    }
+#endif
     wifi_event_start(event->code);
 }
 
 // WiFi Adapter Wrapper Functions
+
+int at_wifi_mgmr_sta_listen_interval_set(uint8_t listen_interval)
+{
+#ifdef CONFIG_ATMODULE_WIFI_STA
+    return wifi_mgmr_set_listen_interval(listen_interval);
+#else
+    return -1;
+#endif
+}
 
 struct netif *at_wifi_netif_get(uint8_t vif_idx)
 {
@@ -111,10 +144,7 @@ struct netif *at_wifi_netif_get(uint8_t vif_idx)
 
 int at_wifi_mgmr_sta_state_get(void)
 {
-    int state;
-    wifi_mgmr_state_get(&state);
-
-    return (state == WIFI_STATE_CONNECTED_IP_GETTING) || (state == WIFI_STATE_CONNECTED_IP_GOT);
+    return at_wifi_mgmr_state_get() == AT_WIFI_STATE_STA_CONNECTED;
 }
 
 int at_wifi_mgmr_ap_state_get(void)
@@ -124,10 +154,47 @@ int at_wifi_mgmr_ap_state_get(void)
     return WIFI_STATE_AP_IS_ENABLED(state);
 }
 
-int at_wifi_mgmr_sta_connect(const char *ssid, const char *key, const char *bssid, const char *akm_str, uint8_t pmf_cfg, uint16_t freq1, uint16_t freq2, uint8_t use_dhcp)
+int at_wifi_mgmr_sta_connect(const wifi_sta_info *info, const char *key, uint8_t use_dhcp, int timeout_ms)
 {
+    ap_connect_adv_t config = {0};
+
+    (void)timeout_ms;
+    if (memcmp(info->bssid, (const uint8_t[6]){0}, sizeof(info->bssid)) != 0) {
+        config.ap_info.type = AP_INFO_TYPE_PRESIST;
+        config.ap_info.bssid = (uint8_t *)info->bssid;
+    }
+    config.ap_info.use_dhcp = use_dhcp;
+    if (!info->scan_mode) {
+        config.flags |= WIFI_CONNECT_STOP_SCAN_ALL_CHANNEL_IF_TARGET_AP_FOUND;
+    }
+    if (info->authmode == AT_WIFI_AUTH_WPA_PSK) {
+        config.flags |= WIFI_CONNECT_PCI_EN;
+    }
+    if (info->pmf) {
+        config.flags |= WIFI_CONNECT_PMF_CAPABLE;
+    }
+    if (info->pmf == 2) {
+        config.flags |= WIFI_CONNECT_PMF_REQUIRED;
+    }
+    if (strlen(key) == 64) {
+        config.psk = (char *)key;
+    }
+
     wifi_mgmr_sta_autoconnect_disable();
-    return wifi_mgmr_sta_connect_mid(wifi_mgmr_sta_enable(), (char *)ssid, strlen(key)?(char *)key:NULL, NULL, (uint8_t *)bssid, 0, 0, use_dhcp, WIFI_CONNECT_DEFAULT);
+    return wifi_mgmr_sta_connect_ext(wifi_mgmr_sta_enable(), (char *)info->ssid,
+                                    key[0] && !config.psk ? (char *)key : NULL, &config);
+}
+
+int at_wifi_mgmr_sta_dhcp_set(uint8_t enable)
+{
+    /* The manager cannot cancel an active IP acquisition timeout through its API. */
+    if (netif_is_link_up(wifi_mgmr_sta_netif_get())) {
+        return -1;
+    }
+    if (enable) {
+        return wifi_mgmr_sta_ip_unset();
+    }
+    return 0;
 }
 
 int at_wifi_mgmr_rf_pwr_off(void)
@@ -165,27 +232,38 @@ int at_wifi_mgmr_sta_ip_set(uint32_t ip, uint32_t mask, uint32_t gw, uint32_t dn
     return wifi_mgmr_sta_ip_set(ip, mask, gw, dns, 0);
 }
 
-int at_wifi_mgmr_sta_scanlist(void)
+int at_wifi_mgmr_sta_scan(const at_wifi_mgmr_scan_params_t *scan_cfg)
 {
-    return wifi_mgmr_sta_scanlist();
-}
+    uint16_t channels[AT_WIFI_SCAN_2G_CHANNELS];
+    int channels_cnt = 0;
+    char ssid[AT_WIFI_MGMR_SSID_LEN + 1];
 
-int at_wifi_mgmr_sta_scan(at_wifi_mgmr_scan_params_t *scan_cfg)
-{
-    return wifi_mgmr_scan_adv(NULL,
-                              NULL,
-                              (uint16_t *)scan_cfg->channels,
-                              scan_cfg->channels_cnt,
-                              scan_cfg->bssid,
-                              (const char *)scan_cfg->ssid_array,
-                              !scan_cfg->passive,
-                              scan_cfg->duration);
-}
+    /* The Wi-Fi manager currently accepts a fixed dwell time per channel. */
+    if (scan_cfg->scan_time_min_ms && scan_cfg->scan_time_min_ms != scan_cfg->scan_time_max_ms) {
+        return -1;
+    }
 
-int at_wifi_mgmr_sta_scanlist_free(void)
-{
-    // This function may not be available, just return success
-    return 0;
+    int country_channel_count = bl_msg_get_channel_nums();
+    for (int i = 0; i < scan_cfg->channels_cnt; i++) {
+        uint8_t channel = scan_cfg->channels[i];
+
+        if (channel > AT_WIFI_SCAN_2G_CHANNELS) {
+            return -1;
+        }
+        if (channel <= country_channel_count) {
+            channels[channels_cnt++] = channel;
+        }
+    }
+    if (scan_cfg->channels_cnt && !channels_cnt) {
+        return -1;
+    }
+    memcpy(ssid, scan_cfg->ssid_array, scan_cfg->ssid_length);
+    ssid[scan_cfg->ssid_length] = '\0';
+
+    /* A firmware SSID filter forces active scanning. AT filters passive scan results by SSID. */
+    return wifi_mgmr_scan_adv(NULL, NULL, channels, channels_cnt, scan_cfg->bssid_set_flag ? scan_cfg->bssid : NULL,
+                              !scan_cfg->passive && scan_cfg->ssid_length ? ssid : NULL, !scan_cfg->passive,
+                              scan_cfg->scan_time_max_ms * 1000U);
 }
 
 int at_wifi_mgmr_ap_sta_info_get(at_wifi_mgmr_sta_basic_info_t *sta_info, int index)
@@ -217,6 +295,22 @@ void at_wifi_mgmr_get_country_code(char *country_code)
     strlcpy(country_code, conf.country_code, sizeof(conf.country_code));
 }
 
+int at_wifi_mgmr_get_country(char *code, uint8_t *start_channel, uint8_t *channel_count)
+{
+    wifi_conf_t conf;
+
+    wifi_mgmr_get_wifi_channel_conf(&conf);
+    strlcpy(code, conf.country_code, sizeof(conf.country_code));
+    *start_channel = 1;
+    *channel_count = conf.channel_nums;
+    return 0;
+}
+
+int at_wifi_mgmr_set_country(const char *code, uint8_t start_channel, uint8_t channel_count)
+{
+    return -1;
+}
+
 int at_wifi_mgmr_get_channel_nums(const char *country_code, uint8_t *c24g_cnt, uint8_t *c5g_cnt)
 {
     wifi_conf_t conf;
@@ -236,6 +330,11 @@ int at_wifi_mgmr_sta_disconnect(void)
 int at_wifi_mgmr_sta_wps_pbc(int auth, const uint8_t *bssid, uint8_t channel)
 {
     return -1;
+}
+
+int at_wifi_mgmr_sta_wps_pbc_cancel(void)
+{
+    return 0;
 }
 
 int at_wifi_mgmr_set_country_code(const char *code)
@@ -263,9 +362,33 @@ int at_wifi_mgmr_ap_start(at_wifi_mgmr_ap_params_t *config)
     return wifi_mgmr_ap_start(wifi_mgmr_ap_enable(), config->ssid, config->hidden_ssid, config->key, config->channel);
 }
 
+int at_wifi_mgmr_ap_bandwidth_max(uint8_t band)
+{
+    return band == AT_WIFI_BAND_2G4 ? AT_WIFI_BW_20 : 0;
+}
+
 int at_wifi_mgmr_conf_max_sta(uint8_t max_sta)
 {
     return wifi_mgmr_conf_max_sta(max_sta);
+}
+
+bool at_wifi_mgmr_ap_channel_valid(uint8_t channel)
+{
+    wifi_conf_t conf;
+
+    wifi_mgmr_get_wifi_channel_conf(&conf);
+    return channel <= conf.channel_nums;
+}
+
+int at_wifi_mgmr_ap_channel_get(uint8_t *channel)
+{
+    int current_channel;
+
+    if (wifi_mgmr_channel_get(&current_channel) != 0 || current_channel <= 0) {
+        return -1;
+    }
+    *channel = current_channel;
+    return 0;
 }
 
 int at_wifi_mgmr_sta_channel_get(uint8_t *channel)
@@ -292,6 +415,23 @@ int at_wifi_mgmr_sta_info_status_code_get(void)
 
     wifi_mgmr_status_code_get(&status_code);
     return status_code;
+}
+
+int at_wifi_mgmr_sta_connect_error_get(void)
+{
+    switch (at_wifi_mgmr_sta_info_status_code_get()) {
+        case WLAN_FW_SUCCESSFUL:
+        case UINT16_MAX:
+            return 0;
+        case WLAN_FW_AUTH_OR_ASSOC_RESPONSE_TIMEOUT_FAILURE:
+            return 1;
+        case WLAN_FW_4WAY_HANDSHAKE_ERROR_PSK_TIMEOUT_FAILURE:
+            return 2;
+        case WLAN_FW_SCAN_NO_BSSID_AND_CHANNEL:
+            return 3;
+        default:
+            return 4;
+    }
 }
 
 void (*pfn_sniffer_cb)(uint8_t *pkt, int pkt_len, void *env) = NULL;
@@ -321,23 +461,17 @@ int at_wifi_mgmr_state_get(void)
     int state;
     wifi_mgmr_state_get(&state);
     switch (state) {
-        case WIFI_STATE_DISCONNECT:
-            return AT_WIFI_STATE_STA_DISCONNECTED;
-        break;
-
         case WIFI_STATE_CONNECTED_IP_GETTING:
         case WIFI_STATE_CONNECTED_IP_GOT:
+        case WIFI_STATE_WITH_AP_CONNECTED_IP_GETTING:
+        case WIFI_STATE_WITH_AP_CONNECTED_IP_GOT:
             return AT_WIFI_STATE_STA_CONNECTED;
-        break;
-
         case WIFI_STATE_CONNECTING:
+        case WIFI_STATE_WITH_AP_CONNECTING:
             return AT_WIFI_STATE_STA_CONNECTING;
-        break;
-
         default:
-        break;
+            return AT_WIFI_STATE_STA_DISCONNECTED;
     }
-    return AT_WIFI_STATE_STA_DISCONNECTED;
 }
 
 // WiFi MAC address management
@@ -385,7 +519,7 @@ int at_wifi_mgmr_scan_get_ecn(uint8_t auth)
     }
 }
 
-int at_wifi_mgmr_scan_get_cipher(uint8_t cipher)
+static int at_wifi_mgmr_scan_get_cipher(uint8_t cipher)
 {
     if (cipher == WIFI_EVENT_BEACON_IND_CIPHER_NONE) {
         return 0;
@@ -398,13 +532,46 @@ int at_wifi_mgmr_scan_get_cipher(uint8_t cipher)
     } else if (cipher == WIFI_EVENT_BEACON_IND_CIPHER_TKIP_AES) {
         return 5;
     } else {
-        return 7;
+        return AT_WIFI_SCAN_CIPHER_UNKNOWN;
     }
 }
 
-int at_wifi_mgmr_scan_ap_all(void *env, void *arg, void (*cb)(void *, void *, at_wifi_mgmr_scan_item_t *))
+int at_wifi_mgmr_scan_ap_all(void *env, void (*cb)(void *, const at_wifi_mgmr_scan_item_t *))
 {
-    return wifi_mgmr_scan_ap_all(env, arg, (scan_item_cb_t)cb);
+    /* Read the group cipher, protocol, WPS and timestamp from the scan cache. */
+    bflb_os_mutex_lock(wifiMgmr.scan_items_lock);
+    for (size_t i = 0; i < sizeof(wifiMgmr.scan_items) / sizeof(wifiMgmr.scan_items[0]); i++) {
+        wifi_mgmr_scan_item_t *scan = &wifiMgmr.scan_items[i];
+
+        if (!scan->is_used || wifi_mgmr_scan_item_is_timeout(&wifiMgmr, scan)) {
+            continue;
+        }
+        uint8_t ecn = AT_WIFI_SCAN_ECN_UNKNOWN;
+        if (scan->auth <= WIFI_EVENT_BEACON_IND_AUTH_WPA2_PSK_WPA3_SAE) {
+            ecn = at_wifi_mgmr_scan_get_ecn(scan->auth);
+        }
+        at_wifi_mgmr_scan_item_t item = {
+            .mode = scan->mode,
+            .timestamp_lastseen = scan->timestamp_lastseen,
+            .channel = scan->channel,
+            .rssi = scan->rssi,
+            .ecn = ecn,
+            .pairwise_cipher = at_wifi_mgmr_scan_get_cipher(scan->cipher),
+            .group_cipher = at_wifi_mgmr_scan_get_cipher(scan->group_cipher),
+            .wps = scan->wps,
+        };
+        memcpy(item.ssid, scan->ssid, sizeof(scan->ssid));
+        memcpy(item.bssid, scan->bssid, sizeof(item.bssid));
+        if (item.ecn != 0 && item.pairwise_cipher == 0) {
+            item.pairwise_cipher = AT_WIFI_SCAN_CIPHER_UNKNOWN;
+        }
+        if (item.ecn != 0 && item.group_cipher == 0) {
+            item.group_cipher = AT_WIFI_SCAN_CIPHER_UNKNOWN;
+        }
+        cb(env, &item);
+    }
+    bflb_os_mutex_unlock(wifiMgmr.scan_items_lock);
+    return 0;
 }
 
 int at_wifi_start(void)

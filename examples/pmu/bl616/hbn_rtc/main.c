@@ -5,8 +5,6 @@
 
 int main(void)
 {
-    board_init();
-
     printf("enter hbn mode\r\n");
     bflb_mtimer_delay_ms(100);
 

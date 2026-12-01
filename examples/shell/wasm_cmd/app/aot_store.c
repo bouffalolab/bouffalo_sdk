@@ -849,7 +849,6 @@ static int aot_wifi_connect(int argc, char **argv)
 
 int aot_store_init(void)
 {
-    bflb_mtd_init();
     g_lfs = lfs_xip_init(&g_lfs_ctx, &g_lfs_cfg);
     if (!g_lfs) {
         printf("AOT: LittleFS mount failed\r\n");

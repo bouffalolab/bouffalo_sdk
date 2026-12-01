@@ -550,7 +550,62 @@ static void cmd_pm_helper_lpfw_clock(int argc, char **argv)
 }
 #endif
 
-#if defined(CFG_BLE_ENABLE) && defined(BL618DG) && defined(CONFIG_TICKLESS_EXT) && !defined(CONFIG_TICKLESS_ACCURATE)
+#if defined(BL618DG)
+static void cmd_pm_helper_lpfw_spdt(int argc, char **argv)
+{
+    lp_fw_spdt_para_t cfg;
+    uint32_t enable;
+    uint32_t gpio;
+    uint8_t pins[2];
+    uint8_t count;
+    int ret;
+
+    if (argc != 1) {
+        if (argc < 2 || argc > 4 || argv[1][0] == '-' ||
+            pm_helper_cli_parse_u32(argv[1], &enable) != 0 || enable > 1U ||
+            (enable == 0U && argc != 2) || (enable == 1U && argc < 3)) {
+            printf("usage: lpfw_spdt [0 | 1 <gpio0> [gpio1]]\r\n");
+            return;
+        }
+
+        count = (uint8_t)(argc - 2);
+        for (uint8_t i = 0; i < count; ++i) {
+            if (argv[i + 2][0] == '-' || pm_helper_cli_parse_u32(argv[i + 2], &gpio) != 0 ||
+                gpio >= BL_LP_WAKEUP_IO_MAX_NUM) {
+                printf("invalid SPDT GPIO\r\n");
+                return;
+            }
+            pins[i] = (uint8_t)gpio;
+        }
+
+        taskENTER_CRITICAL();
+        ret = bl_lp_rf_path_set(count ? pins : NULL, (uint8_t)enable, count);
+        taskEXIT_CRITICAL();
+        if (ret != 0) {
+            printf("failed to set SPDT configuration\r\n");
+            return;
+        }
+        printf("SPDT configuration updated, effective at next sleep\r\n");
+    }
+
+    taskENTER_CRITICAL();
+    if (iot2lp_para->spdt_parameter == NULL) {
+        taskEXIT_CRITICAL();
+        printf("SPDT parameter is not initialized\r\n");
+        return;
+    }
+    cfg = *iot2lp_para->spdt_parameter;
+    taskEXIT_CRITICAL();
+
+    printf("spdt_enabled=%u spdt_gpio_count=%u spdt_gpio=%u,%u\r\n",
+           (unsigned int)cfg.spdt_enabled, (unsigned int)cfg.spdt_gpio_count,
+           (unsigned int)cfg.spdt_gpio[0], (unsigned int)cfg.spdt_gpio[1]);
+}
+
+SHELL_CMD_EXPORT_ALIAS(cmd_pm_helper_lpfw_spdt, lpfw_spdt, configure LPFW hardware SPDT);
+#endif
+
+#if defined(TICKLESS_BLE_LPFW) && defined(CONFIG_TICKLESS_EXT) && !defined(CONFIG_TICKLESS_ACCURATE)
 static void cmd_ble_rc32k_trigger(int argc, char **argv)
 {
     uint8_t enable;

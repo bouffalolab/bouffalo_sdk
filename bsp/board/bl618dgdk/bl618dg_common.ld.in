@@ -499,7 +499,6 @@ SECTIONS
         __bflb_log_tags_end__ = .;
     } > ram AT > rom
 
-#ifdef BFLB_USE_PICOLIBC
     ram_tdata : ALIGN_WITH_INPUT
     {
         *(.tdata .tdata.* .gnu.linkonce.td.*)
@@ -534,21 +533,6 @@ SECTIONS
         PROVIDE(__boot_tls_start = .);
         . = . + __tls_size;
     } > ram
-#else
-    SECTION_LOAD_PROLOGUE(ram_tdata, ,)
-    {
-        . = ALIGN(4);
-        *(.tdata)
-        *(.tdata.*)
-    } > ram AT >rom
-
-    SECTION_PROLOGUE(ram_tbss, (NOLOAD),)
-    {
-        *(.tbss)
-        *(.tbss.*)
-        *(.tcommon)
-    } >ram
-#endif
 
     SECTION_PROLOGUE(ram_bss, (NOLOAD),)
     {

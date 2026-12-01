@@ -403,15 +403,15 @@ int peer_connection_datachannel_send_sid_typed(PeerConnection* pc, const void* m
     LOGD("sctp not connected");
     return -1;
   }
-
 #if (CONFIG_DATA_BUFFER_SIZE) > 0
   uint8_t prefix[3];
   memcpy(prefix, &sid, sizeof(sid));
   prefix[2] = (uint8_t)type;
   return buffer_push_tail_with_prefix(pc->data_rb, prefix, sizeof(prefix), message, (int)len);
 #else
-  return sctp_outgoing_data(&pc->sctp, (char*)message, len,
-                           type == DATA_CHANNEL_STRING ? PPID_STRING : PPID_BINARY, sid);
+  int result = sctp_outgoing_data(&pc->sctp, (char*)message, len,
+                                 type == DATA_CHANNEL_STRING ? PPID_STRING : PPID_BINARY, sid);
+  return result == SCTP_SEND_AGAIN ? -1 : result;
 #endif
 }
 
@@ -430,6 +430,11 @@ static void peer_connection_flush_data(PeerConnection* pc) {
     memcpy(&sid, data, sizeof(sid));
     SctpDataPpid ppid = data[2] == DATA_CHANNEL_STRING ? PPID_STRING : PPID_BINARY;
     int result = sctp_outgoing_data(&pc->sctp, (char*)data + 3, bytes - 3, ppid, sid);
+#if CONFIG_SCTP_UNRELIABLE_FLIGHT_WINDOW > 0
+    if (result == SCTP_SEND_AGAIN) {
+      break;
+    }
+#endif
     /* -1 is an atomic rejection, retry reliable records without changing
      * SID/PPID or payload. -2 is a fatal partial send; never replay it. */
     if (result != -1 || sctp_stream_drops_on_send_failure(&pc->sctp, sid))
@@ -822,7 +827,7 @@ int peer_connection_loop(PeerConnection* pc) {
 
   memset(pc->agent_buf, 0, sizeof(pc->agent_buf));
   pc->agent_ret = 0;
-  unsigned receive_budget = 32;
+  unsigned receive_budget = CONFIG_PEER_RX_BATCH_SIZE;
   unsigned media_budget = 2;
 #if !CONFIG_PEER_NONBLOCKING_RX
   int receive_draining = 0;

@@ -275,6 +275,9 @@ config PSRAM_LENGTH
     default 0x400000
     help
       Size in bytes of the external PSRAM region used by the linker script.
+      Board defaults describe the reference memory layout and may be
+      overridden for the fitted PSRAM and application layout. This setting
+      does not change the driver's runtime capacity detection.
 
 config AUDIO_MIC_PDM_MODE
     bool "Audio microphone PDM mode"

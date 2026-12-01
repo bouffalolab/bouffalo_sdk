@@ -1943,7 +1943,6 @@ int main(void)
 #endif
     uint32_t pin;
 
-    board_init();
     g_gpio = bflb_device_get_by_name("gpio");
     g_uart0 = bflb_device_get_by_name("uart0");
 
@@ -1979,9 +1978,6 @@ int main(void)
     /* Use the interrupt-driven shell path so pasted commands do not overrun UART RX while echoing. */
     shell_init_with_task(g_uart0);
     shell_set_echo(false);
-    vTaskStartScheduler();
-    while (1) {
-    }
 #else
     shell_init();
     shell_set_echo(false);
@@ -1991,6 +1987,7 @@ int main(void)
         }
     }
 #endif
+    return 0;
 }
 
 SHELL_CMD_EXPORT_ALIAS(gpiov_ping_cmd, gpiov_ping, "gpio validation handshake");

@@ -84,8 +84,6 @@ void vAssertCalled(void)
 
 int main(void)
 {
-    board_init();
-
     struct bflb_device_s *uart0 = bflb_device_get_by_name("uart0");
     if (uart0 != NULL) {
         shell_init_with_task(uart0);
@@ -97,8 +95,6 @@ int main(void)
     wave_player_hw_cfg_t audio_hw_cfg = {
         .i2s_dev_name = "i2s0",
         .i2c_dev_name = "i2c0",
-        .dma_tx_dev_name = "dma0_ch0",
-        .dma_rx_dev_name = "dma0_ch1",
         .audac_dev_name = "audac",
         .playback_backend = WAVE_PLAYER_BACKEND_BL_CODEC,
         .capture_backend = WAVE_PLAYER_BACKEND_I2S_CODEC,
@@ -115,7 +111,5 @@ int main(void)
     }
 
     printf("audio_dac_i2s_rec ready: ext codec capture + builtin audac playback\r\n");
-    vTaskStartScheduler();
-
-    while (1) {}
+    return 0;
 }

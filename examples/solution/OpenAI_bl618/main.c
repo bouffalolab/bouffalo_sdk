@@ -30,7 +30,6 @@
 #include <lwip/netdb.h>
 
 #include "bl_fw_api.h"
-#include "fhost_api.h"
 #include "wifi_mgmr_ext.h"
 #include "wifi_mgmr.h"
 
@@ -87,11 +86,6 @@ void wifi_start_firmware_task(void *param)
     async_register_event_filter(EV_WIFI, wifi_event_handler, NULL);
 
 
-    wifi_task_create();
-
-    LOG_I("Starting fhost ...\r\n");
-    fhost_init();
-
     vTaskDelete(NULL);
 }
 
@@ -103,7 +97,6 @@ void wifi_event_handler(async_input_event_t ev, void *priv)
      switch (code) {
         case CODE_WIFI_ON_INIT_DONE: {
             LOG_I("[APP] [EVT] %s, CODE_WIFI_ON_INIT_DONE\r\n", __func__);
-            wifi_mgmr_task_start();
         } break;
         case CODE_WIFI_ON_MGMR_DONE: {
             LOG_I("[APP] [EVT] %s, CODE_WIFI_ON_MGMR_DONE\r\n", __func__);
@@ -169,28 +162,14 @@ static struct bflb_device_s *rtc = NULL;
 
 int main(void)
 {
-    board_init();
-
     uart0 = bflb_device_get_by_name("uart0");
     shell_init_with_task(uart0);
 
-    if (0 != rfparam_init(0, NULL, 0)) {
-        LOG_I("PHY RF init failed!\r\n");
-        return 0;
-    }
-
-    LOG_I("PHY RF init success!\r\n");
     rtc = bflb_device_get_by_name("rtc");
     bflb_rtc_set_time(rtc, 0);
-    bflb_mtd_init();
-    lfs_kv_init();
-    tcpip_init(NULL, NULL);
     xTaskCreate(wifi_start_firmware_task, "wifi init", 1024, NULL, 10, NULL);
 
     static TaskHandle_t audio_task;
     xTaskCreate(audio_init, (char *)"audio_init", 512, NULL, 15, &audio_task);
-    vTaskStartScheduler();
-
-    while (1) {
-    }
+    return 0;
 }

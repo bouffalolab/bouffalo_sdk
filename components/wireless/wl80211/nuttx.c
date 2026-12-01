@@ -77,9 +77,9 @@ typedef void (*rx_cb_type)(void *buf, void *addr, uint16_t len, void *free_fn);
  */
 typedef struct wl80211_raw_free_data
 {
-  net_buf_tx_t *iob;  /**< IOB buffer to free */
-  void (*cb)(void *); /**< User-provided callback function */
-  void *opaque;       /**< User-provided opaque data */
+  net_buf_tx_t *iob;                    /**< IOB buffer to free */
+  void (*cb)(void *, bool is_success);  /**< User-provided callback function */
+  void *opaque;                         /**< User-provided opaque data */
 } wl80211_raw_free_data_t;
 
 /**
@@ -159,8 +159,9 @@ void net_buf_tx_free(net_buf_tx_t *buf)
     }
 }
 
-static void wl80211_sta_tx_complete(void *buf)
+static void wl80211_sta_tx_complete(void *buf, bool is_success)
 {
+  (void)is_success;
   irqstate_t flags;
 
   net_buf_tx_free((net_buf_tx_t *)buf);
@@ -298,7 +299,7 @@ bool wl80211_output_ready(void)
  * @param[in] data  Pointer to wl80211_raw_free_data_t structure
  ****************************************************************************************
  */
-static void wl80211_raw_free_wrapper(void *data)
+static void wl80211_raw_free_wrapper(void *data, bool is_success)
 {
   wl80211_raw_free_data_t *free_data = (wl80211_raw_free_data_t *)data;
 
@@ -307,7 +308,7 @@ static void wl80211_raw_free_wrapper(void *data)
       /* First call the user-provided callback if available */
       if (free_data->cb)
         {
-          free_data->cb(free_data->opaque);
+          free_data->cb(free_data->opaque, is_success);
         }
 
       /* Then free the IOB buffer */
@@ -679,7 +680,7 @@ errout:
  */
 
 int wl80211_output_raw(uint8_t vif_type, void *buffer, uint16_t len, unsigned int flags,
-                       void (*cb)(void *), void *opaque)
+                       void (*cb)(void *opaque, bool is_success), void *opaque)
 {
   struct iob_s *iob;
   struct iob_s *pkt;

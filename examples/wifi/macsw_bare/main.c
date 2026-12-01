@@ -106,8 +106,6 @@ int main(void)
 
     register_all_gcov_info();
 
-    /* Initialize MTD subsystem (reads partition table from flash) */
-    bflb_mtd_init();
 #endif
 
     uart0 = bflb_device_get_by_name("uart0");
@@ -120,8 +118,6 @@ int main(void)
     }
 #endif
 
-    vTaskStartScheduler();
-    while(1) {}
     return 0;
 }
 

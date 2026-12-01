@@ -34,22 +34,25 @@ BL618DG combo 的当前共存配置限于 2.4 GHz。
 STA+AP 不支持。PS-PTA 只用于受支持的 2.4 GHz 单 STA，不用于 AP、STA+AP 或 5 GHz。
 Wi-Fi 同一时刻只使用一个频段，不支持 2.4 GHz 与 5 GHz 双频同时工作。
 
-### BL618DG 的三种硬件连接
+### BL618DG 的 RF 模式与天线接线
 
-BL618DG 的板级拓扑是硬件事实，在编译期通过 `Wi-Fi/Bluetooth coexistence` 菜单选择，运行期
-不可修改，也不再通过 shell 命令声明：
+编译期通过 `Wi-Fi/Bluetooth coexistence` 菜单选择 RF 模式。combo 使用内部共享 RF 路径：
+单天线板、双天线板都可以选，不需要改接线、指定 SPDT GPIO 或开启双天线实验许可。
+只有选择 standalone 时才按实际接线区分单天线 SPDT 与双天线。运行期不通过 shell 切换：
 
 | 拓扑 | RF 与天线连接 | Kconfig 拓扑 | 准备模式（SDK 自动） |
 |---|---|---|---|
-| Combo | 内部 combo/2G path，无外部 SPDT | `CONFIG_COEX_BOARD_TOPOLOGY_COMBO` | combo |
+| Combo | 内部 combo/2G path，不配置外部 SPDT | `CONFIG_COEX_BOARD_TOPOLOGY_COMBO` | combo |
 | Standalone 单天线 | BZ 与 Wi-Fi 2.4G 经 SPDT，5G 经 diplexer，合用一根天线 | `CONFIG_COEX_BOARD_TOPOLOGY_STANDALONE_SINGLE_ANT_SPDT` | standalone |
 | Standalone 双天线 | BZ 独立天线；Wi-Fi 使用另一根双频天线，无 SPDT | `CONFIG_COEX_BOARD_TOPOLOGY_STANDALONE_DUAL_ANT` | standalone |
 
 按原理图选择拓扑，不需要提前选择 Wi-Fi band，也不能把 SPDT 单天线板配置成双天线。
 拓扑决定 WIRELESS 记录准备的 RF 模式（combo 或 standalone）以及是否占用 SPDT GPIO；
-未选择拓扑的构建会失败，不支持的拓扑/GPIO 组合在启动时被拒绝，SDK 不会自动切换为其他 RF 模式。
+未选择拓扑则构建失败。仅 standalone 双天线须显式设置 `CONFIG_COEX_DUAL_ANT_EXPERIMENTAL=y`；
+此许可属于 SDK，三种模式使用同一份 BL618DG MACSW 库。
 
-SPDT 只使用一个 GPIO，对应 `CONFIG_COEX_BOARD_SPDT_GPIO`，**默认 18**，仅单天线 SPDT 拓扑使用。
+仅单天线 SPDT 必须显式指定 `CONFIG_COEX_BOARD_SPDT_GPIO`（十进制 0–52），漏填不允许构建。
+双天线与 combo 不指定，也不占用 SPDT GPIO。
 当前 BSP 要求偶数 GPIO 的高电平选 BT、奇数 GPIO 的低电平选 BT，必须与外部开关真值表及 RF
 接线一致；其他接线需在 BSP 中适配。GPIO、pinmux 和极性属于板级配置。
 
@@ -65,7 +68,7 @@ BL618DG 的拓扑和 RF 模式在编译期确定，启动顺序由 SDK 的 SYSIN
 4. BL618DG 看到 `RF is ready` 和 shell 提示符后即可使用 Wi-Fi 命令。需要 Bluetooth 时，
    执行一次 `wifi_bt_init` 并等到 `BD_ADDR` 日志。
 
-例如示例默认的单天线 GPIO18 板，defconfig 中对应：
+仅对原理图明确使用 GPIO18 的单天线板，其板型 defconfig 示例为：
 
 ```make
 CONFIG_COEX_BOARD_TOPOLOGY_STANDALONE_SINGLE_ANT_SPDT =y
@@ -236,3 +239,5 @@ RF/GPIO 操作，仍按上述顺序调用这些公开接口，须与 RF 配置�
 | `APPLY_FAILED` | 停止共存业务，保存日志并检查硬件配置；故障未恢复前不继续打流 |
 
 表中错误名对应 `WIFI_MGMR_COEX_ERR_*`，成功值为 `WIFI_MGMR_COEX_OK`。
+
+已检测到寄存器部分写入或配置校验失败时，共存接口报告 `APPLY_FAILED`。SDK 不立即重试，也不写回旧配置。Wi-Fi 断开或重新关联只说明链路状态变化，不会清除该硬件故障；不要用重连代替故障处理。没有故障时，最后一个工作接口断开后仍按正常流程回到板级基线。

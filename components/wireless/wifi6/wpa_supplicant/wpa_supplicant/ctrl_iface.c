@@ -12825,6 +12825,11 @@ char * wpa_supplicant_ctrl_iface_process(struct wpa_supplicant *wpa_s,
 	} else if (os_strncmp(buf, "ENABLE_ACL ", 11) == 0) {
 		if (ap_ctrl_iface_acl_enable(wpa_s, buf + 11))
 			reply_len = -1;
+	} else if (os_strncmp(buf, "AP_EDCA_SET ", 12) == 0) {
+		if (wpas_ap_edca_set(wpa_s, buf + 12))
+			reply_len = -1;
+	} else if (os_strcmp(buf, "AP_EDCA_GET") == 0) {
+		reply_len = wpas_ap_edca_get(wpa_s, reply, reply_size);
 	} else if (os_strncmp(buf, "CHAN_SWITCH ", 12) == 0) {
 		if (ap_ctrl_iface_chanswitch(wpa_s, buf + 12))
 			reply_len = -1;

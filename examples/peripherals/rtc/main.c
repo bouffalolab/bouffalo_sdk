@@ -142,8 +142,6 @@ static int rc32k_fine_trim(void)
 
 int main(void)
 {
-    board_init();
-
     rtc = bflb_device_get_by_name("rtc");
 
     bflb_rtc_set_time(rtc, 0);

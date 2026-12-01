@@ -17,9 +17,10 @@ configured; the controls are UI animations, not audio transport controls.
 
 ## Platform and operating modes
 
-Only **BL618DG AP** is supported. Other chips and the NP core are rejected.
-The supplied configuration uses `BOARD=bl618dgdk`, 16 MiB AP PSRAM and, by
-default, the EK79007 1024x600 MIPI DSI 2-lane module with reset on GPIO2.
+Only **BL618DG** is supported. The supplied configuration reserves 16 MiB of
+PSRAM for AP and defaults to the EK79007 1024x600 MIPI DSI 2-lane module.
+For multicore builds, set `CONFIG_PSRAM_LENGTH` for the actual
+hardware and use matching AP/NP RAM and PSRAM partitions.
 
 | Mode | `CONFIG_LVGL_V9_WITH_OSD_USB_VIDEO` | `CONFIG_LVGL_V9_WITH_OSD_OTA` | JPEG source / network services |
 |---|---|---|---|
@@ -37,35 +38,35 @@ configuration headers, plus the reference-only LCD configuration header.
 ## Build and flash
 
 Set up the SDK toolchain and run all commands below from
-`examples/display/lvgl_v9_with_osd`. Use a separate build directory per mode
-and panel configuration; the commands provide explicit overrides and do not
-require `menuconfig`.
+`examples/display/lvgl_v9_with_osd`. The default mode uses the default build
+directory; the other modes use separate directories to avoid mixing configurations.
+The commands do not require `menuconfig`.
 
 ```sh
 # FS only
-make CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap CPU_MODEL=b0 BUILD_DIR=build/fs CONFIG_LVGL_V9_WITH_OSD_USB_VIDEO=n CONFIG_LVGL_V9_WITH_OSD_OTA=n
+make CHIP=bl618dg BOARD=bl618dgdk CPU_MODEL=b0 CONFIG_LVGL_V9_WITH_OSD_USB_VIDEO=n CONFIG_LVGL_V9_WITH_OSD_OTA=n
 
 # USB video
-make CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap CPU_MODEL=b0 BUILD_DIR=build/usb CONFIG_LVGL_V9_WITH_OSD_USB_VIDEO=y CONFIG_LVGL_V9_WITH_OSD_OTA=n
+make CHIP=bl618dg BOARD=bl618dgdk CPU_MODEL=b0 BUILD_DIR=build/usb CONFIG_LVGL_V9_WITH_OSD_USB_VIDEO=y CONFIG_LVGL_V9_WITH_OSD_OTA=n
 
 # FS + WiFi HTTP OTA
-make CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap CPU_MODEL=b0 BUILD_DIR=build/ota CONFIG_LVGL_V9_WITH_OSD_USB_VIDEO=n CONFIG_LVGL_V9_WITH_OSD_OTA=y
+make CHIP=bl618dg BOARD=bl618dgdk CPU_MODEL=b0 BUILD_DIR=build/ota CONFIG_LVGL_V9_WITH_OSD_USB_VIDEO=n CONFIG_LVGL_V9_WITH_OSD_OTA=y
 
 # USB video + WiFi HTTP OTA
-make CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap CPU_MODEL=b0 BUILD_DIR=build/usb_ota CONFIG_LVGL_V9_WITH_OSD_USB_VIDEO=y CONFIG_LVGL_V9_WITH_OSD_OTA=y
+make CHIP=bl618dg BOARD=bl618dgdk CPU_MODEL=b0 BUILD_DIR=build/usb_ota CONFIG_LVGL_V9_WITH_OSD_USB_VIDEO=y CONFIG_LVGL_V9_WITH_OSD_OTA=y
 ```
 
-Output is `<BUILD_DIR>/build_out/display_lvgl_v9_with_osd_bl618dg_ap.{elf,bin,map}`.
+Output is in `build/build_out/` by default, or `<BUILD_DIR>/build_out/` when a separate directory is specified.
 OTA builds also generate the RAW `.bin.ota` package.
 
 Connect the programming UART and enter download mode according to the board
 instructions. Compile first, then flash the corresponding existing output:
 
 ```sh
-make flash CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap CPU_MODEL=b0 BUILD_DIR=build/fs COMX=xxx CONFIG_LVGL_V9_WITH_OSD_USB_VIDEO=n CONFIG_LVGL_V9_WITH_OSD_OTA=n
-make flash CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap CPU_MODEL=b0 BUILD_DIR=build/usb COMX=xxx CONFIG_LVGL_V9_WITH_OSD_USB_VIDEO=y CONFIG_LVGL_V9_WITH_OSD_OTA=n
-make flash CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap CPU_MODEL=b0 BUILD_DIR=build/ota COMX=xxx CONFIG_LVGL_V9_WITH_OSD_USB_VIDEO=n CONFIG_LVGL_V9_WITH_OSD_OTA=y
-make flash CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap CPU_MODEL=b0 BUILD_DIR=build/usb_ota COMX=xxx CONFIG_LVGL_V9_WITH_OSD_USB_VIDEO=y CONFIG_LVGL_V9_WITH_OSD_OTA=y
+make flash CHIP=bl618dg BOARD=bl618dgdk CPU_MODEL=b0 COMX=xxx CONFIG_LVGL_V9_WITH_OSD_USB_VIDEO=n CONFIG_LVGL_V9_WITH_OSD_OTA=n
+make flash CHIP=bl618dg BOARD=bl618dgdk CPU_MODEL=b0 BUILD_DIR=build/usb COMX=xxx CONFIG_LVGL_V9_WITH_OSD_USB_VIDEO=y CONFIG_LVGL_V9_WITH_OSD_OTA=n
+make flash CHIP=bl618dg BOARD=bl618dgdk CPU_MODEL=b0 BUILD_DIR=build/ota COMX=xxx CONFIG_LVGL_V9_WITH_OSD_USB_VIDEO=n CONFIG_LVGL_V9_WITH_OSD_OTA=y
+make flash CHIP=bl618dg BOARD=bl618dgdk CPU_MODEL=b0 BUILD_DIR=build/usb_ota COMX=xxx CONFIG_LVGL_V9_WITH_OSD_USB_VIDEO=y CONFIG_LVGL_V9_WITH_OSD_OTA=y
 ```
 
 Run only the flash command for the selected mode. Replace `xxx` with the actual
@@ -112,8 +113,11 @@ Kconfig module to `y`.
   XRGB8888 cannot provide the per-pixel alpha required here. Base remains NV12.
 - DSI lane count defaults to the selected module. Match the physical wiring
   with `CONFIG_DISPLAY_DEFAULT_DSI_LANES` and the lane-order choices if needed.
-- Backlight defaults to **`CONFIG_DISPLAY_DEFAULT_BACKLIGHT_NONE=y`**. Supply
-  panel and backlight power externally. BL618DG USB uses **GPIO40/41**; never
+- Reset and backlight defaults come from the board configuration. Check that
+  they match the actual wiring and supply panel and backlight power as required.
+  Without board defaults, software reset and backlight control are disabled;
+  configure them explicitly if the panel requires them.
+  BL618DG USB uses **GPIO40/41**; never
   configure GPIO40 as backlight when using USB. The GPIO40 setting in the
   reference header must not be copied into the active configuration.
 - RGB/DPI needs **`CONFIG_DPI_DISPLAY_BOARD_MODE=y`** so the control signals use
@@ -122,8 +126,8 @@ Kconfig module to `y`.
   forces SDH **1-line** operation and the reader leaves GPIO43/44 available to
   RGB, because these pins otherwise carry SDH DAT3/DAT2. Both board mode and
   1-line negotiation are required; GPIO remuxing alone is insufficient.
-- **GPIO2 is an RGB control signal.** For RGB, override the DSI reset default
-  with **`CONFIG_DISPLAY_DEFAULT_RESET_USED=n`**, unless the panel actually has
+- **GPIO2 is an RGB control signal.** If the board defaults to GPIO2 reset,
+  set **`CONFIG_DISPLAY_DEFAULT_RESET_USED=n`** for RGB, unless the panel actually has
   a reset wired to another free GPIO; in that case set both
   `CONFIG_DISPLAY_DEFAULT_RESET_USED=y` and `CONFIG_DISPLAY_DEFAULT_RESET_PIN`
   to the real reset pin. CMake rejects reset on any RGB control pin GPIO0..3.
@@ -138,7 +142,7 @@ Kconfig module to `y`.
 For example, standard RGB 1024x600 with FS and no GPIO reset:
 
 ```sh
-make CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap CPU_MODEL=b0 BUILD_DIR=build/fs_rgb CONFIG_LVGL_V9_WITH_OSD_USB_VIDEO=n CONFIG_LVGL_V9_WITH_OSD_OTA=n CONFIG_DISPLAY_DEFAULT_VIDEO_RGB_1024X600=y CONFIG_DISPLAY_DEFAULT_RESET_USED=n
+make CHIP=bl618dg BOARD=bl618dgdk CPU_MODEL=b0 BUILD_DIR=build/fs_rgb CONFIG_LVGL_V9_WITH_OSD_USB_VIDEO=n CONFIG_LVGL_V9_WITH_OSD_OTA=n CONFIG_DISPLAY_DEFAULT_VIDEO_RGB_1024X600=y CONFIG_DISPLAY_DEFAULT_RESET_USED=n
 ```
 
 ## SD video assets (FS and FS + OTA)

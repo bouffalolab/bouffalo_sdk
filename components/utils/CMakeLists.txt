@@ -100,3 +100,5 @@ endif()
 if(CONFIG_MQUICKJS)
 add_subdirectory(mquickjs)
 endif()
+
+add_subdirectory(dma_mgr)

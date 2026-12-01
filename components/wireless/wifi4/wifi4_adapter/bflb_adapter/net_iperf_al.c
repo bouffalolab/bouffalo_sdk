@@ -35,6 +35,7 @@
 //#include "net_def.h"
 #include "net_iperf_al_priv.h"
 #include "net_iperf_al.h"
+#include "wifi_iperf_status.h"
 #include "wifi_mgmr_ext.h"
 
 #include <assert.h>
@@ -2221,7 +2222,7 @@ static void fhost_iperf_snprintf(char *out_str, uint32_t len, float amount, char
         case 'a':
             is_bit_value = true;
             for (float tmp_amount = amount * 8;
-                 tmp_amount >= 1000.0 && conv <= CONV_GIGA;
+                 tmp_amount >= 1000.0 && conv < CONV_GIGA;
                  conv++)
             {
                 tmp_amount /= 1000.0;
@@ -2229,7 +2230,7 @@ static void fhost_iperf_snprintf(char *out_str, uint32_t len, float amount, char
             break;
         case 'A':
             for (float tmp_amount = amount;
-                 tmp_amount >= 1024.0 && conv <= CONV_GIGA;
+                 tmp_amount >= 1024.0 && conv < CONV_GIGA;
                  conv++)
             {
                 tmp_amount /= 1024.0;
@@ -2512,4 +2513,13 @@ int fhost_iperf_sigkill_handler(rtos_task_handle iperf_handle)
 rtos_task_handle fhost_iperf_msg_handle_get(void)
 {
     return iperf_handle;
+}
+
+enum wifi_iperf_status wifi_iperf_status_get(void)
+{
+    rtos_task_handle task = iperf_handle;
+
+    if (!task)
+        return WIFI_IPERF_IDLE;
+    return task == rtos_get_task_handle() ? WIFI_IPERF_CURRENT_TASK : WIFI_IPERF_RUNNING;
 }

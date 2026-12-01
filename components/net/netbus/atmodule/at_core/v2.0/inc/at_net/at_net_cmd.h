@@ -15,6 +15,10 @@ extern "C" {
 #endif
 
 bool at_net_cmd_regist(void);
+#ifdef AT_NET_WEBSERVER
+int at_setup_webserver(int argc, const char **argv);
+int at_webserver_stop(void);
+#endif
 
 #ifdef __cplusplus
 }

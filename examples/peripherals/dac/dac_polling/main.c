@@ -40,7 +40,6 @@ uint16_t SIN_LIST[] = {
 
 int main(void)
 {
-    board_init();
     board_dac_gpio_init();
 
     dac = bflb_device_get_by_name("dac");

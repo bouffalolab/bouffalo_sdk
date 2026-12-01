@@ -274,10 +274,7 @@ sdk_library_add_sources_ifdef(CONFIG_BT_DIS_SERVER src/services/dis.c)
 # endif
 sdk_library_add_sources_ifdef(CONFIG_BT_IAS_SERVER src/services/ias.c)
 # 
-# ifeq ($(CONFIG_HOGP_SERVER),1)
-# ble_stack_srcs   += src/services/hog.c
-# endif
-sdk_library_add_sources_ifdef(CONFIG_HOGP_SERVER src/services/hog.c)
+sdk_library_add_sources_ifdef(CONFIG_BLE_HOGP_DEVICE src/services/hogp/hogp.c)
 # 
 # ifeq ($(CONFIG_ATVV_SERVER),1)
 # ble_stack_srcs   += src/services/atvv.c

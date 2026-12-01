@@ -86,6 +86,9 @@ struct wifi_mgmr_coex_activation_ops {
     int (*activate)(const struct wifi_mgmr_coex_effective_config *effective,
                     const struct wifi_mgmr_coex_radio_context *radio,
                     void *context);
+    int (*verify)(const struct wifi_mgmr_coex_effective_config *effective,
+                  const struct wifi_mgmr_coex_radio_context *radio,
+                  void *context);
     int (*deactivate)(
         const struct wifi_mgmr_coex_activation_record *activation,
         void *context);
@@ -162,18 +165,6 @@ int wifi_mgmr_coex_lifecycle_radio_activated(int vif_idx);
 int wifi_mgmr_coex_lifecycle_channel_changed(int vif_idx);
 int wifi_mgmr_coex_lifecycle_radio_invalidated(int vif_idx);
 int wifi_mgmr_coex_lifecycle_connection_failed(int vif_idx);
-
-/* fhost control-task hardware executors used by the lifecycle controller. */
-int fhost_cntrl_coex_activate(
-    const struct wifi_mgmr_coex_effective_config *effective,
-    const struct wifi_mgmr_coex_radio_context *radio);
-int fhost_cntrl_coex_deactivate(
-    const struct wifi_mgmr_coex_activation_record *activation);
-int fhost_cntrl_coex_replace(
-    const struct wifi_mgmr_coex_activation_record *activation,
-    const struct wifi_mgmr_coex_effective_config *effective,
-    const struct wifi_mgmr_coex_radio_context *radio);
-int fhost_cntrl_coex_duty_set(uint8_t active_ms);
 
 int wifi_mgmr_coex_radio_context_get(
     struct wifi_mgmr_coex_radio_context *context);

@@ -39,16 +39,6 @@ void app_main_entry(void *arg)
     bl_sys_em_config();
 #endif
 
-    /* Init rf */
-    if (0 != rfparam_init(0, NULL, 0)) {
-        printf("PHY RF init failed!\r\n");
-        return;
-    }
-
-    /* For bt status save */
-    bflb_mtd_init();
-    lfs_kv_init();
-
     /* romsfs init mount use media factory*/
     romfs_mount(0x778000);
 

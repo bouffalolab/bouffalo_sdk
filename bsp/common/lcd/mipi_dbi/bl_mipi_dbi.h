@@ -33,6 +33,7 @@ int lcd_dbi_transmit_cmd_pixel_sync(uint8_t cmd, uint32_t *pixel, size_t pixel_n
 int lcd_dbi_transmit_cmd_pixel_fill_sync(uint8_t cmd, uint32_t pixel_val, size_t pixel_num);
 
 int lcd_dbi_is_busy(void);
+void lcd_dbi_abort(void);
 int lcd_dbi_async_callback_enable(bool enable);
 int lcd_dbi_async_callback_register(void (*callback)(void));
 int lcd_dbi_transmit_cmd_pixel_async(uint8_t cmd, uint32_t *pixel, size_t pixel_num);

@@ -71,6 +71,7 @@ enum PSM_EVENT {
 #define LPFW_EVENT_BLE_ADV                         (1U << 1)
 
 #define LPFW_RTC_SCHED_VALID                       (1U << 0)
+#define LPFW_RTC_SCHED_APP_RETURN                  (1U << 1)
 
 /* Phase-preserving nominal lead from task wake to RX open, not arbitration WCET. */
 #define LP_FW_WIFI_NOMINAL_RX_OPEN_LEAD_US         1000U
@@ -79,12 +80,15 @@ enum PSM_EVENT {
 #define BL_LP_BLE_MAINTENANCE_LEAD_US              1000U
 #define BL_LP_BLE_PDS_EARLY_US                     300U
 #define BL_LP_BLE_WAKE_TO_EXPIRY_US                (BL_LP_BLE_MAINTENANCE_LEAD_US + BL_LP_BLE_PDS_EARLY_US)
+#define LPFW_BLE_APP_RETURN_EARLY_US               7000U
 
 #define LP_FW_BLE_PARA_MAGIC                       0x424C4550UL /* "BLEP" */
-#define LP_FW_BLE_PARA_VERSION                     28U
+#define LP_FW_BLE_PARA_VERSION                     33U /* Separate hardware SPDT handoff. */
+/* Reject lost-event estimates as clock calibration; keep APP active to reacquire. */
+#define LP_FW_BLE_RX_PPM_MAX                       5000
 #define LP_FW_BLE_DFE_MODE_STANDALONE              0U
 #define LP_FW_BLE_DFE_MODE_COMBO                   4U
-#define LP_FW_BLE_SPDT_GPIO_INVALID                0xFFU
+#define LP_FW_SPDT_GPIO_INVALID                    0xFFU
 
 #define LP_FW_BLE_ST_ADV                           0U
 #define LP_FW_BLE_ST_RX_CONN_IND                   1U
@@ -243,6 +247,7 @@ typedef struct {
     uint8_t rtc_wakeup_en;
     uint8_t kyscan_wakeup_en; /* occupies the former padding byte, keeps layout stable */
     uint64_t rtc_wakeup_cnt; /* The value of the next rtc wake up */
+    uint64_t reserved; /* Kept zero for ABI 32 LPFW images. */
 } lp_fw_wakeup_source_t;
 
 typedef struct {
@@ -318,6 +323,20 @@ typedef struct {
     uint16_t rx_desc_off;
     uint16_t rx_data_off;
     uint16_t rx_data_len;
+    /* Explicit directed-periodic operation; zero for ordinary advertising. */
+    uint32_t directed_generation;
+    uint32_t directed_period_us;
+    uint32_t directed_window_us;
+    uint64_t directed_next_rtc_us;
+    uint32_t directed_windows;
+    uint32_t directed_missed;
+    uint8_t directed_owner;
+    uint8_t directed_active;
+    uint32_t directed_maintenance_hs;
+    uint16_t directed_maintenance_hus;
+    uint8_t directed_maintenance_valid;
+    uint8_t directed_hw_uncertain;
+    int32_t directed_result;
     uint16_t adv_interval_min;
     uint32_t adv_sched_next_hs;
     uint16_t adv_sched_next_hus;
@@ -334,8 +353,7 @@ typedef struct {
     uint8_t ble_activity_state;
     uint8_t lpfw_ble_awake;
     uint8_t dfe_mode;
-    uint8_t spdt_enabled;
-    uint8_t spdt_gpio;
+    uint8_t reserved_rf[2];
     uint8_t rc32k_trigger_en; /* RC32K XTAL count: ADV default 0, CONN default 1 */
     uint8_t reserved;
     /*
@@ -384,6 +402,9 @@ typedef struct {
      * sync (half-us, signed), [5] BLE clock advance minus RTC advance across
      * the last sleep (us, signed), [6] BT half-slot at the last sleep arm,
      * [7] RTC us at the last sleep arm (low 32 bits). */
+    /* Directed first-event handback uses [0] signed us remaining to the
+     * earliest legal WinOffset=0 window at ET submission, [1] first RXSTAT
+     * (0xFFFF without RXDONE), and [2] the actual WinOffset (1.25 ms units). */
     uint32_t con_dbg[8];
     /* Per-event log ring (entry = (con_events_run - 1) % 8), 4 words each:
      * [0] evt_cnt<<16 | status<<8 | sw_wakeup_forced<<4 | poll bits,
@@ -409,7 +430,32 @@ typedef struct {
     uint8_t  con_rx_ppm_rate;
     uint8_t  con_rx_ppm_valid;    /* a computed estimate, including zero */
     int32_t  con_rx_ppm;          /* latest RX estimate; 0 before first result */
+    /* Running BT/RTC pair captured before an LPFW connection sleep. */
+    uint64_t con_sleep_rtc_us;
+    uint32_t con_sleep_bt_hs;
+    uint16_t con_sleep_bt_hus;
+    uint8_t con_sleep_valid;
+    uint8_t con_sleep_reserved;
 } lp_fw_ble_para_t;
+
+/* Hardware SPDT configuration shared by Wi-Fi and BLE. */
+typedef struct {
+    uint8_t spdt_enabled; /* Application-provided SPDT enable. */
+    uint8_t spdt_gpio_count;    /* 0/1/2; zero explicitly requests no GPIO action */
+    uint8_t spdt_gpio[2];       /* ordered pins; unused entries must be 0xFF */
+    uint32_t spdt_gpio_cfg[2];
+} lp_fw_spdt_para_t;
+
+/* Validate RF GPIO fields only when SPDT is enabled. */
+int lp_fw_rf_path_validate(const lp_fw_spdt_para_t *spdt);
+
+/* Call after bl_lp_fw_init(), before tickless or under sleep exclusion.
+ * spdt_gpio is an application-provided array of gpio_count pins (1 or 2).
+ * spdt_enabled=0 disables SPDT and ignores the pin array and count.
+ * Configure the GPIO mux and electrical attributes before calling this API.
+ * Enabling captures the current GPIO configurations; this API does not drive pins.
+ * Enabling this API requires deployment of a matching rebuilt LPFW. */
+int bl_lp_rf_path_set(const uint8_t *spdt_gpio, uint8_t spdt_enabled, uint8_t gpio_count);
 
 typedef struct {
     uint32_t pattern; /*0xAA5555AA*/
@@ -486,6 +532,9 @@ typedef struct {
     /* Optional APP-owned Custom RX configuration in retained no-cache RAM. */
     lp_fw_custom_rx_cfg_t *custom_rx_parameter;
 
+    /* APP-owned hardware SPDT configuration in retained no-cache RAM. */
+    lp_fw_spdt_para_t *spdt_parameter;
+
     /* The parameter that remains after the reset, it has to be at the back */
     struct {
         /* reset reason */
@@ -524,6 +573,7 @@ typedef struct {
 
     uint32_t buf_addr;
     uint32_t pack_env;
+    uint32_t *wifi_rx_buff; /* MAC RX buffer 1 CPU address, required for TIM wakeup or custom RX. */
 } bl_lp_fw_cfg_t;
 
 /******************** lp fw  header ********************/

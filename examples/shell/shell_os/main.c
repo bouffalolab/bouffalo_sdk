@@ -11,17 +11,11 @@ extern void shell_init_with_task(struct bflb_device_s *shell);
 
 int main(void)
 {
-    board_init();
-
     configASSERT((configMAX_PRIORITIES > 4));
 
     uart0 = bflb_device_get_by_name("uart0");
     shell_init_with_task(uart0);
-
-    vTaskStartScheduler();
-
-    while (1) {
-    }
+    return 0;
 }
 
 int shell_test(int argc, char **argv)

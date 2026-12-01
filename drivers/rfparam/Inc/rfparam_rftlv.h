@@ -34,6 +34,8 @@
 #define RFTLV_TYPE_PWR_TABLE_11AX_HE80         0X000F
 #define RFTLV_TYPE_PWR_TABLE_11AX_HE160        0X0010
 #define RFTLV_TYPE_PWR_OFFSET_LP               0X0011
+#define RFTLV_TYPE_PWR_OFFSET_5G              0X0012
+#define RFTLV_TYPE_PWR_OFFSET_5G_LP           0X0013
 #define RFTLV_TYPE_EN_TCAL             0X0020
 #define RFTLV_TYPE_LINEAR_OR_FOLLOW    0X0021
 #define RFTLV_TYPE_TCHANNELS           0X0022
@@ -44,6 +46,10 @@
 #define RFTLV_TYPE_PWR_OFFSET_BLE      0X0031
 #define RFTLV_TYPE_PWR_TABLE_BT        0X0032
 #define RFTLV_TYPE_PWR_TABLE_ZIGBEE    0X0033
+#define RFTLV_TYPE_PWR_OFFSET_ANT_2G   0X0034
+#define RFTLV_TYPE_PWR_OFFSET_ANT_2G_LP 0X0035
+#define RFTLV_TYPE_PWR_OFFSET_ANT_BT   0X0036
+#define RFTLV_TYPE_PWR_OFFSET_ANT_BT_LP 0X0037
 #define RFTLV_TYPE_COUNTRY_CODE        0X0050
 
 #define RFTLV_TYPE_EN_TCAPCAL          0X0060
@@ -73,6 +79,7 @@
 #define RFTLV_MAXLEN_PWR_TABLE_11N      (8)
 #define RFTLV_MAXLEN_PWR_OFFSET         (14)
 #define RFTLV_MAXLEN_PWR_OFFSET_LP      (14)
+#define RFTLV_MAXLEN_PWR_OFFSET_5G      (28)
 #define RFTLV_MAXLEN_BLE_PWR_OFFSET     (5)
 #define RFTLV_MAXLEN_EN_TCAL            (1)
 #define RFTLV_MAXLEN_LINEAR_OR_FOLLOW   (1)
@@ -123,6 +130,7 @@ int rfparam_tlv_valid(uint32_t tlv_addr);
  * return : ">0"-success, "<0"-invalid and end, "==0"-invalid and can next
  */
 int rfparam_tlv_get(uint32_t tlv_addr, uint16_t type, uint32_t value_len, void *value);
+int rfparam_tlv_get_exact(uint32_t tlv_addr, uint16_t type, uint32_t value_len, void *value);
 
 #if RFTLV_DEBUG
 void rftlv_test(void);

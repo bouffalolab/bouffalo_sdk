@@ -2,32 +2,13 @@
 
 # Components
 CONFIG_BFLB_LOG             =n
-CONFIG_FREERTOS             =y
 CONFIG_POSIX                =n
-CONFIG_TLSF                 =y
 CONFIG_SHELL                =y
-CONFIG_LWIP                 =y
-CONFIG_FHOST                =y
-CONFIG_WIFI6                =y
-CONFIG_RF                   =y
-CONFIG_MBEDTLS              =y
+CONFIG_WIFI=y
 # CONFIG_PSRAM              =y
-CONFIG_DHCPD                =y
 CONFIG_PING                 =y
 # CONFIG_MQTT               =y
 CONFIG_COREDUMP             =n
-
-CONFIG_VSNPRINTF_FLOAT      =y
-CONFIG_VSNPRINTF_FLOAT_EX   =y
-CONFIG_VSNPRINTF_LONG_LONG  =y
-
-# mbedtls
-CONFIG_MBEDTLS_AES_USE_HW    =y
-CONFIG_MBEDTLS_BIGNUM_USE_HW =y
-CONFIG_MBEDTLS_ECC_USE_HW    =y
-CONFIG_MBEDTLS_SHA1_USE_HW   =y
-CONFIG_MBEDTLS_SHA256_USE_HW =y
-CONFIG_MBEDTLS_SHA512_USE_HW =y
 
 # wifi
 CONFIG_WIFI_IPERF            =y
@@ -40,3 +21,7 @@ CONFIG_OPENAMP_PROXY                 =y
 CONFIG_RPMSG_SERVICE                 =y
 CONFIG_RAM_FOR_AP_SIZE = 0x48000
 CONFIG_WRAM_FOR_AP_SIZE = 0x28000
+
+# FreeRTOS kernel settings
+CONFIG_FREERTOS_TLS_POINTERS = 1
+CONFIG_FREERTOS_TLS_DELETE_CALLBACKS = y

@@ -17,7 +17,6 @@ int main(void)
     struct bflb_cam_config_s cam_config;
     struct image_sensor_config_s *sensor_config;
 
-    board_init();
     board_dvp_gpio_init();
 
     i2c0 = bflb_device_get_by_name("i2c0");

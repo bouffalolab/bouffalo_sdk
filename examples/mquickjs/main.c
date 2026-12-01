@@ -300,8 +300,6 @@ int main(void)
     int ret = -1;
     const char *mounted_partition = NULL;
 
-    board_init();
-
     printf("\r\n========================================\r\n");
     printf("  MQuickJS on Bouffalo SDK\r\n");
     printf("  JavaScript for Embedded Systems\r\n");
@@ -344,8 +342,5 @@ int main(void)
     /* Start shell */
     struct bflb_device_s *uart0 = bflb_device_get_by_name("uart0");
     shell_init_with_task(uart0);
-
-    vTaskStartScheduler();
-
-    while (1);
+    return 0;
 }

@@ -86,11 +86,8 @@ void cpp_mutex_test_task(void *)
 
 extern "C" int main(void)
 {
-    board_init();
     xTaskCreate(cpp_mutex_test_task, "cpp_mtx_test", 2048, NULL,
                 tskIDLE_PRIORITY + 1, NULL);
-    vTaskStartScheduler();
-    for (;;) {
-    }
+    return 0;
 }
 #endif

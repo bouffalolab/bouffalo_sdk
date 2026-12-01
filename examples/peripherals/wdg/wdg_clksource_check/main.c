@@ -24,7 +24,6 @@ int main(void)
     uint32_t j = 0;
     uint32_t cnt = 0;
 
-    board_init();
     printf("Timer clksource check\n");
 
     struct bflb_device_s *wdt;

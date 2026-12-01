@@ -175,7 +175,6 @@ int main(void)
         .pds_input_pull_en = 1,
     };
 
-    board_init();
     /* Keep the low-power key detector clock independent of the 40 MHz XTAL. */
     HBN_32K_Sel(HBN_32K_RC);
     gpio_config = board_kys_v2_gpio_config_get();

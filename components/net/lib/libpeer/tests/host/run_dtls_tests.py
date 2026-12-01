@@ -83,11 +83,13 @@ subprocess.run([cc, '-std=c11', '-D_DEFAULT_SOURCE', *definitions,
                 '-I' + str(peer), '-I' + str(mbedtls / 'include'),
                 '-I' + str(sdk / 'components/net/lib/srtp/port'),
                 '-c', str(peer / 'peer_connection.c'), '-o', str(build / 'data_only.o')], check=True)
-for nonblocking, diagnostics, packet_info in ((0,0,0), (1,0,0), (0,1,0), (1,1,0),
-                                             (0,0,1), (1,1,1)):
-    burst = build / f'rtp_burst_{nonblocking}_{diagnostics}_{packet_info}'
+burst_modes = ((0,0,0), (1,0,0), (0,1,0), (1,1,0), (0,0,1), (1,1,1))
+for nonblocking, diagnostics, packet_info, rx_batch in (
+        (*mode, batch) for mode in burst_modes for batch in (12, 32)):
+    burst = build / f'rtp_burst_{nonblocking}_{diagnostics}_{packet_info}_{rx_batch}'
     subprocess.run([cc, '-std=c11', '-D_DEFAULT_SOURCE', *definitions,
                     '-DCONFIG_PEER_NONBLOCKING_RX=' + str(nonblocking),
+                    '-DCONFIG_PEER_RX_BATCH_SIZE=' + str(rx_batch),
                     '-DCONFIG_LIBPEER_RTP_PACKET_INFO=' + str(packet_info),
                     '-DCONFIG_LIBPEER_MEDIA_DIAGNOSTICS=' + str(diagnostics),
                     '-DCONFIG_AUDIO_BUFFER_SIZE=0', '-DCONFIG_VIDEO_BUFFER_SIZE=0',

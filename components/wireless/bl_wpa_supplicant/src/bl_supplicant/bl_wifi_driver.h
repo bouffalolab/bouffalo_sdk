@@ -115,7 +115,13 @@ typedef struct {
 } wifi_wpa_igtk_t;
 
 
-typedef void (*bl_custom_tx_callback_t)(void *cb_arg, bool tx_ok);
+enum bl_tx_result {
+    BL_TX_SUBMIT_FAILED,
+    BL_TX_COMPLETED_UNACKED,
+    BL_TX_ACKED,
+};
+
+typedef void (*bl_custom_tx_callback_t)(void *cb_arg, enum bl_tx_result result);
 
 struct bl_custom_tx_cfm {
     bl_custom_tx_callback_t cb;

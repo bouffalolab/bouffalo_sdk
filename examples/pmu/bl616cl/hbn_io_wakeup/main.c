@@ -34,7 +34,6 @@ int main(void)
     int ch;
     struct bflb_device_s *uartx;
 
-    board_init();
     HBN_32K_Sel(HBN_32K_RC);
     app_print_wakeup_source();
     for (uint8_t i = 0; i < GPIO_PIN_MAX; i++) {

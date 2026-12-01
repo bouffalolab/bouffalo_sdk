@@ -6,8 +6,6 @@ struct bflb_device_s *adc;
 
 int main(void)
 {
-    board_init();
-
     adc = bflb_device_get_by_name("adc");
 
     /* adc clock = XCLK / 2 / 32 */

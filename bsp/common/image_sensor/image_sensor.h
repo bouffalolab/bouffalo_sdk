@@ -23,6 +23,7 @@
 #ifndef __IMAGE_SENSOR_H__
 #define __IMAGE_SENSOR_H__
 
+#include <stddef.h>
 #include "bflb_core.h"
 
 /** @defgroup IMAGE_SENSOR_FORMAT image sensor output format definition
@@ -48,7 +49,7 @@
 /** @defgroup IMAGE_SENSOR_INFO image sensor information copy size definition
   * @{
   */
-#define IMAGE_SENSOR_INFO_COPY_SIZE 12
+#define IMAGE_SENSOR_INFO_COPY_SIZE offsetof(struct image_sensor_config_s, name)
 /**
   * @}
   */
@@ -72,6 +73,7 @@ struct image_sensor_command_s
  * @param resolution_x   Resolution X
  * @param resolution_y   Resolution Y
  * @param h_blank        Hsync blank
+ * @param dvp_fifo_threshold DVP line-output FIFO threshold; 0 uses the CAM driver's automatic calculation
  * @param pixel_clock    Pixel clock
  * @param name           Name of sensor
  * @param slave_addr     Slave address of sensor
@@ -88,6 +90,7 @@ struct image_sensor_config_s
     uint16_t resolution_x;
     uint16_t resolution_y;
     uint16_t h_blank;
+    uint16_t dvp_fifo_threshold;
     uint32_t pixel_clock;
     char name[9];
     uint8_t slave_addr;

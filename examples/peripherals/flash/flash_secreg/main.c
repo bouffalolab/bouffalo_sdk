@@ -142,8 +142,6 @@ int main(void)
 
     uint8_t count = 0;
 
-    board_init();
-
     LOG_I("Flash security register test\r\n");
     LOG_I("================================\r\n");
     bflb_mtimer_delay_ms(1000);

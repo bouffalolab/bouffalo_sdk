@@ -14,10 +14,12 @@ config MM_TLSF_FL_INDEX_MAX
     int "TLSF maximum pool size (log2 bytes)"
     depends on MEM_TLSF_EN
     range 7 30
+    default 18 if CHIP = "bl602"
     default 30
     help
       The largest single memory region one TLSF heap can manage is
-      1 << this value bytes on 32-bit targets. The default is 30 (1 GiB).
+      1 << this value bytes on 32-bit targets. BL602 defaults to 18
+      (256 KiB) for its OCRAM heap. Other chips default to 30 (1 GiB).
       On 64-bit targets, this setting is ignored and FL_INDEX_MAX is
       fixed at 32. Useful steps: 17 = 128 KiB, 18 = 256 KiB, 20 = 1 MiB,
       24 = 16 MiB, 30 = 1 GiB. A pool larger than the limit is rejected

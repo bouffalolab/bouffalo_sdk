@@ -29,9 +29,12 @@
 
 #define BL702_ACOMP_VREF_1V65 33
 
+/* bl_lp.h offers a CSI-based variant for BL702; the LP flow uses the LHAL
+ * wrappers instead, so drop the shared definition before overriding it. */
+#undef BL_LP_SOFT_INT_TRIG
+#undef BL_LP_SOFT_INT_CLEAR
 #define BL_LP_SOFT_INT_TRIG             (bflb_irq_set_pending(MSOFT_IRQn))
 #define BL_LP_SOFT_INT_CLEAR            (bflb_irq_clear_pending(MSOFT_IRQn))
-
 
 extern uint32_t __itcm_load_addr;
 extern uint32_t __tcm_code_start__;

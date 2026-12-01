@@ -6,8 +6,6 @@
 
 int main(void)
 {
-    board_init();
-
     while (1) {
         LOG_F("hello world fatal\r\n");
         LOG_E("hello world error\r\n");

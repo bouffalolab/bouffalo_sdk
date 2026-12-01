@@ -141,7 +141,7 @@ Important options:
   - config symbol names use `PROFILE`; choose a single host profile, or use the BL616/BL618DG dual profile above
 - `CONFIG_WL80211=y`
   - use the `wl80211` Wi-Fi backend
-- `CONFIG_WL80211` unset
+- `CONFIG_FHOST=y`
   - use the default `fhost` Wi-Fi backend
 - `CONFIG_NETHUB_CTRLCHANNEL_USE_ATMODULE=y`
   - example composition enables `ATModule` plus host `bflbwifid /

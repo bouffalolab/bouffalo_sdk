@@ -1,6 +1,8 @@
 #ifndef CONFIG_H_
 #define CONFIG_H_
 
+#include <limits.h>
+
 // uncomment this if you want to handshake with a aiortc
 //#define CONFIG_DTLS_USE_ECDSA 1
 
@@ -93,6 +95,15 @@
 #define CONFIG_PEER_NONBLOCKING_RX 0
 #endif
 
+/* Bound one owner turn so producers can enqueue outgoing media promptly. */
+#ifndef CONFIG_PEER_RX_BATCH_SIZE
+#define CONFIG_PEER_RX_BATCH_SIZE 32
+#endif
+
+#if CONFIG_PEER_RX_BATCH_SIZE < 1 || CONFIG_PEER_RX_BATCH_SIZE > UINT_MAX
+#error "CONFIG_PEER_RX_BATCH_SIZE must fit a positive unsigned int"
+#endif
+
 #ifndef CONFIG_SDP_BUFFER_SIZE
 #define CONFIG_SDP_BUFFER_SIZE 8096
 #endif
@@ -116,6 +127,30 @@
 #ifndef CONFIG_SCTP_RX_WINDOW
 #define CONFIG_SCTP_RX_WINDOW 16
 #endif
+/* Count received SCTP packets, not DATA chunks within one packet. */
+#ifndef CONFIG_SCTP_SACK_EVERY_PACKETS
+#define CONFIG_SCTP_SACK_EVERY_PACKETS 1
+#endif
+/* Deadline serviced by sctp_poll; actual latency depends on owner scheduling. */
+#ifndef CONFIG_SCTP_SACK_DELAY_MS
+#define CONFIG_SCTP_SACK_DELAY_MS 5
+#endif
+#if CONFIG_SCTP_SACK_EVERY_PACKETS < 1 || CONFIG_SCTP_SACK_EVERY_PACKETS > 2
+#error "CONFIG_SCTP_SACK_EVERY_PACKETS must be 1 or 2"
+#endif
+#if CONFIG_SCTP_SACK_DELAY_MS < 1 || CONFIG_SCTP_SACK_DELAY_MS > 500
+#error "CONFIG_SCTP_SACK_DELAY_MS must be in 1..500 ms"
+#endif
+
+/* Limit unacknowledged abandonable DATA packets; zero preserves legacy sends. */
+#ifndef CONFIG_SCTP_UNRELIABLE_FLIGHT_WINDOW
+#define CONFIG_SCTP_UNRELIABLE_FLIGHT_WINDOW 0
+#endif
+#if CONFIG_SCTP_UNRELIABLE_FLIGHT_WINDOW != 0 && \
+    (CONFIG_SCTP_UNRELIABLE_FLIGHT_WINDOW < 16 || CONFIG_SCTP_UNRELIABLE_FLIGHT_WINDOW > 64)
+#error "CONFIG_SCTP_UNRELIABLE_FLIGHT_WINDOW must be zero or in 16..64"
+#endif
+
 #ifndef CONFIG_SCTP_DATA_RETRY_MS
 #define CONFIG_SCTP_DATA_RETRY_MS 750
 #endif

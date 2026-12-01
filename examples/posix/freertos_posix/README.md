@@ -32,12 +32,11 @@ C++ 测试组说明：
 | `cpp_condvar` | `std::condition_variable` 的 `wait`/`notify_one`/`notify_all`、`wait_for` 超时，以及 libstdc++ 对条件变量的延迟初始化路径 |
 
 pthread key 使用 FreeRTOS 的 task-local storage pointers（与 `__thread`/`errno` 的 picolibc TLS
-是两套独立机制），本示例的 `FreeRTOSConfig.h` 已配置：
+是两套独立机制）。本示例在 `defconfig` 中预留 8 个 TLS 槽位，槽位 0 保留给 lwIP FreeRTOS port，pthread key 使用槽位 1 到 7。
 
-```c
-/* TLS index 0 保留给 lwIP FreeRTOS port，pthread key 使用 1..7 */
-#define configNUM_THREAD_LOCAL_STORAGE_POINTERS 8
-#define configTHREAD_LOCAL_STORAGE_DELETE_CALLBACKS 1
+```text
+CONFIG_FREERTOS_TLS_POINTERS = 8
+CONFIG_FREERTOS_TLS_DELETE_CALLBACKS = y
 ```
 
 

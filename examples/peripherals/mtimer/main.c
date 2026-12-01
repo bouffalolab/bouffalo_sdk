@@ -10,7 +10,6 @@ void systick_isr()
 
 int main(void)
 {
-    board_init();
     bflb_mtimer_config(1000000, systick_isr);
     while (1) {
     }

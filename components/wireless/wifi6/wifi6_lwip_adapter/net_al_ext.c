@@ -759,7 +759,7 @@ static int wifi_sta_dhcpc_start(uint8_t fhost_vif_idx, uint32_t to_ms,
     }
 
     show_ip(fhost_vif_idx);
-#ifdef CONFIG_WIFI_P2P
+#ifdef CONFIG_MACSW_P2P
     if (fhost_vif_idx != MGMR_VIF_STA)
         platform_post_event(EV_WIFI, CODE_WIFI_ON_P2P_GOT_IP,
                             fhost_vif_idx);

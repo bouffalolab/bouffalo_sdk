@@ -49,7 +49,6 @@ int main(void)
     uint32_t i;
     uint32_t cnt = 0;
     
-    board_init();
     board_pwm_gpio_init();
     board_timer_gpio_init();
 

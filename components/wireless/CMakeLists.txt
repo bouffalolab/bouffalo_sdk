@@ -1,5 +1,20 @@
 set(MACSW_PROFILE "${CONFIG_MACSW_PROFILE_NAME}")
 
+if(CHIP STREQUAL "bl618dg" AND CONFIG_COEX)
+    if(CONFIG_COEX_BOARD_TOPOLOGY_STANDALONE_SINGLE_ANT_SPDT)
+        if(NOT "${CONFIG_COEX_BOARD_SPDT_GPIO}" MATCHES "^(0|[1-9][0-9]?)$" OR
+           CONFIG_COEX_BOARD_SPDT_GPIO GREATER 52)
+            message(FATAL_ERROR "Standalone single-antenna SPDT requires CONFIG_COEX_BOARD_SPDT_GPIO=0..52 (decimal); use the board schematic.")
+        endif()
+    elseif(CONFIG_COEX_BOARD_TOPOLOGY_STANDALONE_DUAL_ANT)
+        if(NOT CONFIG_COEX_DUAL_ANT_EXPERIMENTAL)
+            message(FATAL_ERROR "Standalone dual-antenna coex requires explicit CONFIG_COEX_DUAL_ANT_EXPERIMENTAL=y board approval.")
+        endif()
+    elseif(NOT CONFIG_COEX_BOARD_TOPOLOGY_COMBO)
+        message(FATAL_ERROR "Select the BL618DG board RF topology in Wi-Fi/Bluetooth coexistence (CONFIG_COEX_BOARD_TOPOLOGY_*).")
+    endif()
+endif()
+
 sdk_add_subdirectory_ifdef(CONFIG_BLUETOOTH bluetooth)
 sdk_add_include_directories(include)
 if(CONFIG_MACSW_SELECT STREQUAL "bridge" AND NOT CONFIG_WIFI_WDS)
@@ -40,7 +55,6 @@ sdk_add_compile_definitions_ifdef(CONFIG_TIMESLICE_STATS_DEBUG -DMACSW_TIMESLICE
 
 if(CONFIG_FHOST)
     sdk_add_link_options(-L${CMAKE_CURRENT_SOURCE_DIR}/wifi6)
-    sdk_add_include_directories(wifi6/fhost/include)
     if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/wifi6/fhost/lib/libfhost_${CHIP}_${MACSW_PROFILE}.a)
     sdk_add_static_library(wifi6/fhost/lib/libfhost_${CHIP}_${MACSW_PROFILE}.a)
     else()

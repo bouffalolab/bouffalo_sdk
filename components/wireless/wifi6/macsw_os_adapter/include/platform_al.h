@@ -3,7 +3,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
-#include "rtos_def.h"
+#include <stdbool.h>
 
 #if defined(CONFIG_LPAPP)
 #include <bl_lp.h>
@@ -21,7 +21,7 @@ enum PSM_EVENT {
 
 /* forward decl */
 typedef struct bcn_param bcn_param_t;
-struct cfgmacsw_p2p_event;
+struct wifi_mgmr_p2p_event;
 
 typedef void *  platform_event_handler_t;
 typedef void (*platform_event_func_t)( platform_event_handler_t xTimer );
@@ -73,9 +73,8 @@ int platform_delete_schedule_event(platform_event_handler_t handler);
 */
 
 void platform_post_event(int catalogue, int code1, int code2);
-#ifdef CONFIG_WIFI_P2P
-void platform_post_p2p_event(int code,
-                             const struct cfgmacsw_p2p_event *event);
+#ifdef CONFIG_MACSW_P2P
+void platform_post_wifi_p2p_event(struct wifi_mgmr_p2p_event *event);
 #endif
 
 #define PLATFORM_HOOK(x, ...) do { \

@@ -217,20 +217,7 @@ static void beacon_cycle_task(void *pvParameters)
 
 int main(void)
 {
-    board_init();
-
-    bflb_mtd_init();
-    lfs_kv_init();
-
-    if (0 != rfparam_init(0, NULL, 0)) {
-        printf("PHY RF init failed!\r\n");
-        return 0;
-    }
-
     xTaskCreate(beacon_cycle_task, "beacon_cycle", 1024, NULL,
                 configMAX_PRIORITIES - 2, NULL);
-
-    vTaskStartScheduler();
-
-    while (1) {}
+    return 0;
 }

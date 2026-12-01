@@ -306,15 +306,30 @@ static err_t net_if_forward(struct netif *netif, struct pbuf *p)
     }
 
     if (tx_copy) {
-        out = net_bridge_tx_buffer(p);
-        if (!out)
+#if BRIDGE_TX_VIEW_ENABLED
+        if (fhost_wds_enabled(net_if_vif_info(netif))) {
+            out = bridge_tx_view_create(p);
+        }
+#endif
+
+        if (!out) {
+            out = net_bridge_tx_buffer(p);
+        }
+
+        if (!out) {
             return ERR_MEM;
+        }
     }
 
 #if defined(CONFIG_MAT) && defined(CONFIG_WIFI_WDS)
     /* The copied Ethernet header is private. Rewriting it does not change the bridge pbuf. */
-    if (is_ap_netif(netif))
+    if (is_ap_netif(netif)) {
         net_if_3addr_aim_sta(netif, out);
+    }
+#endif
+
+#ifdef CONFIG_WIFI_WDS
+    out->flags |= p->flags & (NET_AL_WDS_RX_FLAG | NET_AL_WDS_PEER_FLAG);
 #endif
     ret = fhost_tx_start(netif, out, NULL, NULL);
     if (ret) {
@@ -878,14 +893,7 @@ static void cfm_cb(uint32_t frame_id, bool acknowledged, void *arg)
 
 int bl_wifi_eth_tx(struct pbuf *p, bool is_sta, struct bl_custom_tx_cfm *custom_cfm)
 {
-    net_al_if_t *net_if;
-
-    if (is_sta) {
-        // FIXME
-        net_if = fhost_env.vif[0].net_if;
-    } else {
-        net_if = fhost_env.vif[1].net_if;
-    }
+    net_al_if_t net_if = fhost_to_net_if(is_sta ? 0 : 1);
 
     pbuf_ref(p);
 

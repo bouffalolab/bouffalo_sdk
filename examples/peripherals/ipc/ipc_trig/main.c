@@ -109,8 +109,6 @@ void ipc_test(void)
 
 int main(void)
 {
-    board_init();
-
     LOG_I("IPC test start\r\n");
 
     ipc_test();

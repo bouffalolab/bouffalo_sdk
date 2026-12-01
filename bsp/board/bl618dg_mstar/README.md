@@ -6,6 +6,12 @@ Like `bl616cl_ave_v10`, this board keeps its hardware differences in
 memory, RF and boot setup. The J7 JY6166 ADC/JY6311 DAC wiring below is shared
 by applications that select this board.
 
+The reference hardware reports `WB_16MB`. `PSRAM_LENGTH` defaults to
+`0x1000000` bytes as the linker region, which applications can override.
+Applications select PSRAM use and their AP/NP budget with `PSRAM_FOR_AP_SIZE`.
+
+The board provides a USB UVC JPEG capture default through `Kconfig.defconfig`.
+
 - I2C SDA/SCL: GPIO4/5.
 - I2S MCLK/DO/BCLK/FS/DI: GPIO6/7/8/9/10.
 - Audio-board enable: GPIO48, asserted before codec probing.
@@ -16,6 +22,8 @@ by applications that select this board.
   two data lanes, RGB565 framebuffers and active-low reset on GPIO2. Enabling
   `BSP_DISPLAY` and `DISPLAY_DEFAULT` selects this profile through Kconfig;
   applications using the display framework do not need `lcd_conf_user.h`.
+  Legacy LCD applications include `board_lcd_config.h` for reset timing and
+  backlight wiring, while selecting the panel and framebuffer mode themselves.
 - TF/microSD supports the native **1-bit SDH** interface: CMD GPIO45,
   CLK GPIO46 and DAT0 GPIO47. This board defines `CONFIG_SDH_BUS_WIDTH_1LINE`
   for all applications; no application-specific bus-width setting is needed.

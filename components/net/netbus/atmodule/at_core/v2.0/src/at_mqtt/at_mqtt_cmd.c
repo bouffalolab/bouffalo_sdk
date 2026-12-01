@@ -11,6 +11,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdbool.h>
+#include <errno.h>
+#include <limits.h>
 #include <FreeRTOS.h>
 #include <semphr.h>
 #include "at_main.h"
@@ -21,6 +23,7 @@
 #include "mqtt.h"
 #include "lwip/netdb.h"
 #include "at_mqtt_config.h"
+#include "at_mqtt_ws.h"
 
 #if !defined(MBEDTLS_CONFIG_FILE)
 #include "mbedtls/config.h"
@@ -48,16 +51,28 @@
 #define AT_MQTT_STATE_CONNECTED_NO_TOPIC 5
 #define AT_MQTT_STATE_CONNECTED_TOPIC    6
 
-#define AT_MQTT_OVER_TCP                 0
-#define AT_MQTT_OVER_TLS_NOT_AUTH        1
-#define AT_MQTT_OVER_TLS_SERVER_AUTH     2
-#define AT_MQTT_OVER_TLS_CLIENT_AUTH     3
-#define AT_MQTT_OVER_TLS_BOTH_AUTH       4
+#define AT_MQTT_OVER_TCP                      1
+#define AT_MQTT_OVER_TLS_NOT_AUTH             2
+#define AT_MQTT_OVER_TLS_SERVER_AUTH          3
+#define AT_MQTT_OVER_TLS_CLIENT_AUTH          4
+#define AT_MQTT_OVER_TLS_BOTH_AUTH            5
+#define AT_MQTT_OVER_WS                       6
+#define AT_MQTT_OVER_WSS_BOTH_AUTH            10
 
-#define AT_MQTT_CLIENTID_MAX_LEN         23
-#define AT_MQTT_USERNAME_MAX_LEN         128
-#define AT_MQTT_PASSWD_MAX_LEN           128
-#define AT_MQTT_BNUFFER_SIZE_MAX         (3*1024)
+#define AT_MQTT_ERROR_TYPE_TRANSPORT          1
+#define AT_MQTT_ERROR_TYPE_CONNECTION_REFUSED 2
+
+#define AT_MQTT_CLIENTID_MAX_LEN              23
+#define AT_MQTT_USERNAME_MAX_LEN              128
+#define AT_MQTT_PASSWD_MAX_LEN                128
+#define AT_MQTT_LONG_MAX_LEN                  1024
+#define AT_MQTT_PATH_MAX_LEN                  32
+#define AT_MQTT_FIELD_MAX_LEN                 128
+#define AT_MQTT_BUFFER_SIZE                   (3 * 1024)
+#define AT_MQTT_TIMEOUT_DEFAULT               15000
+#define AT_MQTT_TIMEOUT_MIN                   3000
+#define AT_MQTT_TIMEOUT_MAX                   60000
+#define AT_MQTT_REMAINING_LENGTH_MAX          268435455
 #define AT_MQTT_SOCKET_FD_INVALID        (-1)
 #define AT_MQTT_SOCKET_FD_IS_VALID(fd)   ((fd) >= LWIP_SOCKET_OFFSET && \
                                           (fd) < (LWIP_SOCKET_OFFSET + MEMP_NUM_NETCONN))
@@ -68,12 +83,14 @@
 
 typedef struct at_mqtt {
     struct custom_socket_handle sockfd;
-    ssl_param_t *ctx;
+    at_mqtt_ws_t ws;
 
     uint8_t scheme;
     uint8_t reconnect;
     uint8_t state;
-    uint8_t refresher_run;
+    volatile uint8_t refresher_run;
+    bool indexed_credentials;
+    uint32_t connect_timeout;
     struct mqtt_client client;
     TaskHandle_t client_task;
 
@@ -86,13 +103,14 @@ typedef struct at_mqtt {
     char *password;
     uint16_t keepalive;
     uint16_t connect_flags;
-    char will_topic[128];
-    char will_message[128];
-    char topic[128];
-    char remote_host[128];
-    char remote_port[8];
+    char will_topic[AT_MQTT_FIELD_MAX_LEN + 1];
+    char will_message[AT_MQTT_FIELD_MAX_LEN + 1];
+    char remote_host[AT_MQTT_FIELD_MAX_LEN + 1];
+    uint16_t remote_port;
+    char path[AT_MQTT_PATH_MAX_LEN + 1];
     uint8_t *p_sendbuf;
     uint8_t *p_recvbuf;
+    size_t sendbuf_size;
 
     struct {
         char *topic;
@@ -103,59 +121,84 @@ typedef struct at_mqtt {
 
 static __attribute__((section(".wifi_ram."))) at_mqtt_t g_at_mqtt[AT_MQTT_LINK_MAX];
 
-static void mqtt_socket_lock(at_mqtt_t *mqtt)
+ssize_t __real_mqtt_pal_sendall(mqtt_pal_socket_handle fd, const void *buf, size_t len, int flags);
+ssize_t __real_mqtt_pal_recvall(mqtt_pal_socket_handle fd, void *buf, size_t len, int flags);
+
+ssize_t __wrap_mqtt_pal_sendall(mqtt_pal_socket_handle fd, const void *buf, size_t len, int flags)
 {
-    if (mqtt) {
-        xSemaphoreTake(mqtt->mutex, portMAX_DELAY);
+    if (fd->type == MQTTC_PAL_CONNTION_TYPE_WBS) {
+        at_mqtt_t *mqtt = _at_container_of(fd, at_mqtt_t, sockfd);
+        return at_mqtt_ws_send(&mqtt->ws, buf, len);
     }
+    return __real_mqtt_pal_sendall(fd, buf, len, flags);
 }
 
-static void mqtt_socket_unlock(at_mqtt_t *mqtt)
+ssize_t __wrap_mqtt_pal_recvall(mqtt_pal_socket_handle fd, void *buf, size_t len, int flags)
 {
-    if (mqtt) {
-        xSemaphoreGive(mqtt->mutex);
+    if (fd->type == MQTTC_PAL_CONNTION_TYPE_WBS) {
+        at_mqtt_t *mqtt = _at_container_of(fd, at_mqtt_t, sockfd);
+        return at_mqtt_ws_recv(&mqtt->ws, buf, len);
     }
+    return __real_mqtt_pal_recvall(fd, buf, len, flags);
 }
 
-static int at_ssl_sni_set(int linkid, const char *sni)
+static void mqtt_lock(at_mqtt_t *mqtt)
 {
-    if (g_at_mqtt[linkid].ssl_hostname) {
-        at_free(g_at_mqtt[linkid].ssl_hostname);
+    xSemaphoreTake(mqtt->mutex, portMAX_DELAY);
+}
+
+static void mqtt_unlock(at_mqtt_t *mqtt)
+{
+    xSemaphoreGive(mqtt->mutex);
+}
+
+static bool mqtt_get_number(const char *arg, int *value)
+{
+    char *end;
+
+    if ((*arg < '0' || *arg > '9') && *arg != '-') {
+        return false;
     }
-    g_at_mqtt[linkid].ssl_hostname = strdup(sni);
-    if (g_at_mqtt[linkid].ssl_hostname == NULL) {
-        return -1;
+    errno = 0;
+    long parsed = strtol(arg, &end, arg[0] == '0' && (arg[1] == 'x' || arg[1] == 'X') ? 16 : 10);
+    if (end == arg || *end || errno == ERANGE || parsed < INT_MIN || parsed > INT_MAX) {
+        return false;
     }
+    *value = parsed;
+    return true;
+}
+
+#define MQTT_PARSE_NUMBER(i, value)                            \
+    do {                                                       \
+        if (!mqtt_get_number(argv[i], value)) {                \
+            at_cmd_set_error(AT_CMD_ERROR_PARA_PARSE_FAIL(i)); \
+            return AT_RESULT_CODE_ERROR;                       \
+        }                                                      \
+    } while (0)
+
+static int mqtt_get_timeout(int argc, const char **argv, int index, uint32_t *timeout)
+{
+    int value = AT_MQTT_TIMEOUT_DEFAULT;
+
+    if (argc > index) {
+        if (!mqtt_get_number(argv[index], &value)) {
+            return AT_MQTT_TIMEOUT_READ_FAILED;
+        }
+        if (value < AT_MQTT_TIMEOUT_MIN || value > AT_MQTT_TIMEOUT_MAX) {
+            return AT_MQTT_TIMEOUT_VALUE_IS_WRONG;
+        }
+    }
+    *timeout = value;
     return 0;
 }
 
-static char *at_ssl_sni_get(int linkid)
+static void at_ssl_alpn_clear(at_mqtt_t *mqtt)
 {
-    return g_at_mqtt[linkid].ssl_hostname;
-}
-
-static int at_ssl_alpn_set(int linkid, int alpn_num, const char *alpn)
-{
-    if (alpn == NULL) {
-        at_free(g_at_mqtt[linkid].ssl_alpn[alpn_num]);
-        g_at_mqtt[linkid].ssl_alpn[alpn_num] = NULL;
-    } else {
-        if (g_at_mqtt[linkid].ssl_alpn[alpn_num]) {
-            at_free(g_at_mqtt[linkid].ssl_alpn[alpn_num]);
-        }
-        g_at_mqtt[linkid].ssl_alpn[alpn_num] = strdup(alpn);
-        if (g_at_mqtt[linkid].ssl_alpn[alpn_num] == NULL) {
-            return -1;
-        }
+    for (int i = 0; i < mqtt->ssl_alpn_num; i++) {
+        at_free(mqtt->ssl_alpn[i]);
+        mqtt->ssl_alpn[i] = NULL;
     }
-
-    g_at_mqtt[linkid].ssl_alpn_num = 0;
-    for (int i = 0; i < AT_MQTT_ALPN_MAX; i++) {
-        if (g_at_mqtt[linkid].ssl_alpn[i]) {
-            g_at_mqtt[linkid].ssl_alpn_num++;
-        }
-    }
-    return 0;
+    mqtt->ssl_alpn_num = 0;
 }
 
 static char **at_ssl_alpn_get(int linkid, int *alpn_num)
@@ -166,172 +209,125 @@ static char **at_ssl_alpn_get(int linkid, int *alpn_num)
     return g_at_mqtt[linkid].ssl_alpn;
 }
 
-static int initserver_tcp(const char* addr, const char* port)
+static void mqtt_report_error(int linkid, int type, unsigned int connack, int tls_error, uint32_t cert_flags,
+                              int socket_errno)
 {
-    int sockfd;
-    struct addrinfo hints = {0};
-
-    hints.ai_family = AF_UNSPEC; /* IPv4 or IPv6 */
-    hints.ai_socktype = SOCK_STREAM; /* Must be TCP */
-    int rv;
-    struct addrinfo *p, *servinfo;
-
-    /* get address information */
-    rv = getaddrinfo(addr, port, &hints, &servinfo);
-    if(rv != 0) {
-        printf("Failed to open socket (getaddrinfo): %d\r\n", rv);
-        return -1;
+    if (at->syslog) {
+        at_report_string("+MQTTERR:%d,%d,0x%x,0x0,0x%x,0x%x,0x%x\r\n", linkid, type, connack, (unsigned int)tls_error,
+                         (unsigned int)cert_flags, (unsigned int)socket_errno);
     }
-
-    /* open the first possible socket */
-    for(p = servinfo; p != NULL; p = p->ai_next) {
-        sockfd = socket(p->ai_family, p->ai_socktype, p->ai_protocol);
-        if (sockfd == -1) continue;
-
-        /* connect to server */
-        rv = connect(sockfd, p->ai_addr, p->ai_addrlen);
-        if(rv == -1) {
-          close(sockfd);
-          sockfd = -1;
-          continue;
-        }
-        break;
-    }
-
-    /* free servinfo */
-    freeaddrinfo(servinfo);
-
-    /* make non-blocking */
-    if (sockfd != -1) {
-        int iMode = 1;
-        ioctlsocket(sockfd, FIONBIO, &iMode);
-    }
-
-    return sockfd;
 }
 
-static int initserver_tls(ssl_param_t **ctx, const char* addr, const char* port, const char *sni, const char **alpn, int alpn_num)
+static int mqtt_tcp_connect(char *host, uint16_t port, uint64_t deadline, int *socket_errno)
 {
-    int rv = 0;
-    mbedtls_net_context net_ctx;
-    ssl_conn_param_t ssl_param = {0};
-
-    /* Always start from a clean output handle. Otherwise an early failure
-     * (e.g. TCP connect to an unreachable IP returns before *ctx is assigned)
-     * would leave the caller's ctx pointing at a stale/dangling ssl context
-     * from a previous connection, which later gets dereferenced. */
-    *ctx = NULL;
-
-    net_ctx.fd = initserver_tcp(addr, port);
-    if (net_ctx.fd < 0) {
-        printf("TCP connect fail:%d\r\n", net_ctx.fd);
-        return -1;
+    uint64_t now = at_current_ms_get();
+    if (now >= deadline) {
+        return -AT_SUB_TIMEOUT;
     }
+    ip_addr_t ip;
+    int timeout = deadline - now;
+    int ret = at_net_resolve_host(host, &ip, &timeout);
 
-    rv = mbedtls_net_set_block(&net_ctx);
-    if (rv != 0) {
-        return -1;
-    }
-
-    at_load_file(at_mqtt_config->ssl_conf.ca_file, &ssl_param.ca_cert, &ssl_param.ca_cert_len);
-    at_load_file(at_mqtt_config->ssl_conf.cert_file, &ssl_param.own_cert, &ssl_param.own_cert_len);
-    at_net_ssl_load_file_decrypt(at_mqtt_config->ssl_conf.key_file, &ssl_param.private_cert, &ssl_param.private_cert_len);
-    ssl_param.alpn = (char **)alpn;
-    ssl_param.alpn_num = alpn_num;
-    ssl_param.sni = (char *)sni;
-    printf("ca_cert:%p, own_cert:%p private_key:%p alpn:%p alpn_num:%d sni:%p\r\n", 
-           ssl_param.ca_cert, ssl_param.own_cert, ssl_param.private_cert, 
-           ssl_param.alpn, ssl_param.alpn_num, ssl_param.sni);
-
-    *ctx = mbedtls_ssl_connect(net_ctx.fd, &ssl_param);
-
-    if (*ctx == NULL) {
-        printf("mbedtls_ssl_connect handle NULL, fd:%d\r\n", net_ctx.fd);
-        close(net_ctx.fd);
-        net_ctx.fd = -1;
-    } else {
-        rv = mbedtls_net_set_nonblock(&net_ctx);
-        if (rv != 0) {
-            /* Tear down the ssl context we just created, otherwise it leaks
-             * and *ctx would dangle after we return failure. */
-            mbedtls_ssl_close(*ctx);
-            close(net_ctx.fd);
-            net_ctx.fd = -1;
-            *ctx = NULL;
-        }
-    }
-    //mbedtls_ssl_conf_read_timeout(&(*ctx)->conf, 200);
-
-    at_free(ssl_param.ca_cert);
-    at_free(ssl_param.own_cert);
-    at_free(ssl_param.private_cert);
-
-    return net_ctx.fd;
+    return ret == 0 ? at_net_tcp_socket_connect(&ip, port, timeout, NULL, socket_errno) : ret;
 }
 
-static int open_nb_socket(struct custom_socket_handle *sockfd, int linkid, uint8_t type, const char* addr, const char* port) 
+static int mqtt_load_tls_credentials(const at_mqtt_t *mqtt, ssl_conn_param_t *param)
 {
-    int ret = -1;
+    int scheme = mqtt->scheme >= AT_MQTT_OVER_WS ? mqtt->scheme - 5 : mqtt->scheme;
+    int ret = 0;
 
-    sockfd->type = type;
-    if (type == MQTTC_PAL_CONNTION_TYPE_TCP) {
-        sockfd->ctx.fd = AT_MQTT_SOCKET_FD_INVALID;
-    } else {
-        sockfd->ctx.ssl_ctx = NULL;
+    if (scheme == AT_MQTT_OVER_TLS_SERVER_AUTH || scheme == AT_MQTT_OVER_TLS_BOTH_AUTH) {
+        ret = mqtt->indexed_credentials ?
+                  at_net_ssl_load_mfg_default("mqtt_ca", &param->ca_cert, &param->ca_cert_len) :
+                  at_load_file(at_mqtt_config->ssl_conf.ca_file, &param->ca_cert, &param->ca_cert_len);
     }
-
-    switch (type)
-    {
-      case MQTTC_PAL_CONNTION_TYPE_TCP:
-        ret = initserver_tcp(addr, port);
-        sockfd->ctx.fd = ret;
-        printf("TCP fd %d\r\n", sockfd->ctx.fd);
-        break;
-
-      case MQTTC_PAL_CONNTION_TYPE_TLS:
-        ret = initserver_tls(&g_at_mqtt[linkid].ctx, addr, port, 
-                                       (const char *)at_ssl_sni_get(linkid), 
-                                       (const char **)g_at_mqtt[linkid].ssl_alpn, 
-                                        g_at_mqtt[linkid].ssl_alpn_num);
-        if (AT_MQTT_SOCKET_FD_IS_VALID(ret)) {
-            sockfd->ctx.ssl_ctx = &g_at_mqtt[linkid].ctx->ssl;
+    if (ret == 0 && (scheme == AT_MQTT_OVER_TLS_CLIENT_AUTH || scheme == AT_MQTT_OVER_TLS_BOTH_AUTH)) {
+        if (mqtt->indexed_credentials) {
+            ret = at_net_ssl_load_mfg_default("mqtt_cert", &param->own_cert, &param->own_cert_len);
+            if (ret == 0) {
+                ret = at_net_ssl_load_mfg_default("mqtt_key", &param->private_cert, &param->private_cert_len);
+            }
         } else {
-            sockfd->ctx.ssl_ctx = NULL;
+            ret = at_load_file(at_mqtt_config->ssl_conf.cert_file, &param->own_cert, &param->own_cert_len);
+            if (ret == 0) {
+                ret = at_net_ssl_load_file_decrypt(at_mqtt_config->ssl_conf.key_file, &param->private_cert,
+                                                   &param->private_cert_len);
+            }
         }
-        printf("TLS %p\r\n", sockfd->ctx.ssl_ctx);
-        break;
-
-      default:
-        sockfd->ctx.fd = AT_MQTT_SOCKET_FD_INVALID;
-        break;
     }
-
-    if (ret < 0) {
-        printf("ERRPR! socket failed.\r\n");
-        return -1;
-    }
-
-    return 0;
+    return ret;
 }
 
-static void client_refresher_task(void* arg);
+static void socketfd_close(mqtt_pal_socket_handle sockfd);
 
-static void socketfd_close(int linkid, mqtt_pal_socket_handle sockfd)
+static int mqtt_socket_open(int linkid, uint64_t deadline)
 {
-    /* socketfd_close may be invoked concurrently from the AT command context
-     * and from the refresher task. Without serialization the two paths can
-     * read the same fd before either clears it and both call close() on it
-     * (double close), which frees a netconn still owned by another socket
-     * (e.g. fd 0 = the net loopback wake socket) and corrupts it. Serialize
-     * here. */
-    mqtt_socket_lock(&g_at_mqtt[linkid]);
+    at_mqtt_t *mqtt = &g_at_mqtt[linkid];
+    struct custom_socket_handle *sockfd = &mqtt->sockfd;
+    bool tls = mqtt->scheme != AT_MQTT_OVER_TCP && mqtt->scheme != AT_MQTT_OVER_WS;
+    ssl_conn_error_t tls_error = { 0 };
+    ssl_conn_param_t param = {
+        .alpn = mqtt->ssl_alpn,
+        .alpn_num = mqtt->ssl_alpn_num,
+        .sni = mqtt->ssl_hostname ? mqtt->ssl_hostname : (mqtt->indexed_credentials ? mqtt->remote_host : NULL),
+        .handshake_deadline_ms = deadline,
+        .error = &tls_error,
+    };
+    int ret = tls ? mqtt_load_tls_credentials(mqtt, &param) : 0;
 
+    if (ret != 0) {
+        ret = -AT_SUB_PARA_VALUE_INVALID;
+    } else {
+        int socket_errno = 0;
+        int fd = mqtt_tcp_connect(mqtt->remote_host, mqtt->remote_port, deadline, &socket_errno);
+        if (fd < 0) {
+            if (socket_errno > 0) {
+                mqtt_report_error(linkid, AT_MQTT_ERROR_TYPE_TRANSPORT, 0, 0, 0, socket_errno);
+            }
+            ret = fd;
+        } else if (!tls) {
+            int nonblocking = 1;
+            if (ioctlsocket(fd, FIONBIO, &nonblocking) == 0) {
+                sockfd->type = MQTTC_PAL_CONNTION_TYPE_TCP;
+                sockfd->ctx.fd = fd;
+            } else {
+                mqtt_report_error(linkid, AT_MQTT_ERROR_TYPE_TRANSPORT, 0, 0, 0, errno);
+                close(fd);
+                ret = -AT_SUB_CMD_EXEC_FAIL;
+            }
+        } else {
+            ssl_param_t *ssl = mbedtls_ssl_connect(fd, &param);
+            if (ssl) {
+                sockfd->type = MQTTC_PAL_CONNTION_TYPE_TLS;
+                sockfd->ctx.ssl_ctx = &ssl->ssl;
+            } else {
+                if (tls_error.tls_error || tls_error.cert_flags) {
+                    mqtt_report_error(linkid, AT_MQTT_ERROR_TYPE_TRANSPORT, 0, tls_error.tls_error,
+                                      tls_error.cert_flags, 0);
+                }
+                close(fd);
+                ret = at_current_ms_get() >= deadline ? -AT_SUB_TIMEOUT : -AT_SUB_CMD_EXEC_FAIL;
+            }
+        }
+    }
+
+    if (ret == 0 && mqtt->scheme >= AT_MQTT_OVER_WS &&
+        at_mqtt_ws_open(&mqtt->ws, sockfd, mqtt->remote_host, mqtt->remote_port, mqtt->path, deadline) != 0) {
+        socketfd_close(sockfd);
+        ret = at_current_ms_get() >= deadline ? -AT_SUB_TIMEOUT : -AT_SUB_CMD_EXEC_FAIL;
+    }
+    at_free(param.ca_cert);
+    at_free(param.own_cert);
+    at_free(param.private_cert);
+    return ret;
+}
+
+/* Caller holds mqtt->mutex. */
+static void socketfd_close(mqtt_pal_socket_handle sockfd)
+{
     if (sockfd->type == MQTTC_PAL_CONNTION_TYPE_TCP && AT_MQTT_SOCKET_FD_IS_VALID(sockfd->ctx.fd)) {
         close(sockfd->ctx.fd);
-        sockfd->ctx.fd = AT_MQTT_SOCKET_FD_INVALID;
-    }
-
-    if (sockfd->type == MQTTC_PAL_CONNTION_TYPE_TLS && sockfd->ctx.ssl_ctx) {
+    } else if (sockfd->type == MQTTC_PAL_CONNTION_TYPE_TLS && sockfd->ctx.ssl_ctx) {
         ssl_param_t *ssl_param = (ssl_param_t *)_at_container_of(sockfd->ctx.ssl_ctx, ssl_param_t, ssl);
         int tls_fd = ssl_param->net.fd;
 
@@ -339,146 +335,175 @@ static void socketfd_close(int linkid, mqtt_pal_socket_handle sockfd)
         if (AT_MQTT_SOCKET_FD_IS_VALID(tls_fd)) {
             close(tls_fd);
         }
-        sockfd->ctx.ssl_ctx = NULL;
-        if (linkid >= 0 && linkid < AT_MQTT_LINK_MAX && g_at_mqtt[linkid].ctx == ssl_param) {
-            g_at_mqtt[linkid].ctx = NULL;
-        }
+    } else if (sockfd->type == MQTTC_PAL_CONNTION_TYPE_WBS) {
+        at_mqtt_t *mqtt = _at_container_of(sockfd, at_mqtt_t, sockfd);
+        socketfd_close(&mqtt->ws.transport);
     }
-
-    mqtt_socket_unlock(&g_at_mqtt[linkid]);
+    sockfd->type = MQTTC_PAL_CONNTION_TYPE_TCP;
+    sockfd->ctx.fd = AT_MQTT_SOCKET_FD_INVALID;
 }
 
 static uint8_t socketfd_is_connected(mqtt_pal_socket_handle sockfd)
 {
-    if (sockfd->type == MQTTC_PAL_CONNTION_TYPE_TCP && AT_MQTT_SOCKET_FD_IS_VALID(sockfd->ctx.fd)) {
-        return 1;
+    if (sockfd->type == MQTTC_PAL_CONNTION_TYPE_TLS) {
+        return sockfd->ctx.ssl_ctx != NULL;
+    }
+    return sockfd->type == MQTTC_PAL_CONNTION_TYPE_WBS || AT_MQTT_SOCKET_FD_IS_VALID(sockfd->ctx.fd);
+}
+
+static void mqtt_buf_free(at_mqtt_t *mqtt)
+{
+    at_free(mqtt->p_sendbuf);
+    at_free(mqtt->p_recvbuf);
+    mqtt->p_sendbuf = NULL;
+    mqtt->p_recvbuf = NULL;
+    mqtt->sendbuf_size = 0;
+}
+
+static void mqtt_close(int linkid)
+{
+    at_mqtt_t *mqtt = &g_at_mqtt[linkid];
+    bool connected = mqtt->state >= AT_MQTT_STATE_CONNECTED;
+
+    socketfd_close(&mqtt->sockfd);
+    mqtt->state = AT_MQTT_STATE_DISCONNECT;
+    if (!mqtt->reconnect) {
+        mqtt->refresher_run = 0;
+    }
+    if (connected) {
+        at_report_string("+MQTTDISCONNECTED:%d\r\n", linkid);
+    }
+}
+
+static enum MQTTErrors mqtt_poll(struct mqtt_client *client)
+{
+    enum MQTTErrors ret = mqtt_sync(client);
+    if (ret == MQTT_ERROR_SUBSCRIBE_FAILED) {
+        client->error = MQTT_OK;
+    }
+    return ret;
+}
+
+static int mqtt_wait_result(at_mqtt_t *mqtt, uint64_t deadline, bool wait_ack)
+{
+    struct mqtt_client *client = &mqtt->client;
+    struct mqtt_message_queue *queue = &client->mq;
+    const struct mqtt_queued_message *packet = queue->queue_tail;
+    enum MQTTControlPacketType type = packet->control_type;
+    uint16_t packet_id = type == MQTT_CONTROL_CONNECT ? 0 : packet->packet_id;
+    bool qos2 = type == MQTT_CONTROL_PUBLISH && (packet->start[0] & MQTT_PUBLISH_QOS_MASK) == MQTT_PUBLISH_QOS_2;
+
+    while (at_current_ms_get() < deadline) {
+        enum MQTTErrors ret = mqtt_poll(client);
+        if (ret != MQTT_OK && ret != MQTT_ERROR_SUBSCRIBE_FAILED) {
+            return -AT_SUB_CMD_EXEC_FAIL;
+        }
+        packet = mqtt_mq_find(queue, type, type == MQTT_CONTROL_CONNECT ? NULL : &packet_id);
+        if (wait_ack && ret == MQTT_ERROR_SUBSCRIBE_FAILED && type == MQTT_CONTROL_SUBSCRIBE && packet &&
+            packet->state == MQTT_QUEUED_COMPLETE) {
+            return -AT_SUB_CMD_EXEC_FAIL;
+        }
+        if (!wait_ack && packet && packet->state == MQTT_QUEUED_AWAITING_ACK) {
+            return 0;
+        }
+        if (!packet || packet->state == MQTT_QUEUED_COMPLETE) {
+            packet = qos2 ? mqtt_mq_find(queue, MQTT_CONTROL_PUBREL, &packet_id) : NULL;
+            if (!packet || packet->state == MQTT_QUEUED_COMPLETE) {
+                return 0;
+            }
+        }
+        vTaskDelay(pdMS_TO_TICKS(10) + 1);
+    }
+    return -AT_SUB_TIMEOUT;
+}
+
+static void mqtt_report_connected(int linkid)
+{
+    at_mqtt_t *mqtt = &g_at_mqtt[linkid];
+    at_report_string("+MQTTCONNECTED:%d,%d,\"%s\",\"%u\",\"%s\",%d\r\n", linkid, mqtt->scheme, mqtt->remote_host,
+                     mqtt->remote_port, mqtt->path, mqtt->reconnect);
+}
+
+static int mqtt_start_session(int linkid, uint64_t deadline)
+{
+    at_mqtt_t *mqtt = &g_at_mqtt[linkid];
+    struct mqtt_client *client = &mqtt->client;
+    int ret = mqtt_socket_open(linkid, deadline);
+
+    if (ret < 0) {
+        return ret;
+    }
+    mqtt_reinit(client, &mqtt->sockfd, mqtt->p_sendbuf, mqtt->sendbuf_size, mqtt->p_recvbuf, AT_MQTT_BUFFER_SIZE);
+    client->send_offset = 0;
+    client->time_of_last_send = MQTT_PAL_TIME();
+
+    int response_timeout = client->response_timeout;
+    client->response_timeout = (mqtt->connect_timeout + 999) / 1000;
+
+    MQTT_PAL_MUTEX_LOCK(&client->mutex);
+    ret =
+        mqtt_connect(client, mqtt->client_id, mqtt->will_topic[0] ? mqtt->will_topic : NULL, mqtt->will_message,
+                     strlen(mqtt->will_message), mqtt->user_name, mqtt->password, mqtt->connect_flags, mqtt->keepalive);
+    if (ret == MQTT_OK) {
+        ret = mqtt_wait_result(mqtt, deadline, true);
+    } else {
+        ret = -AT_SUB_CMD_EXEC_FAIL;
+    }
+    client->response_timeout = response_timeout;
+    if (ret < 0) {
+        if (client->error == MQTT_ERROR_CONNECT_CLIENT_ID_REFUSED) {
+            mqtt_report_error(linkid, AT_MQTT_ERROR_TYPE_CONNECTION_REFUSED, MQTT_CONNACK_REFUSED_IDENTIFIER_REJECTED,
+                              0, 0, 0);
+        }
+        socketfd_close(&mqtt->sockfd);
+        return ret;
     }
 
-    if (sockfd->type == MQTTC_PAL_CONNTION_TYPE_TLS && sockfd->ctx.ssl_ctx) {
-        return 1;
-    }
+    mqtt->state = AT_MQTT_STATE_CONNECTED;
     return 0;
 }
 
-static void mqtt_buf_free(at_mqtt_t *pat_mqtt)
+static void client_refresher_task(void *arg)
 {
-    at_free(pat_mqtt->p_sendbuf);
-    pat_mqtt->p_sendbuf = NULL;
-    at_free(pat_mqtt->p_recvbuf);
-    pat_mqtt->p_recvbuf = NULL;
-}
+    at_mqtt_t *mqtt = arg;
+    int linkid = mqtt - g_at_mqtt;
 
-static void mqtt_wait_refresher_exit(int linkid)
-{
-    for (int i = 0; i < 20 && g_at_mqtt[linkid].client_task != NULL; i++) {
-        vTaskDelay(50);
-    }
-}
-
-/**
- * @brief Safelty closes the \p sockfd and cancels the \p client_daemon before \c exit.
- */
-static void mqtt_close(int linkid)
-{
-    if (socketfd_is_connected(&g_at_mqtt[linkid].sockfd)) {
-        at_report_string("+MQTT:DISCONNECTED,%d\r\n", linkid);
-    }
-    socketfd_close(linkid, &g_at_mqtt[linkid].sockfd);
-
-    g_at_mqtt[linkid].state = AT_MQTT_STATE_DISCONNECT;
-    
-    if ((!g_at_mqtt[linkid].reconnect) && g_at_mqtt[linkid].client_task) {
-        g_at_mqtt[linkid].refresher_run = 0;
-    }
-}
-
-static void _mqtt_disconnect(struct mqtt_client *client)
-{
-    printf("mqtt disconenct\r\n");
-    mqtt_close(0);
-}
-
-static void _mqtt_connected_event(int linkid)
-{
-    g_at_mqtt[linkid].state = AT_MQTT_STATE_CONNECTED;
-    at_report_string("+MQTT:CONNECTED,%d\r\n", linkid);
-}
-
-static void client_refresher_task(void* arg)
-{
-    at_mqtt_t *pat_mqtt = (at_mqtt_t *)arg;
-
-    while (pat_mqtt->refresher_run) {
-        if (mqtt_sync((struct mqtt_client*)&pat_mqtt->client) != MQTT_OK) {
-            if (pat_mqtt->client.error == MQTT_ERROR_SOCKET_ERROR ||
-                pat_mqtt->client.error == MQTT_ERROR_CONNECTION_REFUSED) {
-                printf("connect error: %s\r\n", mqtt_error_str(pat_mqtt->client.error));
-                // socket disconnect ???
-                _mqtt_disconnect(&pat_mqtt->client);
+    while (mqtt->refresher_run) {
+        mqtt_lock(mqtt);
+        if (!mqtt->refresher_run) {
+            mqtt_unlock(mqtt);
+            break;
+        }
+        if (socketfd_is_connected(&mqtt->sockfd)) {
+            enum MQTTErrors ret = mqtt_poll(&mqtt->client);
+            if (ret != MQTT_OK && ret != MQTT_ERROR_SUBSCRIBE_FAILED) {
+                mqtt_close(linkid);
+            }
+        } else if (mqtt->reconnect) {
+            uint64_t deadline = at_current_ms_get() + mqtt->connect_timeout;
+            if (mqtt_start_session(linkid, deadline) == 0) {
+                mqtt_report_connected(linkid);
+                for (int i = 0; i < AT_MQTT_SUB_TOPIC_MAX; i++) {
+                    if (!mqtt->sub_topic[i].topic) {
+                        continue;
+                    }
+                    if (mqtt_subscribe(&mqtt->client, mqtt->sub_topic[i].topic, mqtt->sub_topic[i].qos) != MQTT_OK ||
+                        mqtt_wait_result(mqtt, deadline, false) < 0) {
+                        mqtt_close(linkid);
+                        break;
+                    }
+                    mqtt->state = AT_MQTT_STATE_CONNECTED_TOPIC;
+                }
             }
         }
-        vTaskDelay(200);
+        mqtt_unlock(mqtt);
+        vTaskDelay(pdMS_TO_TICKS(200));
     }
-    mqtt_buf_free(pat_mqtt);
-    pat_mqtt->client_task = NULL;
+
+    mqtt_lock(mqtt);
+    mqtt->client_task = NULL;
+    mqtt_unlock(mqtt);
     vTaskDelete(NULL);
-}
-
-static void reconnect_client(struct mqtt_client* client, void **reconnect_state_vptr)
-{
-    int ret;
-    struct at_mqtt *reconnect_state = *((struct at_mqtt**) reconnect_state_vptr);
-
-    /* Close the clients socket if this isn't the initial reconnect call */
-    if (client->error != MQTT_ERROR_INITIAL_RECONNECT) {
-        if (socketfd_is_connected(client->socketfd)) {
-            at_report_string("+MQTT:DISCONNECTED,%d\r\n", 0);
-        }
-        socketfd_close(0, client->socketfd);
-
-        reconnect_state->state = AT_MQTT_STATE_DISCONNECT;
-    }
-
-    /* Perform error handling here. */
-    if (client->error != MQTT_ERROR_INITIAL_RECONNECT) {
-        printf("reconnect_client: called while client was in error state \"%s\"\n",
-               mqtt_error_str(client->error)
-        );
-    }
-
-    /* Open a new socket. */
-    ret = open_nb_socket(&reconnect_state->sockfd, 0, 
-                     (reconnect_state->scheme == AT_MQTT_OVER_TCP)?MQTTC_PAL_CONNTION_TYPE_TCP:MQTTC_PAL_CONNTION_TYPE_TLS,
-                     reconnect_state->remote_host, reconnect_state->remote_port);
-    if (ret < 0) {
-        perror("Failed to open socket: ");
-        return;
-    }
-    
-    /* Reinitialize the client. */
-    mqtt_reinit(client, &reconnect_state->sockfd,
-                reconnect_state->p_sendbuf, AT_MQTT_BNUFFER_SIZE_MAX,
-                reconnect_state->p_recvbuf, AT_MQTT_BNUFFER_SIZE_MAX);
-
-    /* Send connection request to the broker. */
-    ret = mqtt_connect(&reconnect_state->client, 
-                      reconnect_state->client_id, 
-                      strlen(reconnect_state->will_topic)?reconnect_state->will_topic:NULL, 
-                      strlen(reconnect_state->will_message)?reconnect_state->will_message:NULL, 
-                      strlen(reconnect_state->will_message), 
-                      reconnect_state->user_name, 
-                      reconnect_state->password, 
-                      reconnect_state->connect_flags, 
-                      reconnect_state->keepalive);
-    if (ret != MQTT_OK) {
-        return; 
-    }
-    /* check that we don't have any errors */
-    if (reconnect_state->client.error != MQTT_OK) {
-        return; 
-    }
-
-    _mqtt_connected_event(0);
 }
 
 static void publish_callback_1(void** arg, struct mqtt_response_publish *published)
@@ -486,7 +511,7 @@ static void publish_callback_1(void** arg, struct mqtt_response_publish *publish
     char *buffer;
     uint32_t len;
     int offset = 0;
-    int linkid = (int)(*arg);
+    int linkid = (int)(intptr_t)*arg;
 
     len = published->topic_name_size + published->application_message_size + 32;
     buffer = (char*)at_malloc(len);
@@ -496,11 +521,8 @@ static void publish_callback_1(void** arg, struct mqtt_response_publish *publish
         return;
     }
 
-    offset = snprintf(buffer, len, "+MQTT:SUBRECV:%d,%d,%d,\"%.*s\",", 
-             linkid, 
-             (int)published->topic_name_size,  
-             (int)published->application_message_size,
-             (int)published->topic_name_size, published->topic_name); 
+    offset = snprintf(buffer, len, "+MQTTSUBRECV:%d,\"%.*s\",%d,", linkid, (int)published->topic_name_size,
+                      (const char *)published->topic_name, (int)published->application_message_size);
     if (offset <= 0 || offset >= len) {
         printf("[MQTT] Error: snprintf failed\r\n");
         at_free(buffer);
@@ -525,7 +547,7 @@ static void publish_callback_1(void** arg, struct mqtt_response_publish *publish
 
 static int mqtt_linkid_valid(int linkid)
 {
-    return (int)(linkid >= AT_MQTT_LINK_MAX);
+    return linkid < 0 || linkid >= AT_MQTT_LINK_MAX;
 }
 
 static void mqtt_unsub_all(int linkid)
@@ -541,59 +563,43 @@ static void mqtt_unsub_all(int linkid)
 
 static void mqtt_handle_clear(int linkid)
 {
-    g_at_mqtt[linkid].reconnect = 0;
-    g_at_mqtt[linkid].state = 0;
-#if 0
-    g_at_mqtt[linkid].scheme = 0;
-    g_at_mqtt[linkid].keepalive = 0;
-    g_at_mqtt[linkid].connect_flags = MQTT_CONNECT_CLEAN_SESSION;
+    at_mqtt_t *mqtt = &g_at_mqtt[linkid];
 
-    if (g_at_mqtt[linkid].client_id) {
-        at_free(g_at_mqtt[linkid].client_id);
-        g_at_mqtt[linkid].client_id = NULL;
-    }
-
-    if (g_at_mqtt[linkid].user_name) {
-        at_free(g_at_mqtt[linkid].user_name);
-        g_at_mqtt[linkid].user_name = NULL;
-    }
-
-    if (g_at_mqtt[linkid].password) {
-        at_free(g_at_mqtt[linkid].password);
-        g_at_mqtt[linkid].password = NULL;
-    }
-
-    for (int i = 0; i < AT_MQTT_SUB_TOPIC_MAX; i++) {
-        if (g_at_mqtt[linkid].sub_topic[i].topic) {
-            at_free(g_at_mqtt[linkid].sub_topic[i].topic);
-            g_at_mqtt[linkid].sub_topic[i].topic = NULL;
-        }
-    }
-
-    memset(g_at_mqtt[linkid].will_topic, 0, sizeof(g_at_mqtt[linkid].will_topic));
-    memset(g_at_mqtt[linkid].will_message, 0, sizeof(g_at_mqtt[linkid].will_message));
-    memset(g_at_mqtt[linkid].topic, 0, sizeof(g_at_mqtt[linkid].topic));
-#endif 
-
+    at_free(mqtt->client_id);
+    at_free(mqtt->user_name);
+    at_free(mqtt->password);
+    at_free(mqtt->ssl_hostname);
+    mqtt->client_id = NULL;
+    mqtt->user_name = NULL;
+    mqtt->password = NULL;
+    mqtt->ssl_hostname = NULL;
+    at_ssl_alpn_clear(mqtt);
     mqtt_unsub_all(linkid);
-    memset(g_at_mqtt[linkid].remote_host, 0, sizeof(g_at_mqtt[linkid].remote_host));
-    memset(g_at_mqtt[linkid].remote_port, 0, sizeof(g_at_mqtt[linkid].remote_port));
+
+    mqtt->scheme = 0;
+    mqtt->reconnect = 0;
+    mqtt->indexed_credentials = false;
+    mqtt->state = AT_MQTT_STATE_NOT_INIT;
+    mqtt->keepalive = 120;
+    mqtt->connect_flags = MQTT_CONNECT_CLEAN_SESSION;
+    mqtt->will_topic[0] = '\0';
+    mqtt->will_message[0] = '\0';
+    mqtt->remote_host[0] = '\0';
+    mqtt->remote_port = 0;
+    mqtt->path[0] = '\0';
+    memset(&at_mqtt_config->ssl_conf, 0, sizeof(at_mqtt_config->ssl_conf));
 }
 
 static int at_query_cmd_mqttusercfg(int argc, const char **argv)
 {
     for (int i = 0; i < AT_MQTT_LINK_MAX; i++) {
-        at_report_string("+MQTTUSERCFG:%d,%d,\"%s\",\"%s\",\"%s\",\"%s\",\"%s\",\"%s\"\r\n",
-                           i, 
-                           g_at_mqtt[i].scheme, 
-                           g_at_mqtt[i].client_id ? g_at_mqtt[i].client_id : "",
-                           g_at_mqtt[i].user_name ? g_at_mqtt[i].user_name : "",
-                           g_at_mqtt[i].password ? g_at_mqtt[i].password : "",
-                           at_mqtt_config->ssl_conf.cert_file,
-                           at_mqtt_config->ssl_conf.key_file,
-                           at_mqtt_config->ssl_conf.ca_file);
+        at_mqtt_t *mqtt = &g_at_mqtt[i];
+        at_report_string("+MQTTUSERCFG:%d,%d,\"%s\",\"%s\",\"%s\",\"%s\",\"%s\",\"%s\"\r\n", i,
+                         mqtt->scheme && !mqtt->indexed_credentials ? mqtt->scheme - 1 : mqtt->scheme,
+                         mqtt->client_id ? mqtt->client_id : "", mqtt->user_name ? mqtt->user_name : "",
+                         mqtt->password ? mqtt->password : "", at_mqtt_config->ssl_conf.cert_file,
+                         at_mqtt_config->ssl_conf.key_file, at_mqtt_config->ssl_conf.ca_file);
     }
-
     return AT_RESULT_CODE_OK;
 }
 
@@ -605,108 +611,157 @@ static int mqtt_error(at_mqtt_error_code error)
 
 static int at_setup_cmd_mqttusercfg(int argc, const char **argv)
 {
-    int linkid;
-    int scheme;
-    char client_id[AT_MQTT_CLIENTID_MAX_LEN + 1] = {0};
-    char user_name[AT_MQTT_USERNAME_MAX_LEN + 1] = {0};
-    char password[AT_MQTT_PASSWD_MAX_LEN + 1] = {0};
-    char cert_file[32] = {0};
-    char key_file[32] = {0};
-    char ca_file[32] = {0};
-    int user_name_valid = 0, password_valid = 0, cert_file_valid = 0, key_file_valid = 0, ca_file_valid = 0;
+    int linkid, scheme;
+    char client_id[257];
+    char user_name[AT_MQTT_USERNAME_MAX_LEN + 1] = { 0 };
+    char password[AT_MQTT_PASSWD_MAX_LEN + 1] = { 0 };
+    char path[AT_MQTT_PATH_MAX_LEN + 1] = { 0 };
+    char cert_file[32] = { 0 }, key_file[32] = { 0 }, ca_file[32] = { 0 };
+    int user_present = 0, password_present = 0, cert_present = 0, key_present = 0, ca_present = 0;
 
-    AT_CMD_PARSE_NUMBER(0, &linkid);
-    AT_CMD_PARSE_NUMBER(1, &scheme);
-    AT_CMD_PARSE_STRING(2, client_id, sizeof(client_id));
-    AT_CMD_PARSE_OPT_STRING(3, user_name, sizeof(user_name), user_name_valid);
-    AT_CMD_PARSE_OPT_STRING(4, password, sizeof(password), password_valid);
-    AT_CMD_PARSE_OPT_STRING(5, cert_file, sizeof(cert_file), cert_file_valid);
-    AT_CMD_PARSE_OPT_STRING(6, key_file, sizeof(key_file), key_file_valid);
-    AT_CMD_PARSE_OPT_STRING(7, ca_file, sizeof(ca_file), ca_file_valid);
-
+    MQTT_PARSE_NUMBER(0, &linkid);
+    MQTT_PARSE_NUMBER(1, &scheme);
     if (mqtt_linkid_valid(linkid)) {
         return mqtt_error(AT_MQTT_LINK_ID_VALUE_IS_WRONG);
     }
-
-    if (strlen(client_id) > AT_MQTT_CLIENTID_MAX_LEN) {
-        return mqtt_error(AT_MQTT_CLIENT_ID_IS_OVERLENGTH);
+    at_mqtt_t *mqtt = &g_at_mqtt[linkid];
+    if (mqtt->client_task || mqtt->state >= AT_MQTT_STATE_DISCONNECT) {
+        return mqtt_error(AT_MQTT_NOT_IN_CONFIGURED_STATE);
     }
 
-    if (strlen(user_name) > AT_MQTT_USERNAME_MAX_LEN) {
-        return mqtt_error(AT_MQTT_USERNAME_IS_OVERLENGTH);
+    AT_CMD_PARSE_STRING(2, client_id, sizeof(client_id));
+    bool indexed = argc == 8 && argv[5][0] != '"' && argv[6][0] != '"' && (argv[5][0] || argv[6][0]);
+    if (indexed) {
+        int cert_key_id, ca_id;
+
+        if (scheme < AT_MQTT_OVER_TCP || scheme > AT_MQTT_OVER_WSS_BOTH_AUTH) {
+            return mqtt_error(AT_MQTT_SCHEME_VALUE_IS_WRONG);
+        }
+        AT_CMD_PARSE_STRING(3, user_name, 65);
+        AT_CMD_PARSE_STRING(4, password, 65);
+        MQTT_PARSE_NUMBER(5, &cert_key_id);
+        MQTT_PARSE_NUMBER(6, &ca_id);
+        if (cert_key_id != 0) {
+            return mqtt_error(AT_MQTT_CERT_KEY_ID_VALUE_IS_WRONG);
+        }
+        if (ca_id != 0) {
+            return mqtt_error(AT_MQTT_CA_ID_VALUE_IS_WRONG);
+        }
+        AT_CMD_PARSE_STRING(7, path, sizeof(path));
+        user_present = user_name[0] != '\0';
+        password_present = password[0] != '\0';
+    } else {
+        if (scheme < 0 || scheme >= AT_MQTT_OVER_TLS_BOTH_AUTH) {
+            return mqtt_error(AT_MQTT_SCHEME_VALUE_IS_WRONG);
+        }
+        scheme++;
+        if (strlen(client_id) > AT_MQTT_CLIENTID_MAX_LEN) {
+            return mqtt_error(AT_MQTT_CLIENT_ID_IS_OVERLENGTH);
+        }
+        AT_CMD_PARSE_OPT_STRING(3, user_name, sizeof(user_name), user_present);
+        AT_CMD_PARSE_OPT_STRING(4, password, sizeof(password), password_present);
+        AT_CMD_PARSE_OPT_STRING(5, cert_file, sizeof(cert_file), cert_present);
+        AT_CMD_PARSE_OPT_STRING(6, key_file, sizeof(key_file), key_present);
+        AT_CMD_PARSE_OPT_STRING(7, ca_file, sizeof(ca_file), ca_present);
+        bool client_auth = scheme == AT_MQTT_OVER_TLS_CLIENT_AUTH || scheme == AT_MQTT_OVER_TLS_BOTH_AUTH;
+        bool server_auth = scheme == AT_MQTT_OVER_TLS_SERVER_AUTH || scheme == AT_MQTT_OVER_TLS_BOTH_AUTH;
+        if ((client_auth && (!cert_present || !key_present)) || (server_auth && !ca_present)) {
+            return mqtt_error(AT_MQTT_TLS_CONFIG_ERROR);
+        }
     }
 
-    if (strlen(password) > AT_MQTT_PASSWD_MAX_LEN) {
-        return mqtt_error(AT_MQTT_PASSWORD_IS_OVERLENGTH);
-    }
-    if (scheme < AT_MQTT_OVER_TCP || scheme > AT_MQTT_OVER_TLS_BOTH_AUTH) {
-        return mqtt_error(AT_MQTT_SCHEME_VALUE_IS_WRONG);
-    }
-
-    if (g_at_mqtt[linkid].client_id) {
-        at_free(g_at_mqtt[linkid].client_id);
-        g_at_mqtt[linkid].client_id = NULL;
-    }
-
-    g_at_mqtt[linkid].client_id = strdup(client_id);
-    if (!g_at_mqtt[linkid].client_id) {
+    char *new_id = strdup(client_id);
+    char *new_user = user_present ? strdup(user_name) : NULL;
+    char *new_password = password_present ? strdup(password) : NULL;
+    if (!new_id || (user_present && !new_user) || (password_present && !new_password)) {
+        at_free(new_id);
+        at_free(new_user);
+        at_free(new_password);
         return mqtt_error(AT_MQTT_MALLOC_FAILED);
     }
- 
-    if (user_name_valid) {
-        if (g_at_mqtt[linkid].user_name) {
-            at_free(g_at_mqtt[linkid].user_name);
-            g_at_mqtt[linkid].user_name = NULL;
-        }
-        g_at_mqtt[linkid].user_name = strdup(user_name);
-        if (!g_at_mqtt[linkid].user_name) {
-            return mqtt_error(AT_MQTT_MALLOC_FAILED);
-        }
-    }
-    if (password_valid) {
-        if (g_at_mqtt[linkid].password) {
-            at_free(g_at_mqtt[linkid].password);
-            g_at_mqtt[linkid].password = NULL;
-        }
-        g_at_mqtt[linkid].password = strdup(password);
-        if (!g_at_mqtt[linkid].password) {
-            return mqtt_error(AT_MQTT_MALLOC_FAILED);
-        }
-    }
 
-    if (scheme == AT_MQTT_OVER_TLS_NOT_AUTH) {
-        cert_file[0] = '\0';
-        key_file[0] = '\0';
-        ca_file[0] = '\0';
-    } else if (scheme == AT_MQTT_OVER_TLS_SERVER_AUTH) {
-        if ((!ca_file_valid)) {
-            return mqtt_error(AT_MQTT_TLS_CONFIG_ERROR);
-        }
-        cert_file[0] = '\0';
-        key_file[0] = '\0';
-    } else if (scheme == AT_MQTT_OVER_TLS_CLIENT_AUTH) {
-        if ((!key_file_valid) || (!cert_file_valid)) {
-            return mqtt_error(AT_MQTT_TLS_CONFIG_ERROR);
-        }
-        ca_file[0] = '\0';
-    } else if (scheme == AT_MQTT_OVER_TLS_BOTH_AUTH) {
-        if ((!key_file_valid) || (!cert_file_valid) || (!ca_file_valid)) {
-            return mqtt_error(AT_MQTT_TLS_CONFIG_ERROR);
-        }
+    at_free(mqtt->client_id);
+    mqtt->client_id = new_id;
+    if (indexed || user_present) {
+        at_free(mqtt->user_name);
+        mqtt->user_name = new_user;
     }
-
+    if (indexed || password_present) {
+        at_free(mqtt->password);
+        mqtt->password = new_password;
+    }
     strlcpy(at_mqtt_config->ssl_conf.cert_file, cert_file, sizeof(at_mqtt_config->ssl_conf.cert_file));
     strlcpy(at_mqtt_config->ssl_conf.key_file, key_file, sizeof(at_mqtt_config->ssl_conf.key_file));
     strlcpy(at_mqtt_config->ssl_conf.ca_file, ca_file, sizeof(at_mqtt_config->ssl_conf.ca_file));
+    strlcpy(mqtt->path, path, sizeof(mqtt->path));
+    mqtt->indexed_credentials = indexed;
+    mqtt->scheme = scheme;
+    mqtt->state = AT_MQTT_STATE_USERCFG;
 
-    //if (at->store) {
-    //    at_mqtt_config_save(AT_MQTT_SSL_CONF);
-    //}
-
-    g_at_mqtt[linkid].scheme = scheme;
-    g_at_mqtt[linkid].state = AT_MQTT_STATE_USERCFG;
-    
     return AT_RESULT_CODE_OK;
+}
+
+static bool mqtt_read_data(void *buffer, int length)
+{
+    uint8_t *data = buffer;
+    int received = 0;
+
+    at_response_result(AT_RESULT_CODE_OK);
+    AT_CMD_RESPONSE(AT_CMD_MSG_WAIT_DATA);
+    while (received < length) {
+        int count = AT_CMD_DATA_RECV(data + received, length - received);
+        if (count < 0) {
+            return false;
+        }
+        received += count;
+    }
+    return true;
+}
+
+static int mqtt_setup_long_field(const char **argv, size_t offset)
+{
+    int linkid, length;
+
+    MQTT_PARSE_NUMBER(0, &linkid);
+    MQTT_PARSE_NUMBER(1, &length);
+    if (mqtt_linkid_valid(linkid)) {
+        return mqtt_error(AT_MQTT_LINK_ID_VALUE_IS_WRONG);
+    }
+    at_mqtt_t *mqtt = &g_at_mqtt[linkid];
+    if (mqtt->state != AT_MQTT_STATE_USERCFG) {
+        return mqtt_error(AT_MQTT_NOT_IN_CONFIGURED_STATE);
+    }
+    if (length < 1 || length > AT_MQTT_LONG_MAX_LEN) {
+        return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
+    }
+    char *value = at_malloc(length + 1);
+    if (!value) {
+        return mqtt_error(AT_MQTT_MALLOC_FAILED);
+    }
+    if (!mqtt_read_data(value, length)) {
+        at_free(value);
+        return mqtt_error(AT_MQTT_RECV_LENGTH_IS_WRONG);
+    }
+    value[length] = '\0';
+    char **field = (char **)((uint8_t *)mqtt + offset);
+    at_free(*field);
+    *field = value;
+    return AT_RESULT_CODE_OK;
+}
+
+static int at_setup_cmd_mqttlongclientid(int argc, const char **argv)
+{
+    return mqtt_setup_long_field(argv, _at_offset(at_mqtt_t, client_id));
+}
+
+static int at_setup_cmd_mqttlongusername(int argc, const char **argv)
+{
+    return mqtt_setup_long_field(argv, _at_offset(at_mqtt_t, user_name));
+}
+
+static int at_setup_cmd_mqttlongpassword(int argc, const char **argv)
+{
+    return mqtt_setup_long_field(argv, _at_offset(at_mqtt_t, password));
 }
 
 static int at_query_cmd_mqttclientid(int argc, const char **argv)
@@ -886,23 +941,28 @@ static int at_query_cmd_mqttconncfg(int argc, const char **argv)
 static int at_setup_cmd_mqttconncfg(int argc, const char **argv)
 {
     uint8_t connect_flags = 0;
-    char will_topic[128];
-    char will_message[128];
-    int linkid, keepalive, disable_clean_session, will_qos, will_retain; 
+    char will_topic[AT_MQTT_FIELD_MAX_LEN + 1];
+    char will_message[AT_MQTT_FIELD_MAX_LEN + 1];
+    int linkid, keepalive, disable_clean_session, will_qos, will_retain;
 
-    AT_CMD_PARSE_NUMBER(0, &linkid);
-    AT_CMD_PARSE_NUMBER(1, &keepalive);
-    AT_CMD_PARSE_NUMBER(2, &disable_clean_session);
+    MQTT_PARSE_NUMBER(0, &linkid);
+    MQTT_PARSE_NUMBER(1, &keepalive);
+    MQTT_PARSE_NUMBER(2, &disable_clean_session);
     AT_CMD_PARSE_STRING(3, will_topic, sizeof(will_topic));
     AT_CMD_PARSE_STRING(4, will_message, sizeof(will_message));
-    AT_CMD_PARSE_NUMBER(5, &will_qos);
-    AT_CMD_PARSE_NUMBER(6, &will_retain);
-    
+    MQTT_PARSE_NUMBER(5, &will_qos);
+    MQTT_PARSE_NUMBER(6, &will_retain);
+
     if (mqtt_linkid_valid(linkid)) {
         return mqtt_error(AT_MQTT_LINK_ID_VALUE_IS_WRONG);
     }
 
-    if (keepalive <= 0 || keepalive > 7200) {
+    at_mqtt_t *mqtt = &g_at_mqtt[linkid];
+    if (mqtt->state != AT_MQTT_STATE_USERCFG && mqtt->state != AT_MQTT_STATE_CONNCFG) {
+        return mqtt_error(AT_MQTT_NOT_IN_CONFIGURED_STATE);
+    }
+
+    if (keepalive < 0 || keepalive > 7200) {
         return mqtt_error(AT_MQTT_KEEPALIVE_VALUE_IS_WRONG);
     }
 
@@ -918,7 +978,7 @@ static int at_setup_cmd_mqttconncfg(int argc, const char **argv)
         return mqtt_error(AT_MQTT_LWT_RETAIN_VALUE_IS_WRONG);
     }
 
-    g_at_mqtt[linkid].keepalive = keepalive;
+    mqtt->keepalive = keepalive ? keepalive : 120;
 
     if (!disable_clean_session) {
         connect_flags |= MQTT_CONNECT_CLEAN_SESSION;
@@ -947,272 +1007,253 @@ static int at_setup_cmd_mqttconncfg(int argc, const char **argv)
 
 static int at_query_cmd_mqttconn(int argc, const char **argv)
 {
-    int i = 0;
-    char outbuf[256];
-
-    for (i = 0; i < AT_MQTT_LINK_MAX; i++) {
-        snprintf(outbuf, sizeof(outbuf), "+MQTTCONN:%d,%d,%d,\"%s\",%s,%d\r\n", 
-                 i, 
-                 g_at_mqtt[i].state, 
-                 g_at_mqtt[i].scheme,
-                 g_at_mqtt[i].remote_host,
-                 g_at_mqtt[i].remote_port,
-                 g_at_mqtt[i].reconnect);
-
-        AT_CMD_DATA_SEND(outbuf, strlen(outbuf));
+    for (int i = 0; i < AT_MQTT_LINK_MAX; i++) {
+        at_mqtt_t *mqtt = &g_at_mqtt[i];
+        if (mqtt->state < AT_MQTT_STATE_DISCONNECT) {
+            at_report_string("+MQTTCONN:%d,%d,%d,\"\",\"\",\"\",0\r\n", i, mqtt->state, mqtt->scheme);
+        } else {
+            at_report_string("+MQTTCONN:%d,%d,%d,\"%s\",\"%u\",\"%s\",%d\r\n", i, mqtt->state, mqtt->scheme,
+                             mqtt->remote_host, mqtt->remote_port, mqtt->path, mqtt->reconnect);
+        }
     }
 
     return AT_RESULT_CODE_OK;
+}
+
+static size_t mqtt_sendbuf_needed(size_t packet_size)
+{
+    size_t alignment = _Alignof(struct mqtt_queued_message);
+    size_t size = packet_size + sizeof(struct mqtt_queued_message);
+
+    return (size + alignment - 1) & ~(alignment - 1);
 }
 
 static int at_setup_cmd_mqttconn(int argc, const char **argv)
 {
-    int linkid;
-    int ret;
-    int remote_port, reconnect = 0;
+    int linkid, port, reconnect;
+    uint32_t timeout;
+    char host[AT_MQTT_FIELD_MAX_LEN + 1];
 
-    AT_CMD_PARSE_NUMBER(0, &linkid);
-    AT_CMD_PARSE_STRING(1, g_at_mqtt[linkid].remote_host, sizeof(g_at_mqtt[linkid].remote_host));
-    AT_CMD_PARSE_NUMBER(2, &remote_port);
-    AT_CMD_PARSE_NUMBER(3, &reconnect);
-
+    MQTT_PARSE_NUMBER(0, &linkid);
+    AT_CMD_PARSE_STRING(1, host, sizeof(host));
+    MQTT_PARSE_NUMBER(2, &port);
+    MQTT_PARSE_NUMBER(3, &reconnect);
+    int timeout_error = mqtt_get_timeout(argc, argv, 4, &timeout);
+    if (timeout_error != 0) {
+        return mqtt_error(timeout_error);
+    }
     if (mqtt_linkid_valid(linkid)) {
         return mqtt_error(AT_MQTT_LINK_ID_VALUE_IS_WRONG);
     }
-
-    if (remote_port < 1 || remote_port > 65535) {
+    if (host[0] == '\0') {
+        return mqtt_error(AT_MQTT_HOST_IS_NULL);
+    }
+    if (port < 1 || port > 65535) {
         return mqtt_error(AT_MQTT_PORT_VALUE_IS_WRONG);
     }
-
     if (reconnect != 0 && reconnect != 1) {
         return mqtt_error(AT_MQTT_RECONNECT_VALUE_IS_WRONG);
     }
-    if (socketfd_is_connected(&g_at_mqtt[linkid].sockfd)) {
+
+    at_mqtt_t *mqtt = &g_at_mqtt[linkid];
+    if (mqtt->state >= AT_MQTT_STATE_CONNECTED) {
         return mqtt_error(AT_MQTT_ALREADY_CONNECTED);
     }
-
-    snprintf(g_at_mqtt[linkid].remote_port, 
-             sizeof(g_at_mqtt[linkid].remote_port), "%d", remote_port);
-   
-    if (g_at_mqtt[linkid].keepalive == 0) {
-        g_at_mqtt[linkid].keepalive = 120;
+    if (mqtt->state != AT_MQTT_STATE_USERCFG && mqtt->state != AT_MQTT_STATE_CONNCFG) {
+        return mqtt_error(AT_MQTT_NOT_IN_CONFIGURED_STATE);
     }
 
-    printf("client_id:%s user_name:%s password:%s\r\n", g_at_mqtt[linkid].client_id, 
-           g_at_mqtt[linkid].user_name, g_at_mqtt[linkid].password);
-
-    if (g_at_mqtt[linkid].p_sendbuf || g_at_mqtt[linkid].p_recvbuf) {
-        if (g_at_mqtt[linkid].client_task == NULL) {
-            printf("mqtt buffer not free (task exited), force clearing\r\n");
-            mqtt_buf_free(&g_at_mqtt[linkid]);
-        } else {
-            printf("mqtt buffer not free\r\n");
-            return AT_RESULT_WITH_SUB_CODE(AT_SUB_NOT_ALLOWED);
-        }
-    }
-
-    g_at_mqtt[linkid].p_sendbuf = at_calloc(AT_MQTT_BNUFFER_SIZE_MAX, 1);
-    if (!g_at_mqtt[linkid].p_sendbuf) {
+    size_t size = 25 + strlen(mqtt->will_topic) + strlen(mqtt->will_message);
+    size += mqtt->client_id ? strlen(mqtt->client_id) : 0;
+    size += mqtt->user_name ? strlen(mqtt->user_name) : 0;
+    size += mqtt->password ? strlen(mqtt->password) : 0;
+    size = mqtt_sendbuf_needed(size);
+    mqtt->sendbuf_size = size > AT_MQTT_BUFFER_SIZE ? size : AT_MQTT_BUFFER_SIZE;
+    mqtt->p_sendbuf = at_malloc(mqtt->sendbuf_size);
+    mqtt->p_recvbuf = at_malloc(AT_MQTT_BUFFER_SIZE);
+    if (!mqtt->p_sendbuf || !mqtt->p_recvbuf) {
+        mqtt_buf_free(mqtt);
         return mqtt_error(AT_MQTT_MALLOC_FAILED);
     }
 
-    g_at_mqtt[linkid].p_recvbuf = at_calloc(AT_MQTT_BNUFFER_SIZE_MAX, 1);
-    if (!g_at_mqtt[linkid].p_recvbuf) {
-        at_free(g_at_mqtt[linkid].p_sendbuf);
-        g_at_mqtt[linkid].p_sendbuf = NULL;
-        return mqtt_error(AT_MQTT_MALLOC_FAILED);
+    strlcpy(mqtt->remote_host, host, sizeof(mqtt->remote_host));
+    mqtt->remote_port = port;
+    mqtt->reconnect = reconnect;
+    mqtt->connect_timeout = timeout;
+    int ret = mqtt_start_session(linkid, at_current_ms_get() + timeout);
+    if (ret < 0) {
+        mqtt->reconnect = 0;
+        mqtt_buf_free(mqtt);
+        if (ret == -AT_SUB_UNSUPPORT_CMD) {
+            return AT_RESULT_WITH_SUB_CODE(-ret);
+        }
+        if (ret == -AT_SUB_PARA_VALUE_INVALID) {
+            return mqtt_error(AT_MQTT_TLS_CONFIG_ERROR);
+        }
+        mqtt->state = AT_MQTT_STATE_CONNCFG;
+        return mqtt_error(ret == -AT_SUB_TIMEOUT ? AT_MQTT_CONNECT_TIMEOUT : AT_MQTT_CLIENT_START_FAILED);
     }
 
-    /* setup a client */ 
-    if (reconnect) {
-
-        mqtt_reinit(&g_at_mqtt[linkid].client, 
-                  &g_at_mqtt[linkid].sockfd, 
-                  g_at_mqtt[linkid].p_sendbuf, 
-                  AT_MQTT_BNUFFER_SIZE_MAX, 
-                  g_at_mqtt[linkid].p_recvbuf, 
-                  AT_MQTT_BNUFFER_SIZE_MAX);
-    } else {
- 
-        /* open the non-blocking TCP socket (connecting to the broker) */
-        ret = open_nb_socket(&g_at_mqtt[linkid].sockfd, 
-                             linkid, 
-                            (g_at_mqtt[linkid].scheme == AT_MQTT_OVER_TCP)?MQTTC_PAL_CONNTION_TYPE_TCP:MQTTC_PAL_CONNTION_TYPE_TLS,
-                             g_at_mqtt[linkid].remote_host, 
-                             g_at_mqtt[linkid].remote_port);
-
-        if (ret < 0) {
-            printf("Failed to open socket: %d\r\n", ret);
-            mqtt_close(linkid);
-            mqtt_buf_free(&g_at_mqtt[linkid]);
-            return mqtt_error(AT_MQTT_CLIENT_START_FAILED);
-        }
-
-        mqtt_reinit(&g_at_mqtt[linkid].client, 
-                  &g_at_mqtt[linkid].sockfd, 
-                  g_at_mqtt[linkid].p_sendbuf, 
-                  AT_MQTT_BNUFFER_SIZE_MAX, 
-                  g_at_mqtt[linkid].p_recvbuf, 
-                  AT_MQTT_BNUFFER_SIZE_MAX);
- 
-
-        /* Send connection request to the broker. */
-        ret = mqtt_connect(&g_at_mqtt[linkid].client, 
-                           g_at_mqtt[linkid].client_id, 
-                           strlen(g_at_mqtt[linkid].will_topic)?g_at_mqtt[linkid].will_topic:NULL, 
-                           strlen(g_at_mqtt[linkid].will_message)?g_at_mqtt[linkid].will_message:NULL, 
-                           strlen(g_at_mqtt[linkid].will_message), 
-                           g_at_mqtt[linkid].user_name, 
-                           g_at_mqtt[linkid].password, 
-                           g_at_mqtt[linkid].connect_flags, 
-                           g_at_mqtt[linkid].keepalive);
-
-        if (ret != MQTT_OK) {
-            printf("fail \r\n");
-            mqtt_close(linkid);
-            mqtt_buf_free(&g_at_mqtt[linkid]);
-            return mqtt_error(AT_MQTT_CLIENT_START_FAILED);
-        }
-        /* check that we don't have any errors */
-        if (g_at_mqtt[linkid].client.error != MQTT_OK) {
-            printf("error: %s\r\n", mqtt_error_str(g_at_mqtt[linkid].client.error));
-            mqtt_close(linkid);
-            mqtt_buf_free(&g_at_mqtt[linkid]);
-            return mqtt_error(AT_MQTT_CLIENT_START_FAILED);
-        }
-        _mqtt_connected_event(linkid);
+    mqtt_lock(mqtt);
+    mqtt->refresher_run = 1;
+    if (xTaskCreate(client_refresher_task, "client_ref", 1024, mqtt, 10, &mqtt->client_task) != pdPASS) {
+        mqtt->refresher_run = 0;
+        mqtt->reconnect = 0;
+        socketfd_close(&mqtt->sockfd);
+        mqtt_buf_free(mqtt);
+        mqtt->state = AT_MQTT_STATE_DISCONNECT;
+        mqtt_unlock(mqtt);
+        return mqtt_error(AT_MQTT_CLIENT_START_FAILED);
     }
-    g_at_mqtt[linkid].reconnect = reconnect;
-    
-    /* start a thread to refresh the client (handle egress and ingree client traffic) */
-    if (!g_at_mqtt[linkid].client_task) {
-        g_at_mqtt[linkid].refresher_run = 1;
-        xTaskCreate(client_refresher_task, (char*)"client_ref", 1024,  &g_at_mqtt[linkid], 10, &g_at_mqtt[linkid].client_task);
-    }
-
-
+    mqtt_report_connected(linkid);
+    mqtt_unlock(mqtt);
     return AT_RESULT_CODE_OK;
+}
+
+static int mqtt_complete_command(int linkid, enum MQTTErrors queued, uint64_t deadline, bool wait_ack,
+                                 at_mqtt_error_code error)
+{
+    at_mqtt_t *mqtt = &g_at_mqtt[linkid];
+    int ret = queued == MQTT_OK ? mqtt_wait_result(mqtt, deadline, wait_ack) : -AT_SUB_CMD_EXEC_FAIL;
+
+    if (ret == 0) {
+        return AT_RESULT_CODE_OK;
+    }
+    if (queued == MQTT_ERROR_SEND_BUFFER_IS_FULL) {
+        mqtt->client.error = MQTT_OK;
+    } else if (mqtt->client.error != MQTT_OK) {
+        mqtt_close(linkid);
+    }
+    return ret == -AT_SUB_TIMEOUT ? AT_RESULT_CODE_ERROR : mqtt_error(error);
+}
+
+static int mqtt_publish_payload(int linkid, const char *topic, const void *data, size_t length, int qos, int retain,
+                                uint32_t timeout)
+{
+    at_mqtt_t *mqtt = &g_at_mqtt[linkid];
+    uint64_t deadline = at_current_ms_get() + timeout;
+    uint8_t flags = (qos << 1) | (retain ? MQTT_PUBLISH_RETAIN : 0);
+    int result;
+
+    mqtt_lock(mqtt);
+    if (mqtt->state < AT_MQTT_STATE_CONNECTED) {
+        result = mqtt_error(AT_MQTT_IN_DISCONNECTED_STATE);
+        goto out;
+    }
+
+    size_t needed = mqtt_sendbuf_needed(length + strlen(topic) + 9);
+    if (needed > mqtt->sendbuf_size) {
+        struct mqtt_message_queue *queue = &mqtt->client.mq;
+        mqtt_mq_clean(queue);
+        while (mqtt_mq_length(queue) != 0) {
+            if (at_current_ms_get() >= deadline) {
+                result = AT_RESULT_CODE_ERROR;
+                goto out;
+            }
+            enum MQTTErrors ret = mqtt_poll(&mqtt->client);
+            if (ret != MQTT_OK && ret != MQTT_ERROR_SUBSCRIBE_FAILED) {
+                mqtt_close(linkid);
+                result = mqtt_error(AT_MQTT_CLIENT_PUBLISH_FAILED);
+                goto out;
+            }
+            mqtt_mq_clean(queue);
+            if (mqtt_mq_length(queue) != 0) {
+                vTaskDelay(pdMS_TO_TICKS(10) + 1);
+            }
+        }
+        uint8_t *buffer = at_malloc(needed);
+        if (!buffer) {
+            result = mqtt_error(AT_MQTT_MALLOC_FAILED);
+            goto out;
+        }
+        at_free(mqtt->p_sendbuf);
+        mqtt->p_sendbuf = buffer;
+        mqtt->sendbuf_size = needed;
+        mqtt_mq_init(queue, buffer, needed);
+    }
+
+    enum MQTTErrors queued = mqtt_publish(&mqtt->client, topic, data, length, flags);
+    result = mqtt_complete_command(linkid, queued, deadline, true, AT_MQTT_CLIENT_PUBLISH_FAILED);
+
+out:
+    mqtt_unlock(mqtt);
+    return result;
 }
 
 static int at_setup_cmd_mqttpub(int argc, const char **argv)
 {
-    char topic_name[128] = {0};
-    char msg[128] = {0};
-    uint8_t publish_flags = 0;
-    int linkid, qos, retain; 
+    char topic[AT_MQTT_FIELD_MAX_LEN + 1];
+    char message[256];
+    int linkid, qos, retain;
+    uint32_t timeout;
 
-    AT_CMD_PARSE_NUMBER(0, &linkid);
-    AT_CMD_PARSE_STRING(1, topic_name, sizeof(topic_name));
-    AT_CMD_PARSE_STRING(2, msg, sizeof(msg));
-    AT_CMD_PARSE_NUMBER(3, &qos);
-    AT_CMD_PARSE_NUMBER(4, &retain);
-    
+    MQTT_PARSE_NUMBER(0, &linkid);
+    AT_CMD_PARSE_STRING(1, topic, sizeof(topic));
+    AT_CMD_PARSE_STRING(2, message, sizeof(message));
+    MQTT_PARSE_NUMBER(3, &qos);
+    MQTT_PARSE_NUMBER(4, &retain);
+    if (mqtt_get_timeout(argc, argv, 5, &timeout) != 0) {
+        return AT_RESULT_CODE_ERROR;
+    }
     if (mqtt_linkid_valid(linkid)) {
         return mqtt_error(AT_MQTT_LINK_ID_VALUE_IS_WRONG);
     }
-
+    if (topic[0] == '\0') {
+        return mqtt_error(AT_MQTT_TOPIC_IS_NULL);
+    }
     if (qos < 0 || qos > 2) {
         return mqtt_error(AT_MQTT_QOS_VALUE_IS_WRONG);
     }
-
-    if (!socketfd_is_connected(&g_at_mqtt[linkid].sockfd)) {
-        return mqtt_error(AT_MQTT_IN_DISCONNECTED_STATE);
+    if (retain != 0 && retain != 1) {
+        return mqtt_error(AT_MQTT_RETAIN_VALUE_IS_WRONG);
     }
-
-    if (qos == 0) {
-        publish_flags |= MQTT_PUBLISH_QOS_0;
-    } else if (qos == 1) {
-        publish_flags |= MQTT_PUBLISH_QOS_1;
-    } else if (qos == 2) {
-        publish_flags |= MQTT_PUBLISH_QOS_2;
-    }
-
-    if (retain) {
-        publish_flags |= MQTT_PUBLISH_RETAIN;
-    }
-
-    if (mqtt_publish(&g_at_mqtt[linkid].client, (const char *)topic_name, msg, strlen(msg), publish_flags) != MQTT_OK) {
-        return mqtt_error(AT_MQTT_CLIENT_PUBLISH_FAILED);
-    }
-
-    return AT_RESULT_CODE_OK;
+    return mqtt_publish_payload(linkid, topic, message, strlen(message), qos, retain, timeout);
 }
 
 static int at_setup_cmd_mqttpubraw(int argc, const char **argv)
 {
-    int ret, linkid, length, recv_num = 0; 
-    char *buffer = NULL;
-    char topic_name[128] = {0};
-    uint8_t publish_flags = 0;
-    int qos, retain; 
+    char topic[AT_MQTT_FIELD_MAX_LEN + 1];
+    int linkid, length, qos, retain;
+    uint32_t timeout;
 
-    AT_CMD_PARSE_NUMBER(0, &linkid);
-    AT_CMD_PARSE_STRING(1, topic_name, sizeof(topic_name));
-    AT_CMD_PARSE_NUMBER(2, &length);
-    AT_CMD_PARSE_NUMBER(3, &qos);
-    AT_CMD_PARSE_NUMBER(4, &retain);
-    
-    if (length > AT_MQTT_BNUFFER_SIZE_MAX) {
-        return mqtt_error(AT_MQTT_PUBLISH_LENGTH_VALUE_IS_WRONG);
+    MQTT_PARSE_NUMBER(0, &linkid);
+    AT_CMD_PARSE_STRING(1, topic, sizeof(topic));
+    MQTT_PARSE_NUMBER(2, &length);
+    MQTT_PARSE_NUMBER(3, &qos);
+    MQTT_PARSE_NUMBER(4, &retain);
+    if (mqtt_get_timeout(argc, argv, 5, &timeout) != 0) {
+        return AT_RESULT_CODE_ERROR;
     }
-
     if (mqtt_linkid_valid(linkid)) {
         return mqtt_error(AT_MQTT_LINK_ID_VALUE_IS_WRONG);
     }
-
-    if (length <= 0) {
-        return mqtt_error(AT_MQTT_PUBLISH_LENGTH_VALUE_IS_WRONG);
+    if (topic[0] == '\0') {
+        return mqtt_error(AT_MQTT_TOPIC_IS_NULL);
     }
-
     if (qos < 0 || qos > 2) {
         return mqtt_error(AT_MQTT_QOS_VALUE_IS_WRONG);
     }
-
-    if (!socketfd_is_connected(&g_at_mqtt[linkid].sockfd)) {
+    if (retain != 0 && retain != 1) {
+        return mqtt_error(AT_MQTT_RETAIN_VALUE_IS_WRONG);
+    }
+    if (length < 1 || (size_t)length + strlen(topic) + 2 + (qos ? 2 : 0) > AT_MQTT_REMAINING_LENGTH_MAX) {
+        return mqtt_error(AT_MQTT_PUBLISH_LENGTH_VALUE_IS_WRONG);
+    }
+    if (g_at_mqtt[linkid].state < AT_MQTT_STATE_CONNECTED) {
         return mqtt_error(AT_MQTT_IN_DISCONNECTED_STATE);
     }
 
-    if (qos == 0) {
-        publish_flags |= MQTT_PUBLISH_QOS_0;
-    } else if (qos == 1) {
-        publish_flags |= MQTT_PUBLISH_QOS_1;
-    } else if (qos == 2) {
-        publish_flags |= MQTT_PUBLISH_QOS_2;
-    }
-
-    if (retain) {
-        publish_flags |= MQTT_PUBLISH_RETAIN;
-    }
-
-    buffer = at_malloc(length + 1);
+    char *buffer = at_malloc(length);
     if (!buffer) {
         return mqtt_error(AT_MQTT_MALLOC_FAILED);
     }
 
-    at_response_result(AT_RESULT_CODE_OK);
-    AT_CMD_RESPONSE(AT_CMD_MSG_WAIT_DATA);
-
-    while(recv_num < length) {
-        recv_num += AT_CMD_DATA_RECV(buffer + recv_num, length - recv_num);
-    }
-    at_report_string("Recv %d bytes\r\n", recv_num);
-
-    buffer[length] = '\0';
-    if (length == recv_num) {
-        ret = AT_RESULT_CODE_SEND_OK;
-    } else {
-        at_cmd_set_error(AT_CMD_ERROR_CMD_EXEC_FAIL(AT_MQTT_RECV_LENGTH_IS_WRONG));
-        ret = AT_RESULT_CODE_SEND_FAIL;
-    }
- 
-    if (mqtt_publish(&g_at_mqtt[linkid].client, (const char *)topic_name, buffer, length, publish_flags) != MQTT_OK) {
-        at_cmd_set_error(AT_CMD_ERROR_CMD_EXEC_FAIL(AT_MQTT_CLIENT_PUBLISH_FAILED));
-        ret = AT_RESULT_CODE_SEND_FAIL;
-    }
-
+    int result = mqtt_read_data(buffer, length) ?
+                     mqtt_publish_payload(linkid, topic, buffer, length, qos, retain, timeout) :
+                     AT_RESULT_CODE_ERROR;
     at_free(buffer);
-    
-    return ret;
+    at_report_string(result == AT_RESULT_CODE_OK ? "\r\n+MQTTPUB:OK\r\n" : "\r\n+MQTTPUB:FAIL\r\n");
+    return AT_RESULT_CODE_IGNORE;
 }
 
 static int at_query_cmd_mqttsub(int argc, const char **argv)
@@ -1220,13 +1261,14 @@ static int at_query_cmd_mqttsub(int argc, const char **argv)
     int i, linkid;
 
     for (linkid = 0; linkid < AT_MQTT_LINK_MAX; linkid++) {
+        if (g_at_mqtt[linkid].state < AT_MQTT_STATE_DISCONNECT) {
+            at_report_string("+MQTTSUB:%d,%d,\"\",0\r\n", linkid, g_at_mqtt[linkid].state);
+            continue;
+        }
         for (i = 0; i < AT_MQTT_SUB_TOPIC_MAX; i++) {
             if (g_at_mqtt[linkid].sub_topic[i].topic) {
-                at_report_string("+MQTTSUB:%d,%d,%s,%d\r\n",
-                                   linkid, 
-                                   g_at_mqtt[linkid].state, 
-                                   g_at_mqtt[linkid].sub_topic[i].topic, 
-                                   g_at_mqtt[linkid].sub_topic[i].qos);
+                at_report_string("+MQTTSUB:%d,%d,\"%s\",%d\r\n", linkid, g_at_mqtt[linkid].state,
+                                 g_at_mqtt[linkid].sub_topic[i].topic, g_at_mqtt[linkid].sub_topic[i].qos);
             }
         }
     }
@@ -1236,156 +1278,198 @@ static int at_query_cmd_mqttsub(int argc, const char **argv)
 
 static int at_setup_cmd_mqttsub(int argc, const char **argv)
 {
-    int i;
-    int linkid, qos; 
-    char topic_name[128] = {0};
+    int linkid, qos;
+    uint32_t timeout;
+    char topic[AT_MQTT_FIELD_MAX_LEN + 1];
 
-    AT_CMD_PARSE_NUMBER(0, &linkid);
-    AT_CMD_PARSE_STRING(1, topic_name, sizeof(topic_name));
-    AT_CMD_PARSE_NUMBER(2, &qos);
-    
+    MQTT_PARSE_NUMBER(0, &linkid);
+    AT_CMD_PARSE_STRING(1, topic, sizeof(topic));
+    MQTT_PARSE_NUMBER(2, &qos);
+    if (mqtt_get_timeout(argc, argv, 3, &timeout) != 0) {
+        return AT_RESULT_CODE_ERROR;
+    }
     if (mqtt_linkid_valid(linkid)) {
         return mqtt_error(AT_MQTT_LINK_ID_VALUE_IS_WRONG);
     }
-
-    if (!socketfd_is_connected(&g_at_mqtt[linkid].sockfd)) {
-        return mqtt_error(AT_MQTT_IN_DISCONNECTED_STATE);
+    if (topic[0] == '\0') {
+        return mqtt_error(AT_MQTT_TOPIC_IS_NULL);
+    }
+    if (qos < 0 || qos > 2) {
+        return mqtt_error(AT_MQTT_QOS_VALUE_IS_WRONG);
     }
 
-    for (i = 0; i < AT_MQTT_SUB_TOPIC_MAX; i++) {
-        if (g_at_mqtt[linkid].sub_topic[i].topic) {
-            if (strcmp(g_at_mqtt[linkid].sub_topic[i].topic, topic_name) == 0) {
-                at_report_string("+MQTTSUB:ALREADY_SUBSCRIBE\r\n");
-                return AT_RESULT_CODE_OK;
+    at_mqtt_t *mqtt = &g_at_mqtt[linkid];
+    int result = AT_RESULT_CODE_OK;
+    int free_slot = -1;
+    bool already_subscribed = false;
+
+    mqtt_lock(mqtt);
+    if (mqtt->state < AT_MQTT_STATE_CONNECTED) {
+        result = mqtt_error(AT_MQTT_IN_DISCONNECTED_STATE);
+        goto out;
+    }
+
+    for (int i = 0; i < AT_MQTT_SUB_TOPIC_MAX; i++) {
+        if (!mqtt->sub_topic[i].topic) {
+            if (free_slot < 0) {
+                free_slot = i;
             }
-        }
-    }
-
-    for (i = 0; i < AT_MQTT_SUB_TOPIC_MAX; i++) {
-        if (!g_at_mqtt[linkid].sub_topic[i].topic) {
-            g_at_mqtt[linkid].sub_topic[i].topic = strdup(topic_name);
-            g_at_mqtt[linkid].sub_topic[i].qos = qos;
+        } else if (strcmp(mqtt->sub_topic[i].topic, topic) == 0) {
+            already_subscribed = true;
             break;
         }
     }
-    if (i == AT_MQTT_SUB_TOPIC_MAX) {
-        return mqtt_error(AT_MQTT_CLIENT_SUBSCRIBE_FAILED);
+    if (!already_subscribed && free_slot < 0) {
+        result = mqtt_error(AT_MQTT_CLIENT_SUBSCRIBE_FAILED);
+        goto out;
     }
 
-    if (mqtt_subscribe(&g_at_mqtt[linkid].client, topic_name, qos) != MQTT_OK) {
-        return mqtt_error(AT_MQTT_CLIENT_SUBSCRIBE_FAILED);
+    char *copy = already_subscribed ? NULL : strdup(topic);
+    if (!already_subscribed && !copy) {
+        result = mqtt_error(AT_MQTT_MALLOC_FAILED);
+        goto out;
+    }
+    uint64_t deadline = at_current_ms_get() + timeout;
+    enum MQTTErrors queued = mqtt_subscribe(&mqtt->client, topic, qos);
+    result = mqtt_complete_command(linkid, queued, deadline, qos != 0, AT_MQTT_CLIENT_SUBSCRIBE_FAILED);
+    if (result != AT_RESULT_CODE_OK) {
+        at_free(copy);
+    } else if (already_subscribed) {
+        at_report_string("ALREADY SUBSCRIBE\r\n");
+    } else {
+        mqtt->sub_topic[free_slot].topic = copy;
+        mqtt->sub_topic[free_slot].qos = qos;
+        mqtt->state = AT_MQTT_STATE_CONNECTED_TOPIC;
     }
 
-    g_at_mqtt[linkid].state = AT_MQTT_STATE_CONNECTED_TOPIC;
-    return AT_RESULT_CODE_OK;
+out:
+    mqtt_unlock(mqtt);
+    return result;
 }
 
 static int at_setup_cmd_mqttunsub(int argc, const char **argv)
 {
-    int i, unsub = 0;
-    int linkid; 
-    char topic_name[128] = {0};
+    int linkid;
+    uint32_t timeout;
+    char topic[AT_MQTT_FIELD_MAX_LEN + 1];
 
-    AT_CMD_PARSE_NUMBER(0, &linkid);
-    AT_CMD_PARSE_STRING(1, topic_name, sizeof(topic_name));
-    
+    MQTT_PARSE_NUMBER(0, &linkid);
+    AT_CMD_PARSE_STRING(1, topic, sizeof(topic));
+    if (mqtt_get_timeout(argc, argv, 2, &timeout) != 0) {
+        return AT_RESULT_CODE_ERROR;
+    }
     if (mqtt_linkid_valid(linkid)) {
         return mqtt_error(AT_MQTT_LINK_ID_VALUE_IS_WRONG);
     }
-
-    if (!socketfd_is_connected(&g_at_mqtt[linkid].sockfd)) {
-        return mqtt_error(AT_MQTT_IN_DISCONNECTED_STATE);
+    if (topic[0] == '\0') {
+        return mqtt_error(AT_MQTT_TOPIC_IS_NULL);
     }
 
-    for (i = 0; i < AT_MQTT_SUB_TOPIC_MAX; i++) {
-        if (g_at_mqtt[linkid].sub_topic[i].topic) {
-            if (strcmp(g_at_mqtt[linkid].sub_topic[i].topic, topic_name) == 0) {
-                at_free(g_at_mqtt[linkid].sub_topic[i].topic);
-                g_at_mqtt[linkid].sub_topic[i].topic = NULL;
-                unsub = 1;
+    at_mqtt_t *mqtt = &g_at_mqtt[linkid];
+    int result = AT_RESULT_CODE_OK;
+
+    mqtt_lock(mqtt);
+    if (mqtt->state < AT_MQTT_STATE_CONNECTED) {
+        result = mqtt_error(AT_MQTT_IN_DISCONNECTED_STATE);
+        goto out;
+    }
+
+    int slot = -1;
+    int count = 0;
+    for (int i = 0; i < AT_MQTT_SUB_TOPIC_MAX; i++) {
+        if (mqtt->sub_topic[i].topic) {
+            count++;
+            if (strcmp(mqtt->sub_topic[i].topic, topic) == 0) {
+                slot = i;
             }
         }
     }
-    if (!unsub) {
-        at_report_string("+MQTTUNSUB:NO_UNSUBSCRIBE\r\n");
-        return AT_RESULT_CODE_OK;
-    }
-
-    if (mqtt_unsubscribe(&g_at_mqtt[linkid].client, topic_name) != MQTT_OK) {
-        return mqtt_error(AT_MQTT_CLIENT_UNSUBSCRIBE_FAILED);
-    }
-
-    g_at_mqtt[linkid].state = AT_MQTT_STATE_CONNECTED_NO_TOPIC;
-    for (i = 0; i < AT_MQTT_SUB_TOPIC_MAX; i++) {
-        if (g_at_mqtt[linkid].sub_topic[i].topic) {
-            g_at_mqtt[linkid].state = AT_MQTT_STATE_CONNECTED_NO_TOPIC;
-            break;
+    uint64_t deadline = at_current_ms_get() + timeout;
+    enum MQTTErrors queued = mqtt_unsubscribe(&mqtt->client, topic);
+    result = mqtt_complete_command(linkid, queued, deadline, true, AT_MQTT_CLIENT_UNSUBSCRIBE_FAILED);
+    if (result == AT_RESULT_CODE_OK) {
+        if (slot < 0) {
+            at_report_string("NO UNSUBSCRIBE\r\n");
+        } else {
+            at_free(mqtt->sub_topic[slot].topic);
+            mqtt->sub_topic[slot].topic = NULL;
+            count--;
         }
+        mqtt->state = count > 0 ? AT_MQTT_STATE_CONNECTED_TOPIC : AT_MQTT_STATE_CONNECTED_NO_TOPIC;
     }
 
-    return AT_RESULT_CODE_OK;
+out:
+    mqtt_unlock(mqtt);
+    return result;
 }
 
 static int at_setup_cmd_mqttclean(int argc, const char **argv)
 {
-    int linkid; 
+    int linkid;
 
-    AT_CMD_PARSE_NUMBER(0, &linkid);
-    
+    MQTT_PARSE_NUMBER(0, &linkid);
     if (mqtt_linkid_valid(linkid)) {
         return mqtt_error(AT_MQTT_LINK_ID_VALUE_IS_WRONG);
     }
-    if (socketfd_is_connected(&g_at_mqtt[linkid].sockfd) &&
-        mqtt_disconnect(&g_at_mqtt[linkid].client) == MQTT_OK) {
-        mqtt_sync(&g_at_mqtt[linkid].client);
+    at_mqtt_t *mqtt = &g_at_mqtt[linkid];
+    if (mqtt->state == AT_MQTT_STATE_NOT_INIT) {
+        return mqtt_error(AT_MQTT_UNINITIATED_OR_ALREADY_CLEAN);
     }
 
+    mqtt->refresher_run = 0;
+    mqtt_lock(mqtt);
+    if (socketfd_is_connected(&mqtt->sockfd) && mqtt_disconnect(&mqtt->client) == MQTT_OK) {
+        mqtt_sync(&mqtt->client);
+    }
     mqtt_close(linkid);
-    g_at_mqtt[linkid].refresher_run = 0;
-    mqtt_wait_refresher_exit(linkid);
+    mqtt_unlock(mqtt);
 
-    if (g_at_mqtt[linkid].client_task != NULL) {
-        printf("mqtt_clean: refresher task still running\r\n");
+    for (int i = 0; i < 20 && mqtt->client_task != NULL; i++) {
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
+    if (mqtt->client_task != NULL) {
         return mqtt_error(AT_MQTT_CLIENT_DISCONNECT_FAILED);
     }
 
-    if (g_at_mqtt[linkid].p_sendbuf || g_at_mqtt[linkid].p_recvbuf) {
-        printf("mqtt_clean: force freeing stale buffers\r\n");
-        mqtt_buf_free(&g_at_mqtt[linkid]);
-    }
-
+    mqtt_buf_free(mqtt);
     mqtt_handle_clear(linkid);
     return AT_RESULT_CODE_OK;
 }
 
 static int at_setup_cmd_mqttalpn(int argc, const char **argv)
 {
-    int i, offset;
-    int linkid = 0, count = 0;
-    char alpn[255] = {0};
+    int linkid, count;
+    char alpn[255];
 
-    AT_CMD_PARSE_NUMBER(0, &linkid);
-
+    MQTT_PARSE_NUMBER(0, &linkid);
     if (mqtt_linkid_valid(linkid)) {
         return mqtt_error(AT_MQTT_LINK_ID_VALUE_IS_WRONG);
     }
+    at_mqtt_t *mqtt = &g_at_mqtt[linkid];
+    if (mqtt->state != AT_MQTT_STATE_USERCFG || mqtt->client_task || socketfd_is_connected(&mqtt->sockfd)) {
+        return mqtt_error(AT_MQTT_NOT_IN_CONFIGURED_STATE);
+    }
 
-    AT_CMD_PARSE_NUMBER(1, &count);
-
+    MQTT_PARSE_NUMBER(1, &count);
     if (count < 0 || count >= AT_MQTT_ALPN_MAX) {
         return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
     }
     if (count != argc - 2) {
         return mqtt_error(AT_MQTT_PARAMETER_COUNTS_IS_WRONG);
     }
-    offset = 2;
-
-    for (i = 0; i < count; i++) {
-        AT_CMD_PARSE_STRING(i + offset, alpn, sizeof(alpn));
-        at_ssl_alpn_set(linkid, i, alpn);
-    }
-    for (; i < AT_MQTT_ALPN_MAX; i++) {
-        at_ssl_alpn_set(linkid, i, NULL);
+    at_ssl_alpn_clear(mqtt);
+    for (int i = 0; i < count; i++) {
+        if (!at_arg_get_string(argv[i + 2], alpn, sizeof(alpn))) {
+            at_ssl_alpn_clear(mqtt);
+            at_cmd_set_error(AT_CMD_ERROR_PARA_PARSE_FAIL(i + 2));
+            return AT_RESULT_CODE_ERROR;
+        }
+        mqtt->ssl_alpn[i] = strdup(alpn);
+        if (mqtt->ssl_alpn[i] == NULL) {
+            at_ssl_alpn_clear(mqtt);
+            return mqtt_error(AT_MQTT_MALLOC_FAILED);
+        }
+        mqtt->ssl_alpn_num++;
     }
     return AT_RESULT_CODE_OK;
 }
@@ -1424,18 +1508,26 @@ static int at_query_cmd_mqttalpn(int argc, const char **argv)
 
 static int at_setup_cmd_mqttsni(int argc, const char **argv)
 {
-    int linkid = 0;
-    char hostname[255] = {0};
+    int linkid;
+    char hostname[255];
 
-    AT_CMD_PARSE_NUMBER(0, &linkid);
+    MQTT_PARSE_NUMBER(0, &linkid);
 
     if (mqtt_linkid_valid(linkid)) {
         return mqtt_error(AT_MQTT_LINK_ID_VALUE_IS_WRONG);
     }
+    at_mqtt_t *mqtt = &g_at_mqtt[linkid];
+    if (mqtt->state != AT_MQTT_STATE_USERCFG) {
+        return mqtt_error(AT_MQTT_NOT_IN_CONFIGURED_STATE);
+    }
     AT_CMD_PARSE_STRING(1, hostname, sizeof(hostname));
-    
-    at_ssl_sni_set(linkid, hostname);
 
+    char *sni = hostname[0] ? strdup(hostname) : NULL;
+    if (hostname[0] && !sni) {
+        return mqtt_error(AT_MQTT_MALLOC_FAILED);
+    }
+    at_free(mqtt->ssl_hostname);
+    mqtt->ssl_hostname = sni;
     return AT_RESULT_CODE_OK;
 }
 
@@ -1444,27 +1536,30 @@ static int at_query_cmd_mqttsni(int argc, const char **argv)
     int i = 0;
 
     for (i = 0; i < AT_MQTT_LINK_MAX; i++) {
-        at_report_string("+MQTTSNI:%d,%s\r\n", i, at_ssl_sni_get(i));
+        at_report_string("+MQTTSNI:%d,%s\r\n", i, g_at_mqtt[i].ssl_hostname ? g_at_mqtt[i].ssl_hostname : "");
     }
 
     return AT_RESULT_CODE_OK;
 }
 
 static const at_cmd_struct at_mqtt_cmd[] = {
-    {"+MQTTUSERCFG", at_query_cmd_mqttusercfg, at_setup_cmd_mqttusercfg, NULL, 3, 8},
-    {"+MQTTCLIENTID", at_query_cmd_mqttclientid, at_setup_cmd_mqttclientid, NULL, 2, 2},
-    {"+MQTTUSERNAME", at_query_cmd_mqttusername, at_setup_cmd_mqttusername, NULL, 2, 2},
-    {"+MQTTPASSWORD", at_query_cmd_mqttpassword, at_setup_cmd_mqttpassword, NULL, 2, 2},
-    {"+MQTTCONNCFG", at_query_cmd_mqttconncfg, at_setup_cmd_mqttconncfg, NULL, 7, 7},
-    {"+MQTTCONN", at_query_cmd_mqttconn, at_setup_cmd_mqttconn, NULL, 4, 4},
-    {"+MQTTALPN", at_query_cmd_mqttalpn, at_setup_cmd_mqttalpn, NULL, 2, 8},
-    {"+MQTTSNI", at_query_cmd_mqttsni, at_setup_cmd_mqttsni, NULL, 2, 2},
-    {"+MQTTPUB", NULL, at_setup_cmd_mqttpub, NULL, 5, 5},
-    {"+MQTTPUBRAW", NULL, at_setup_cmd_mqttpubraw, NULL, 5, 5},
-    {"+MQTTSUB", at_query_cmd_mqttsub, at_setup_cmd_mqttsub, NULL, 3, 3},
-    {"+MQTTUNSUB", NULL, at_setup_cmd_mqttunsub, NULL, 2, 2},
-    {"+MQTTCLEAN", NULL, at_setup_cmd_mqttclean, NULL, 1, 1},
-    {NULL, NULL, NULL, NULL, 0, 0},
+    { "+MQTTUSERCFG", at_query_cmd_mqttusercfg, at_setup_cmd_mqttusercfg, NULL, 3, 8 },
+    { "+MQTTLONGCLIENTID", NULL, at_setup_cmd_mqttlongclientid, NULL, 2, 2 },
+    { "+MQTTLONGUSERNAME", NULL, at_setup_cmd_mqttlongusername, NULL, 2, 2 },
+    { "+MQTTLONGPASSWORD", NULL, at_setup_cmd_mqttlongpassword, NULL, 2, 2 },
+    { "+MQTTCLIENTID", at_query_cmd_mqttclientid, at_setup_cmd_mqttclientid, NULL, 2, 2 },
+    { "+MQTTUSERNAME", at_query_cmd_mqttusername, at_setup_cmd_mqttusername, NULL, 2, 2 },
+    { "+MQTTPASSWORD", at_query_cmd_mqttpassword, at_setup_cmd_mqttpassword, NULL, 2, 2 },
+    { "+MQTTCONNCFG", at_query_cmd_mqttconncfg, at_setup_cmd_mqttconncfg, NULL, 7, 7 },
+    { "+MQTTCONN", at_query_cmd_mqttconn, at_setup_cmd_mqttconn, NULL, 4, 5 },
+    { "+MQTTALPN", at_query_cmd_mqttalpn, at_setup_cmd_mqttalpn, NULL, 2, 8 },
+    { "+MQTTSNI", at_query_cmd_mqttsni, at_setup_cmd_mqttsni, NULL, 2, 2 },
+    { "+MQTTPUB", NULL, at_setup_cmd_mqttpub, NULL, 5, 6 },
+    { "+MQTTPUBRAW", NULL, at_setup_cmd_mqttpubraw, NULL, 5, 6 },
+    { "+MQTTSUB", at_query_cmd_mqttsub, at_setup_cmd_mqttsub, NULL, 3, 4 },
+    { "+MQTTUNSUB", NULL, at_setup_cmd_mqttunsub, NULL, 2, 3 },
+    { "+MQTTCLEAN", NULL, at_setup_cmd_mqttclean, NULL, 1, 1 },
+    { NULL, NULL, NULL, NULL, 0, 0 },
 };
 
 int at_mqtt_init()
@@ -1473,13 +1568,11 @@ int at_mqtt_init()
         g_at_mqtt[i].mutex = xSemaphoreCreateMutex();
         g_at_mqtt[i].sockfd.ctx.fd = AT_MQTT_SOCKET_FD_INVALID;
         g_at_mqtt[i].connect_flags = MQTT_CONNECT_CLEAN_SESSION;
+        g_at_mqtt[i].keepalive = 120;
 
-        g_at_mqtt[i].client.publish_response_callback_state = (void *)i;
+        g_at_mqtt[i].client.publish_response_callback_state = (void *)(intptr_t)i;
         g_at_mqtt[i].client.socketfd = &g_at_mqtt[i].sockfd;
-        mqtt_init_reconnect(&g_at_mqtt[i].client,
-                            reconnect_client,
-                            &g_at_mqtt[i],
-                            publish_callback_1);
+        mqtt_init_reconnect(&g_at_mqtt[i].client, NULL, NULL, publish_callback_1);
     }
     return 0;
 }

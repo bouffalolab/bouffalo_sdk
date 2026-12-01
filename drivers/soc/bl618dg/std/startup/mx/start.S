@@ -26,7 +26,7 @@ __start:
 
 #ifndef CPU_NP
     /* jump to np */
-    lui a0, 0xF0000 
+    lui a0, 0xF0000
     lw t0, 0(a0)
     lui t1, 0xE9078
     xor t2, t0, t1
@@ -55,10 +55,6 @@ __start:
     /* start load code to itcm like. */
     call     start_load
 
-#if defined(BFLB_USE_PICOLIBC) && !defined(BFLB_BOOT2)
-    call    bflb_picolibc_init_boot_tls
-#endif
-
     call     System_Post_Init
 
     call     main
@@ -68,7 +64,7 @@ __exit:
 
 #ifndef CPU_NP
 
-cpu_np_start:    
+cpu_np_start:
     /* mtvec: for all exceptions and non-vector mode IRQs */
 #ifdef CONFIG_IRQ_USE_VECTOR
     /* mtvt: for all vector mode IRQs */
@@ -79,10 +75,6 @@ cpu_np_start:
     csrw    mscratch, sp
 
     call SystemInit_NP
-
-#if defined(BFLB_USE_PICOLIBC) && !defined(BFLB_BOOT2)
-    call bflb_picolibc_init_boot_tls
-#endif
 
     call np_board_main
 
@@ -97,4 +89,3 @@ __exit_np:
     j      __exit_np
 
     .size   __start, . - __start
-

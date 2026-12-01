@@ -98,8 +98,6 @@ extern void test_log(void);
 
 int main(void)
 {
-    board_init();
-
     /*!< uart0 already initialized in bsp/board */
     uart0 = bflb_device_get_by_name("uart0");
     rtc = bflb_device_get_by_name("rtc");

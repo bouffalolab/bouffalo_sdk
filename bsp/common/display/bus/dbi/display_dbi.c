@@ -6,7 +6,7 @@
  */
 #include "bus/dbi/display_dbi.h"
 #include "bflb_dbi.h"
-#include "bflb_dma.h"
+#include "dma_mgr.h"
 #include "bflb_irq.h"
 #include <stddef.h>
 
@@ -34,7 +34,6 @@ _Static_assert(offsetof(display_dbi_bus_t, base) == 0, "display_bus_t must be th
 #define QSPI_CODE_ADDR_MASK       0x00FFFFFFu /* the protocol code: address template in bits 23..0, opcode in 31..24 */
 #define QSPI_CODE_OPCODE_SHIFT    24u
 #define QSPI_ADDR_CMD_SHIFT       8u    /* the DCS command goes to bits 15..8 of the address */
-#define DBI_DMA_BIG_FIFO_CHANNELS 6u    /* BL616CL: DMA channels 0..5 have a larger FIFO */
 #define QSPI_LINES_NONE           0xFFu /* QSPI wire layout not known: program it before the next message */
 
 /* TX FIFO threshold (entries) matching the DMA burst: INCR4 -> 3, INCR8 -> 7 */
@@ -149,7 +148,7 @@ static int dbi_init(display_bus_t *base)
         struct bflb_dma_channel_config_s dma_cfg = {
             .direction = DMA_MEMORY_TO_PERIPH,
             .src_req = DMA_REQUEST_NONE,
-            .dst_req = DMA_REQUEST_DBI_TX,
+            .dst_req = 0,
             .src_addr_inc = DMA_ADDR_INCREMENT_ENABLE,
             .dst_addr_inc = DMA_ADDR_INCREMENT_DISABLE,
             .src_burst_count = DMA_BURST_INCR4,
@@ -158,17 +157,27 @@ static int dbi_init(display_bus_t *base)
             .dst_width = DMA_DATA_WIDTH_32BIT,
         };
 
-        bus->dma = bflb_device_get_by_name(bus->cfg.dma);
-        if (!bus->dma) {
-            return -ENODEV;
+        const dma_mgr_request_t request = { .periph = bus->dbi, .event = DMA_MGR_EVENT_TX };
+        int ret = dma_mgr_request(&request, &bus->dma);
+        if (ret == 0) {
+            ret = dma_mgr_get_periph_info(bus->dma, &bus->dma_info);
+            if (ret < 0) {
+                (void)dma_mgr_release(bus->dma);
+                bus->dma = NULL;
+            }
+        }
+        if (ret < 0) {
+            return ret;
         }
 #if defined(BL616CL)
-        if (bus->dma->sub_idx < DBI_DMA_BIG_FIFO_CHANNELS) { /* larger FIFO: INCR8 */
+        dma_mgr_caps_t caps;
+        if (dma_mgr_get_caps(bus->dma, &caps) == 0 && caps.max_burst_bytes >= 32) { /* larger FIFO: INCR8 */
             bus->fifo_threshold = DBI_FIFO_THRESHOLD_INCR8;
             dma_cfg.src_burst_count = DMA_BURST_INCR8;
             dma_cfg.dst_burst_count = DMA_BURST_INCR8;
         }
 #endif
+        dma_cfg.dst_req = bus->dma_info.request_id;
         bflb_dma_channel_init(bus->dma, &dma_cfg);
     }
 
@@ -186,7 +195,14 @@ static void dbi_deinit(display_bus_t *base)
     bflb_irq_disable(bus->dbi->irq_num);
     bflb_dbi_tcint_mask(bus->dbi, true);
     if (bus->dma) {
+        bflb_dbi_link_txdma(bus->dbi, false);
         bflb_dma_channel_stop(bus->dma);
+        int ret = dma_mgr_release_timeout(bus->dma, 100000U);
+        if (ret < 0) {
+            printf("DMA release failed: %d\r\n", ret);
+            return;
+        }
+        bus->dma = NULL;
     }
     bflb_dbi_deinit(bus->dbi);
     dbi_switch_pins(bus, DISPLAY_IFACE_NONE);
@@ -373,7 +389,7 @@ static int dbi_write_dma(display_bus_t *base, display_io_t *io, const display_io
         return -E2BIG;
     }
     transfer.src_addr = (uint32_t)(uintptr_t)msg->tx;
-    transfer.dst_addr = DMA_ADDR_DBI_TDR;
+    transfer.dst_addr = bus->dma_info.fifo_addr;
     transfer.nbytes = size;
     if (bflb_dma_channel_lli_reload(bus->dma, bus->cfg.lli, bus->cfg.lli_count, &transfer, 1) < 0) {
         return -E2BIG;

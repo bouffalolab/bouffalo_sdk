@@ -86,7 +86,6 @@ bflb_data_compare(const uint8_t *expected, uint8_t *input, uint32_t len)
 int main(void)
 {
     uint8_t result[16] = { 0 };
-    board_init();
 
     printf("Sec Eng Case: GMAC run in link mode\r\n");
 

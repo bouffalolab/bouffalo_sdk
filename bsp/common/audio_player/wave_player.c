@@ -10,7 +10,7 @@
 #include "bflb_i2c.h"
 #include "bflb_gpio.h"
 #include "bflb_clock.h"
-#include "bflb_dma.h"
+#include "dma_mgr.h"
 #include "bflb_audac.h"
 #include "bflb_auadc.h"
 #include "bflb_flash.h"
@@ -193,6 +193,8 @@ typedef struct {
     struct bflb_device_s *auadc_dev;
     struct bflb_device_s *dma_ch_tx;
     struct bflb_device_s *dma_ch_rx;
+    dma_mgr_periph_info_t dma_tx_info;
+    dma_mgr_periph_info_t dma_rx_info;
     struct bflb_dma_channel_lli_pool_s tx_llipool[WAVE_PLAYER_TX_LLI_COUNT];
     audio_codec_dev_t play_codec;
     audio_codec_dev_t cap_codec;
@@ -702,7 +704,7 @@ static void audio_fill_dma_tx_cfg(struct bflb_dma_channel_config_s *cfg)
     *cfg = (struct bflb_dma_channel_config_s){
         .direction = DMA_MEMORY_TO_PERIPH,
         .src_req = DMA_REQUEST_NONE,
-        .dst_req = DMA_REQUEST_I2S_TX,
+        .dst_req = g_audio.dma_tx_info.request_id,
         .src_addr_inc = DMA_ADDR_INCREMENT_ENABLE,
         .dst_addr_inc = DMA_ADDR_INCREMENT_DISABLE,
         .src_burst_count = DMA_BURST_INCR1,
@@ -725,7 +727,7 @@ static void audio_fill_dma_rx_cfg(struct bflb_dma_channel_config_s *cfg)
     }
     *cfg = (struct bflb_dma_channel_config_s){
         .direction = DMA_PERIPH_TO_MEMORY,
-        .src_req = DMA_REQUEST_I2S_RX,
+        .src_req = g_audio.dma_rx_info.request_id,
         .dst_req = DMA_REQUEST_NONE,
         .src_addr_inc = DMA_ADDR_INCREMENT_DISABLE,
         .dst_addr_inc = DMA_ADDR_INCREMENT_ENABLE,
@@ -750,7 +752,7 @@ static void audio_fill_dma_bl_tx_cfg(struct bflb_dma_channel_config_s *cfg)
     *cfg = (struct bflb_dma_channel_config_s){
         .direction = DMA_MEMORY_TO_PERIPH,
         .src_req = DMA_REQUEST_NONE,
-        .dst_req = DMA_REQUEST_AUDAC_TX,
+        .dst_req = g_audio.dma_tx_info.request_id,
         .src_addr_inc = DMA_ADDR_INCREMENT_ENABLE,
         .dst_addr_inc = DMA_ADDR_INCREMENT_DISABLE,
         .src_burst_count = DMA_BURST_INCR4,
@@ -768,7 +770,7 @@ static void audio_fill_dma_bl_rx_cfg(struct bflb_dma_channel_config_s *cfg)
     }
     *cfg = (struct bflb_dma_channel_config_s){
         .direction = DMA_PERIPH_TO_MEMORY,
-        .src_req = DMA_REQUEST_AUADC_RX,
+        .src_req = g_audio.dma_rx_info.request_id,
         .dst_req = DMA_REQUEST_NONE,
         .src_addr_inc = DMA_ADDR_INCREMENT_DISABLE,
         .dst_addr_inc = DMA_ADDR_INCREMENT_ENABLE,
@@ -1206,14 +1208,12 @@ static int wave_player_reload_tx_ring(uint32_t block_bytes)
     struct bflb_dma_channel_lli_transfer_s transfers[2] = {
         {
             .src_addr = (uint32_t)(uintptr_t)g_audio.pcm_ping,
-            .dst_addr =
-                g_audio.playback_backend == WAVE_PLAYER_BACKEND_I2S_CODEC ? DMA_ADDR_I2S_TDR : DMA_ADDR_AUDAC_TDR,
+            .dst_addr = g_audio.dma_tx_info.fifo_addr,
             .nbytes = block_bytes,
         },
         {
             .src_addr = (uint32_t)(uintptr_t)g_audio.pcm_pong,
-            .dst_addr =
-                g_audio.playback_backend == WAVE_PLAYER_BACKEND_I2S_CODEC ? DMA_ADDR_I2S_TDR : DMA_ADDR_AUDAC_TDR,
+            .dst_addr = g_audio.dma_tx_info.fifo_addr,
             .nbytes = block_bytes,
         },
     };
@@ -1479,8 +1479,7 @@ static int wave_player_config_internal(uint32_t samplerate_hz, uint32_t tx_block
     if (rec_path_enable && g_audio.dma_ch_rx != NULL && rx_block_bytes > 0U) {
         struct bflb_dma_channel_lli_transfer_s rx_pp[WAVE_PLAYER_CAP_DMA_BLOCKS];
         for (uint32_t i = 0U; i < (uint32_t)WAVE_PLAYER_CAP_DMA_BLOCKS; i++) {
-            rx_pp[i].src_addr = (g_audio.capture_backend == WAVE_PLAYER_BACKEND_I2S_CODEC) ? (uint32_t)DMA_ADDR_I2S_RDR
-                                                                                            : (uint32_t)DMA_ADDR_AUADC_RDR;
+            rx_pp[i].src_addr = g_audio.dma_rx_info.fifo_addr;
             rx_pp[i].dst_addr = (uint32_t)(uintptr_t)g_audio.cap_blocks[i];
             rx_pp[i].nbytes = rx_block_bytes;
         }
@@ -2459,7 +2458,7 @@ int wave_player_init(const wave_player_hw_cfg_t *hw_cfg)
     bool need_bl_play = false;
     bool need_bl_cap = false;
 
-    if (hw_cfg == NULL || hw_cfg->dma_tx_dev_name == NULL) {
+    if (hw_cfg == NULL) {
         printf("wave_player_init: invalid hw cfg\r\n");
         return -1;
     }
@@ -2504,8 +2503,8 @@ int wave_player_init(const wave_player_hw_cfg_t *hw_cfg)
                           : NULL;
     g_audio.audac_dev = need_bl_play ? bflb_device_get_by_name(audac_name) : NULL;
     g_audio.auadc_dev = need_bl_cap ? bflb_device_get_by_name(auadc_name) : NULL;
-    g_audio.dma_ch_tx = bflb_device_get_by_name(hw_cfg->dma_tx_dev_name);
-    g_audio.dma_ch_rx = (hw_cfg->dma_rx_dev_name != NULL) ? bflb_device_get_by_name(hw_cfg->dma_rx_dev_name) : NULL;
+    g_audio.dma_ch_tx = NULL;
+    g_audio.dma_ch_rx = NULL;
 
     if ((need_ext_play || need_ext_cap) && g_audio.i2s_dev == NULL) {
         printf("i2s device not found: %s\r\n", (hw_cfg->i2s_dev_name != NULL) ? hw_cfg->i2s_dev_name : "(null)");
@@ -2523,18 +2522,6 @@ int wave_player_init(const wave_player_hw_cfg_t *hw_cfg)
         printf("auadc device not found: %s\r\n", auadc_name);
         return -1;
     }
-    if (g_audio.dma_ch_tx == NULL) {
-        printf("dma tx device not found: %s\r\n", hw_cfg->dma_tx_dev_name);
-        return -1;
-    }
-
-#if WAVE_PLAYER_ENABLE_REC
-    if (hw_cfg->dma_rx_dev_name == NULL || g_audio.dma_ch_rx == NULL) {
-        printf("dma rx device not found: %s\r\n",
-               (hw_cfg->dma_rx_dev_name != NULL) ? hw_cfg->dma_rx_dev_name : "(null)");
-        return -1;
-    }
-#endif
 
     memset(&g_audio.play_codec, 0, sizeof(g_audio.play_codec));
     memset(&g_audio.cap_codec, 0, sizeof(g_audio.cap_codec));
@@ -2663,6 +2650,24 @@ int wave_player_init(const wave_player_hw_cfg_t *hw_cfg)
         printf("wave_player_init: device control setup failed\r\n");
         return -1;
     }
+    dma_mgr_request_t dma_request = {
+        .periph = need_ext_play ? g_audio.i2s_dev : g_audio.audac_dev,
+        .event = DMA_MGR_EVENT_TX,
+    };
+    if (dma_mgr_request(&dma_request, &g_audio.dma_ch_tx) < 0 ||
+        dma_mgr_get_periph_info(g_audio.dma_ch_tx, &g_audio.dma_tx_info) < 0) {
+        printf("wave_player_init: playback DMA allocation failed\r\n");
+        goto fail;
+    }
+#if WAVE_PLAYER_ENABLE_REC
+    dma_request.periph = need_ext_cap ? g_audio.i2s_dev : g_audio.auadc_dev;
+    dma_request.event = DMA_MGR_EVENT_RX;
+    if (dma_mgr_request(&dma_request, &g_audio.dma_ch_rx) < 0 ||
+        dma_mgr_get_periph_info(g_audio.dma_ch_rx, &g_audio.dma_rx_info) < 0) {
+        printf("wave_player_init: capture DMA allocation failed\r\n");
+        goto fail;
+    }
+#endif
     g_audio.sem_tx_dma_done = xSemaphoreCreateBinary();
     g_audio.sem_wave_rb_space = xSemaphoreCreateBinary();
     if (g_audio.sem_tx_dma_done == NULL || g_audio.sem_wave_rb_space == NULL) {
@@ -2698,6 +2703,14 @@ int wave_player_init(const wave_player_hw_cfg_t *hw_cfg)
 
 fail:
     audio_controls_reset();
+    if (g_audio.dma_ch_rx != NULL) {
+        (void)dma_mgr_release(g_audio.dma_ch_rx);
+        g_audio.dma_ch_rx = NULL;
+    }
+    if (g_audio.dma_ch_tx != NULL) {
+        (void)dma_mgr_release(g_audio.dma_ch_tx);
+        g_audio.dma_ch_tx = NULL;
+    }
 #if WAVE_PLAYER_ENABLE_REC
     /* Task creation is the last allocation; no capture task runs on failure. */
     g_audio.cap_task = NULL;

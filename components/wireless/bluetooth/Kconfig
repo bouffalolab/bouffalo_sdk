@@ -137,7 +137,7 @@ config BT_L2CAP_TX_MTU
     int "L2CAP TX MTU"
     range 65 2000 if !DISABLE_BT_SMP
     range 23 2000 if DISABLE_BT_SMP
-    default 672 if BT_A2DP_SOURCE && !DISABLE_BT_SMP
+    default 672 if BT_A2DP
     default 247
 
 config BT_RX_BUF_LEN
@@ -204,21 +204,8 @@ config BT_A2DP
     bool "A2DP"
     default y if BT_BREDR
     help
-      Enable the Advanced Audio Distribution Profile.
-
-config BT_A2DP_SOURCE
-    bool "A2DP source role"
-    default n
-    depends on BT_A2DP
-    help
-      Enable the A2DP source role.
-
-config BT_A2DP_SINK
-    bool "A2DP sink role"
-    default y
-    depends on BT_A2DP
-    help
-      Enable the A2DP sink role.
+      Enable the Advanced Audio Distribution Profile. The application
+      registers the Source or Sink role after Bluetooth is ready.
 
 config BT_AVRCP
     bool "AVRCP"
@@ -693,6 +680,7 @@ comment "GATT server profiles"
 
 config BT_OAD_SERVER
     bool "OAD server"
+    select PARTITION
     default n
     help
       Enable the over-the-air download (OAD) GATT server.
@@ -708,6 +696,17 @@ config HOGP_SERVER
     default n
     help
       Enable the HID over GATT profile server.
+
+config BLE_HOGP_DEVICE
+    bool "BLE HID Device Profile"
+    depends on !DISABLE_BT_SMP && !NIMBLE
+    depends on !BLE_HOST_DISABLE && !BLE_BEACON_ONLY && !BT_TL
+    depends on !SIMPLE_MASTER && BT_CONN > 0 && (BT_ALLROLES || BT_PERIPHERAL)
+    select BT_DIS_SERVER
+    default n
+    help
+      Build the HID over GATT Device service with keyboard, mouse and
+      consumer control reports.
 
 config BT_BAS_SERVER
     bool "Battery service server"

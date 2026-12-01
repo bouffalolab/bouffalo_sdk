@@ -6,7 +6,7 @@
 
 `components/sysinit/sysinit.h` 的 `SYSINIT(name, sub, order, fn, arg)` 将初始化项放在 `.sysinit.<sub>.<order>.<name>`，优先级是两位十六进制字符串。链接脚本需要保留并按 section 名排序；`sysinit_run_all()` 逐项调用 `void` 回调，不提供错误返回传播。各芯片启动顺序须看对应 `SystemInit` 和链接脚本。
 
-当前 libc 使用 Picolibc 适配；`components/libc` 的文件系统后端由配置决定，没有相应后端时 nosys 调用可能返回 `ENOSYS`。启动 TLS 与 FreeRTOS 每任务 TLS 见 `docs/standard_riscv_toolchain.md`；printf 浮点、POSIX 等配置需按项目启用，不应只凭包含标准头文件推断可用。
+当前 libc 使用 Picolibc 适配；`components/libc` 的文件系统后端由配置决定，没有相应后端时 nosys 调用可能返回 `ENOSYS`。启动 TLS 与 FreeRTOS 每任务 TLS 见 `docs/standard_riscv_toolchain.md`；printf 浮点、POSIX 等配置需按项目启用，不应只凭包含标准头文件推断可用。`components/libc/picolibc/port_random.c` 的 `random()` 每次调用都尝试安全引擎 TRNG（输出裁剪为 POSIX 要求的 31 位），读取失败时打印警告并退回软件 LCG；`srandom()` 只影响该软件后备序列。
 
 ## Shell
 

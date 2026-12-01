@@ -12,8 +12,6 @@ int main(void)
     uint32_t efuse_data_read[EFUSE_DATA_LEN] = { 0 };
     int i = 0;
 
-    board_init();
-
     efuse_dev = bflb_device_get_by_name("ef_ctrl");
     if (NULL == efuse_dev) {
         printf("efuse device driver not found!\r\n");

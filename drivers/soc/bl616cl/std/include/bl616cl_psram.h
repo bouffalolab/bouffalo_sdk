@@ -501,6 +501,7 @@ typedef struct
  *  @{
  */
 void PSram_Ctrl_Init(PSRAM_ID_Type PSRAM_ID, PSRAM_Ctrl_Cfg_Type *psramCtrlCfg);
+BL_Err_Type PSram_Ctrl_Set_Output_Delay(PSRAM_ID_Type PSRAM_ID, uint8_t delay);
 BL_Err_Type PSram_Ctrl_Winbond_Read_Reg(PSRAM_ID_Type PSRAM_ID, PSRAM_Ctrl_Winbond_Cfg_Reg_Type reg_addr, uint16_t *regVal);
 BL_Err_Type PSram_Ctrl_Winbond_Write_Reg(PSRAM_ID_Type PSRAM_ID, PSRAM_Ctrl_Winbond_Cfg_Reg_Type reg_addr,
                                          PSRAM_Winbond_Cfg_Type *reg_cfg);

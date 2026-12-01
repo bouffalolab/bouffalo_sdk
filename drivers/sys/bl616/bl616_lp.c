@@ -438,7 +438,7 @@ int ATTR_TCM_SECTION bl_lp_fw_enter(bl_lp_fw_cfg_t *bl_lp_fw_cfg)
     int32_t rtc32k_error_us;
     uint64_t rtc_sleep_us, rtc_wakeup_cmp_cnt;
 
-    if (bl_lp_fw_cfg == NULL) {
+    if (bl_lp_fw_cfg == NULL || (bl_lp_fw_cfg->tim_wakeup_en && bl_lp_fw_cfg->wifi_rx_buff == NULL)) {
         return -1;
     }
 
@@ -620,7 +620,7 @@ int ATTR_TCM_SECTION bl_lp_fw_enter(bl_lp_fw_cfg_t *bl_lp_fw_cfg)
 
     bl616_lp_wakeup_prepare();
 
-    iot2lp_para->wifi_parameter->wifi_rx_buff = (uint8_t *)((uint32_t)export_get_rx_buffer1_addr() & 0x2FFFFFFF);
+    iot2lp_para->wifi_parameter->wifi_rx_buff = (uint8_t *)((uintptr_t)bl_lp_fw_cfg->wifi_rx_buff & 0x2FFFFFFF);
     /* lpfw cfg: system para */
     iot2lp_para->mcu_sts = bl_lp_fw_cfg->mcu_sts;
 #if defined(BL616) && defined(CONFIG_PSRAM_RETENTION)

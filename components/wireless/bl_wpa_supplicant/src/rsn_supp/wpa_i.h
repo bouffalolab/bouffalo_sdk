@@ -172,7 +172,7 @@ bool wpa_sm_init(void);
 
 void wpa_sm_deinit(void);
 
-void eapol_txcb(void *eb);
+void eapol_txcb(bool tx_ok);
 
 void wpa_set_profile(u32 wpa_proto, u16 key_mgmt);
 

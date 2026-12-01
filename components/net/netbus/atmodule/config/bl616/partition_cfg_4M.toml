@@ -22,9 +22,9 @@ type = 0
 name = "FW"
 device = 0
 address0 = 0x10000
-size0 = 0x200000
-address1 = 0x210000
-size1 = 0x168000
+size0 = 0x230000
+address1 = 0x240000
+size1 = 0x138000
 len = 0
 header = 1
 security= 1
@@ -33,8 +33,8 @@ security= 1
 type = 10
 name = "mfg"
 device = 0
-address0 = 0x210000
-size0 = 0x168000
+address0 = 0x240000
+size0 = 0x138000
 address1 = 0
 size1 = 0
 len = 0
@@ -112,3 +112,9 @@ size1 = 0
 len = 0
 header = 0
 security= 0
+
+
+# For a custom layout, types 0x40..0x7f publish a data partition to
+# AT+SYSFLASH. Choose an unused, 4 KiB-aligned range in that layout.
+# A partition named "fatfs" supports AT+FS=0 in a FatFs build.
+# The shipped 4 MiB layout has no unassigned sectors.

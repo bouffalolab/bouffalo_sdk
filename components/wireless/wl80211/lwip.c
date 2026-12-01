@@ -65,10 +65,8 @@ void wl80211_tcpip_input(uint8_t vif_type, void *rxhdr, void *buf, uint32_t frm_
     struct pbuf *p;
     struct eth_hdr *ethhdr = buf;
 
-    if ((vif_type == WL80211_VIF_STA) &&
-        (frm_len >= SIZEOF_ETH_HDR) &&
-        !memcmp(ethhdr->src.addr, vif2netif[WL80211_VIF_STA].hwaddr,
-                ETH_HWADDR_LEN)) {
+    if ((vif_type == WL80211_VIF_STA) && (frm_len >= SIZEOF_ETH_HDR) &&
+        !memcmp(ethhdr->src.addr, vif2netif[WL80211_VIF_STA].hwaddr, ETH_HWADDR_LEN)) {
         wl80211_mac_rx_free(rxhdr);
         return;
     }
@@ -117,6 +115,12 @@ void wl80211_tcpip_input(uint8_t vif_type, void *rxhdr, void *buf, uint32_t frm_
     if (vif2netif[vif_type].input(p, &vif2netif[vif_type])) {
         pbuf_free(p);
     }
+}
+
+static void wl80211_output_done(void *arg, bool is_success)
+{
+    (void)is_success;
+    pbuf_free((struct pbuf *)arg);
 }
 
 /* lwip output function */
@@ -171,7 +175,7 @@ err_t wl80211_output(struct netif *net_if, struct pbuf *buf)
     seg_cnt = idx;
     assert(remain_len == 0);
 
-    if (wl80211_mac_tx(net_if - vif2netif, txhdr, 0, txseg, seg_cnt, pbuf_free, buf)) {
+    if (wl80211_mac_tx(net_if - vif2netif, txhdr, 0, txseg, seg_cnt, wl80211_output_done, buf)) {
         pbuf_free(buf);
         return ERR_BUF;
     }
@@ -182,7 +186,8 @@ err_t wl80211_output(struct netif *net_if, struct pbuf *buf)
 /* raw packet send: eapol and mgmt */
 struct pbuf_custom_raw {
     void *opaque;
-    void (*cb)(void *);
+    void (*cb)(void *, bool is_success);
+    bool is_success;
 
     struct pbuf_custom pc;
 };
@@ -192,13 +197,22 @@ static void pbuf_custom_raw_free(struct pbuf_custom *pc)
     struct pbuf_custom_raw *p = container_of(pc, struct pbuf_custom_raw, pc);
 
     if (p->cb) {
-        p->cb(p->opaque);
+        p->cb(p->opaque, p->is_success);
     }
     wl80211_platform_free_wram_nolimit(p);
 }
 
-int wl80211_output_raw(uint8_t vif_type, void *buffer, uint16_t len, unsigned int flags, void (*cb)(void *),
-                       void *opaque)
+static void wl80211_output_raw_done(void *arg, bool is_success)
+{
+    struct pbuf *p = (struct pbuf *)arg;
+    struct pbuf_custom_raw *raw = container_of((struct pbuf_custom *)p, struct pbuf_custom_raw, pc);
+
+    raw->is_success = is_success;
+    pbuf_free(p);
+}
+
+int wl80211_output_raw(uint8_t vif_type, void *buffer, uint16_t len, unsigned int flags,
+                       void (*cb)(void *, bool is_success), void *opaque)
 {
     struct pbuf *p;
     struct pbuf_custom_raw *pc;
@@ -219,6 +233,7 @@ int wl80211_output_raw(uint8_t vif_type, void *buffer, uint16_t len, unsigned in
     pc->pc.custom_free_function = (void *)pbuf_custom_raw_free;
     pc->cb = cb;
     pc->opaque = opaque;
+    pc->is_success = false;
 
     if (ERR_OK != pbuf_take(p, buffer, len)) {
         pc->cb = NULL; // caller keeps opaque on failure
@@ -236,7 +251,7 @@ int wl80211_output_raw(uint8_t vif_type, void *buffer, uint16_t len, unsigned in
     /* get tx desc */
     txhdr = (void *)ALIGN4_HI((uint32_t)p->payload);
 
-    if (wl80211_mac_tx(vif_type, txhdr, flags, txseg, 1, pbuf_free, p)) {
+    if (wl80211_mac_tx(vif_type, txhdr, flags, txseg, 1, wl80211_output_raw_done, p)) {
         pc->cb = NULL; // caller keeps opaque on failure
         pbuf_free(p);
         return -3;

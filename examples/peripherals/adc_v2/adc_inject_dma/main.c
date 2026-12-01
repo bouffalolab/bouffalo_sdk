@@ -1,6 +1,6 @@
 #include "bflb_adc_v2.h"
 #include "bflb_mtimer.h"
-#include "bflb_dma.h"
+#include "dma_mgr.h"
 #include "board.h"
 
 struct bflb_adc_channel_s chan_regular[] = {
@@ -18,7 +18,9 @@ struct bflb_adc_channel_s chan_inject[] = {
 };
 
 struct bflb_device_s *dma_regular;
+static dma_mgr_periph_info_t dma_regular_info;
 struct bflb_device_s *dma_inject;
+static dma_mgr_periph_info_t dma_inject_info;
 struct bflb_device_s *adc;
 __attribute__((aligned(32))) uint32_t raw_data_regular[4];
 __attribute__((aligned(32))) uint32_t raw_data_inject[4];
@@ -45,7 +47,6 @@ int main(void)
     struct bflb_adc_inject_context_s inject_context;
     int ret;
 
-    board_init();
     board_adc_gpio_init();
 
     adc = bflb_device_get_by_name(BFLB_NAME_ADC_V2_0);
@@ -83,10 +84,21 @@ int main(void)
     }
     bflb_adc_link_rxdma_inject(adc, true);
 
-    dma_regular = bflb_device_get_by_name("dma0_ch0");
+    const dma_mgr_request_t request_dma_regular = { .periph = adc, .event = DMA_MGR_EVENT_RX };
+    int ret_dma_regular = dma_mgr_request(&request_dma_regular, &dma_regular);
+    if (ret_dma_regular == 0) {
+        ret_dma_regular = dma_mgr_get_periph_info(dma_regular, &dma_regular_info);
+        if (ret_dma_regular < 0) {
+            (void)dma_mgr_release(dma_regular);
+            dma_regular = NULL;
+        }
+    }
+    if (ret_dma_regular < 0) {
+        printf("DMA allocation failed: %d\r\n", ret_dma_regular);
+        return ret_dma_regular;
+    }
     struct bflb_dma_channel_config_s config_regular;
     config_regular.direction = DMA_PERIPH_TO_MEMORY;
-    config_regular.src_req = DMA_REQUEST_ADC;
     config_regular.dst_req = DMA_REQUEST_NONE;
     config_regular.src_addr_inc = DMA_ADDR_INCREMENT_DISABLE;
     config_regular.dst_addr_inc = DMA_ADDR_INCREMENT_ENABLE;
@@ -94,19 +106,38 @@ int main(void)
     config_regular.dst_burst_count = DMA_BURST_INCR4;
     config_regular.src_width = DMA_DATA_WIDTH_32BIT;
     config_regular.dst_width = DMA_DATA_WIDTH_32BIT;
+    config_regular.src_req = dma_regular_info.request_id;
     bflb_dma_channel_init(dma_regular, &config_regular);
     bflb_dma_channel_irq_attach(dma_regular, dma_isr_regular, NULL);
     struct bflb_dma_channel_lli_transfer_s transfers_regular[1];
-    transfers_regular[0].src_addr = (uint32_t)DMA_ADDR_ADC_RDR;
+    transfers_regular[0].src_addr = (uint32_t)dma_regular_info.fifo_addr;
     transfers_regular[0].dst_addr = (uint32_t)raw_data_regular;
     transfers_regular[0].nbytes = sizeof(raw_data_regular);
     bflb_dma_channel_lli_reload(dma_regular, lli_regular, 1, transfers_regular, 1);
     bflb_dma_channel_start(dma_regular);
 
-    dma_inject = bflb_device_get_by_name("dma0_ch1");
+    const dma_mgr_request_t request_dma_inject = { .periph = adc, .event = DMA_MGR_EVENT_RX_INJECT };
+    int ret_dma_inject = dma_mgr_request(&request_dma_inject, &dma_inject);
+    if (ret_dma_inject == 0) {
+        ret_dma_inject = dma_mgr_get_periph_info(dma_inject, &dma_inject_info);
+        if (ret_dma_inject < 0) {
+            (void)dma_mgr_release(dma_inject);
+            dma_inject = NULL;
+        }
+    }
+    if (ret_dma_inject < 0) {
+        printf("DMA allocation failed: %d\r\n", ret_dma_inject);
+        bflb_dma_channel_stop(dma_regular);
+        int dma_release_ret = dma_mgr_release_timeout(dma_regular, 100000U);
+        if (dma_release_ret < 0) {
+            printf("DMA release failed: %d\r\n", dma_release_ret);
+            return dma_release_ret;
+        }
+        dma_regular = NULL;
+        return ret_dma_inject;
+    }
     struct bflb_dma_channel_config_s config_inject;
     config_inject.direction = DMA_PERIPH_TO_MEMORY;
-    config_inject.src_req = DMA_REQUEST_ADC_INJECT;
     config_inject.dst_req = DMA_REQUEST_NONE;
     config_inject.src_addr_inc = DMA_ADDR_INCREMENT_DISABLE;
     config_inject.dst_addr_inc = DMA_ADDR_INCREMENT_ENABLE;
@@ -114,10 +145,11 @@ int main(void)
     config_inject.dst_burst_count = DMA_BURST_INCR4;
     config_inject.src_width = DMA_DATA_WIDTH_32BIT;
     config_inject.dst_width = DMA_DATA_WIDTH_32BIT;
+    config_inject.src_req = dma_inject_info.request_id;
     bflb_dma_channel_init(dma_inject, &config_inject);
     bflb_dma_channel_irq_attach(dma_inject, dma_isr_inject, NULL);
     struct bflb_dma_channel_lli_transfer_s transfers_inject[1];
-    transfers_inject[0].src_addr = (uint32_t)DMA_ADDR_ADC_INJECT_RDR;
+    transfers_inject[0].src_addr = (uint32_t)dma_inject_info.fifo_addr;
     transfers_inject[0].dst_addr = (uint32_t)raw_data_inject;
     transfers_inject[0].nbytes = sizeof(raw_data_inject);
     bflb_dma_channel_lli_reload(dma_inject, lli_inject, 1, transfers_inject, 1);
@@ -129,6 +161,21 @@ int main(void)
 
     while (dma_flag_regular == 0 || dma_flag_inject == 0);
     bflb_adc_stop_conversion(adc);
+    bflb_dma_channel_stop(dma_regular);
+    int dma_release_ret = dma_mgr_release_timeout(dma_regular, 100000U);
+    if (dma_release_ret < 0) {
+        printf("DMA release failed: %d\r\n", dma_release_ret);
+        return dma_release_ret;
+    }
+    dma_regular = NULL;
+    bflb_dma_channel_stop(dma_inject);
+    dma_release_ret = dma_mgr_release_timeout(dma_inject, 100000U);
+    if (dma_release_ret < 0) {
+        printf("DMA release failed: %d\r\n", dma_release_ret);
+        return dma_release_ret;
+    }
+    dma_inject = NULL;
+
     bflb_l1c_dcache_invalidate_range(raw_data_regular, sizeof(raw_data_regular));
     bflb_l1c_dcache_invalidate_range(raw_data_inject, sizeof(raw_data_inject));
     ret = bflb_adc_inject_context_restore(adc, &inject_context);

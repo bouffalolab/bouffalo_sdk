@@ -7,6 +7,7 @@
 #include "rv_pmp.h"
 
 #include "sysinit.h"
+#include "picolibc_port.h"
 
 /* sf_ctrl_2 */
 #define SF_CTRL_2_OFFSET       (0x70)
@@ -193,10 +194,18 @@ void SystemInit(void)
 
 void System_Post_Init(void)
 {
+    *(volatile uint32_t *)(uintptr_t)0x20000544u |= (1u << 8);
+    *(volatile uint32_t *)(uintptr_t)0x20000580u &= ~(1u << 4);
+
     __cpu_post_init();
 
     HBN_Trim_RC32K();
     PDS_Trim_RC32M();
+
+#ifndef BFLB_BOOT2
+    /* Boot2 does not reserve the boot TLS block in its linker script. */
+    bflb_picolibc_init_boot_tls();
+#endif
 
     sysinit_run_pre_schedule();
 }
@@ -205,6 +214,11 @@ void SystemInit_NP(void)
 {
     __cpu_pre_init();
     __cpu_post_init();
+
+#ifndef BFLB_BOOT2
+    /* The shared AP image boots the NP hart without System_Post_Init(). */
+    bflb_picolibc_init_boot_tls();
+#endif
 }
 #else /* for NP */
 void SystemInit(void)
@@ -215,6 +229,10 @@ void SystemInit(void)
 void System_Post_Init(void)
 {
     __cpu_post_init();
+
+#ifndef BFLB_BOOT2
+    bflb_picolibc_init_boot_tls();
+#endif
 
     sysinit_run_pre_schedule();
 }

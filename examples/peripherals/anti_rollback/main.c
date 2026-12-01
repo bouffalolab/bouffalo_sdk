@@ -8,8 +8,6 @@ int main(void)
 {
     uint8_t version = 0xFF;
 
-    board_init();
-
     printf("anti_rollback case:\r\n");
 
     if(0 != bflb_get_app_version_from_efuse(&version)){

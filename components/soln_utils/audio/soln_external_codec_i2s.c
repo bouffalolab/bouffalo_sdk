@@ -1,7 +1,7 @@
 #include "bflb_mtimer.h"
 #include "bflb_gpio.h"
 #include "bflb_i2s.h"
-#include "bflb_dma.h"
+#include "dma_mgr.h"
 #include "bflb_l1c.h"
 
 #include "bl616_glb.h"
@@ -43,6 +43,7 @@ static EventGroupHandle_t i2s_input_event_group;
 
 /* i2s input dma device hd */
 static struct bflb_device_s *i2s_dma_ch_input;
+static dma_mgr_periph_info_t i2s_dma_ch_input_info;
 /* dma lli pool */
 static ATTR_NOCACHE_RAM_SECTION __ALIGNED(32) struct bflb_dma_channel_lli_pool_s input_dma_lli_pool[CONFIG_SOLN_FBQ_AUD_PCM_LOCAL_NUM];
 /* multiple frame */
@@ -102,7 +103,7 @@ ATTR_TCM_SECTION static void i2s_input_dma_isr(void *arg)
 
     /* dma lli cfg */
     for (lli_index = 0; lli_index < frame_index; lli_index++) {
-        input_dma_lli_pool[lli_index].src_addr = DMA_ADDR_I2S_RDR;
+        input_dma_lli_pool[lli_index].src_addr = i2s_dma_ch_input_info.fifo_addr;
         input_dma_lli_pool[lli_index].dst_addr = (uint32_t)(input_using_frame[lli_index]->data);
 
 #if (I2S_INPUT_DMA_AUTO_DELE_EN)
@@ -168,7 +169,7 @@ static void i2s_input_resume_task(void *pvParameters)
 
         /* dma lli cfg */
         for (lli_index = 0; lli_index < frame_index; lli_index++) {
-            input_dma_lli_pool[lli_index].src_addr = DMA_ADDR_I2S_RDR;
+            input_dma_lli_pool[lli_index].src_addr = i2s_dma_ch_input_info.fifo_addr;
             input_dma_lli_pool[lli_index].dst_addr = (uint32_t)(input_using_frame[lli_index]->data);
 
 #if (I2S_INPUT_DMA_AUTO_DELE_EN)
@@ -200,12 +201,11 @@ static void i2s_input_resume_task(void *pvParameters)
     }
 }
 
-static void i2s_input_dma_init(void)
+static int i2s_input_dma_init(void)
 {
     struct bflb_dma_channel_config_s i2s_input_dma_cfg;
 
     i2s_input_dma_cfg.direction = DMA_PERIPH_TO_MEMORY;
-    i2s_input_dma_cfg.src_req = DMA_REQUEST_I2S_RX;
     i2s_input_dma_cfg.dst_req = DMA_REQUEST_NONE;
     i2s_input_dma_cfg.src_addr_inc = DMA_ADDR_INCREMENT_DISABLE;
     i2s_input_dma_cfg.dst_addr_inc = DMA_ADDR_INCREMENT_ENABLE;
@@ -214,13 +214,26 @@ static void i2s_input_dma_init(void)
     i2s_input_dma_cfg.src_width = DMA_DATA_WIDTH_16BIT;
     i2s_input_dma_cfg.dst_width = DMA_DATA_WIDTH_16BIT;
 
-    i2s_dma_ch_input = bflb_device_get_by_name(I2S_INPUT_DMA_NUME);
+    const dma_mgr_request_t request = { .periph = audio_i2s, .event = DMA_MGR_EVENT_RX };
+    int ret = dma_mgr_request(&request, &i2s_dma_ch_input);
+    if (ret == 0) {
+        ret = dma_mgr_get_periph_info(i2s_dma_ch_input, &i2s_dma_ch_input_info);
+        if (ret < 0) {
+            (void)dma_mgr_release(i2s_dma_ch_input);
+            i2s_dma_ch_input = NULL;
+        }
+    }
+    if (ret < 0) {
+        return ret;
+    }
+    i2s_input_dma_cfg.src_req = i2s_dma_ch_input_info.request_id;
     bflb_dma_channel_init(i2s_dma_ch_input, &i2s_input_dma_cfg);
     bflb_dma_channel_irq_attach(i2s_dma_ch_input, i2s_input_dma_isr, NULL);
 
     for (uint8_t i = 0; i < CONFIG_SOLN_FBQ_AUD_PCM_LOCAL_NUM; i++) {
         input_dma_lli_pool[i].control.WORD = bflb_dma_feature_control(i2s_dma_ch_input, DMA_CMD_GET_LLI_CONTROL, 0);
     }
+    return 0;
 }
 
 #endif
@@ -241,6 +254,7 @@ static EventGroupHandle_t i2s_output_event_group;
 
 /* i2s output dma device hd */
 static struct bflb_device_s *i2s_dma_ch_output;
+static dma_mgr_periph_info_t i2s_dma_ch_output_info;
 /* dma lli pool */
 static ATTR_NOCACHE_RAM_SECTION __ALIGNED(32) struct bflb_dma_channel_lli_pool_s output_dma_lli_pool[CONFIG_SOLN_FBQ_AUD_PCM_REMOTE_NUM];
 /* multiple frame */
@@ -294,7 +308,7 @@ ATTR_TCM_SECTION static void i2s_output_dma_isr(void *arg)
     /* dma lli cfg */
     for (lli_index = 0; lli_index < frame_index; lli_index++) {
         output_dma_lli_pool[lli_index].src_addr = (uint32_t)(output_using_frame[lli_index]->data);
-        output_dma_lli_pool[lli_index].dst_addr = DMA_ADDR_I2S_TDR;
+        output_dma_lli_pool[lli_index].dst_addr = i2s_dma_ch_output_info.fifo_addr;
 #if (I2S_OUTPUT_DMA_AUTO_DELE_EN)
         if (queue_waiting_num > CONFIG_SOLN_FBQ_AUD_PCM_REMOTE_NUM / 4) {
             output_dma_lli_pool[lli_index].control.bits.TransferSize = output_using_frame[lli_index]->size / 2 - (queue_waiting_num - CONFIG_SOLN_FBQ_AUD_PCM_REMOTE_NUM / 4);
@@ -359,7 +373,7 @@ static void i2s_output_resume_task(void *pvParameters)
         /* dma lli cfg */
         for (lli_index = 0; lli_index < frame_index; lli_index++) {
             output_dma_lli_pool[lli_index].src_addr = (uint32_t)(output_using_frame[lli_index]->data);
-            output_dma_lli_pool[lli_index].dst_addr = DMA_ADDR_I2S_TDR;
+            output_dma_lli_pool[lli_index].dst_addr = i2s_dma_ch_output_info.fifo_addr;
 #if (I2S_OUTPUT_DMA_AUTO_DELE_EN)
             if (queue_waiting_num > CONFIG_SOLN_FBQ_AUD_PCM_REMOTE_NUM / 4) {
                 output_dma_lli_pool[lli_index].control.bits.TransferSize = output_using_frame[lli_index]->size / 2 - (queue_waiting_num - CONFIG_SOLN_FBQ_AUD_PCM_REMOTE_NUM / 4);
@@ -388,13 +402,12 @@ static void i2s_output_resume_task(void *pvParameters)
     }
 }
 
-static void i2s_output_dma_init(void)
+static int i2s_output_dma_init(void)
 {
     struct bflb_dma_channel_config_s i2s_output_dma_cfg;
 
     i2s_output_dma_cfg.direction = DMA_MEMORY_TO_PERIPH;
     i2s_output_dma_cfg.src_req = DMA_REQUEST_NONE;
-    i2s_output_dma_cfg.dst_req = DMA_REQUEST_I2S_TX;
     i2s_output_dma_cfg.src_addr_inc = DMA_ADDR_INCREMENT_ENABLE;
     i2s_output_dma_cfg.dst_addr_inc = DMA_ADDR_INCREMENT_DISABLE;
     i2s_output_dma_cfg.src_burst_count = DMA_BURST_INCR8;
@@ -402,13 +415,26 @@ static void i2s_output_dma_init(void)
     i2s_output_dma_cfg.src_width = DMA_DATA_WIDTH_16BIT;
     i2s_output_dma_cfg.dst_width = DMA_DATA_WIDTH_16BIT;
 
-    i2s_dma_ch_output = bflb_device_get_by_name(I2S_OUTPUT_DMA_NUME);
+    const dma_mgr_request_t request = { .periph = audio_i2s, .event = DMA_MGR_EVENT_TX };
+    int ret = dma_mgr_request(&request, &i2s_dma_ch_output);
+    if (ret == 0) {
+        ret = dma_mgr_get_periph_info(i2s_dma_ch_output, &i2s_dma_ch_output_info);
+        if (ret < 0) {
+            (void)dma_mgr_release(i2s_dma_ch_output);
+            i2s_dma_ch_output = NULL;
+        }
+    }
+    if (ret < 0) {
+        return ret;
+    }
+    i2s_output_dma_cfg.dst_req = i2s_dma_ch_output_info.request_id;
     bflb_dma_channel_init(i2s_dma_ch_output, &i2s_output_dma_cfg);
     bflb_dma_channel_irq_attach(i2s_dma_ch_output, i2s_output_dma_isr, NULL);
 
     for (uint8_t i = 0; i < CONFIG_SOLN_FBQ_AUD_PCM_REMOTE_NUM; i++) {
         output_dma_lli_pool[i].control.WORD = bflb_dma_feature_control(i2s_dma_ch_output, DMA_CMD_GET_LLI_CONTROL, 0);
     }
+    return 0;
 }
 #endif
 
@@ -437,7 +463,6 @@ static void i2s_init()
     /* mclk freq and gpio init */
     board_mclk_out_init();
 
-    audio_i2s = bflb_device_get_by_name("i2s0");
     /* i2s init */
     bflb_i2s_init(audio_i2s, &i2s_cfg);
 
@@ -454,14 +479,45 @@ static void i2s_init()
 /* audio task init */
 int soln_aud_external_codec_i2s_task_init(void)
 {
+    audio_i2s = bflb_device_get_by_name("i2s0");
+
     LOG_I("soln_aud_external_codec_i2s_task_init\r\n");
+
+    int ret = 0;
+#if IS_ENABLED(CONFIG_SOLN_AUD_I2S_IN_EN)
+    if (i2s_dma_ch_input) {
+        return -1;
+    }
+#endif
+#if IS_ENABLED(CONFIG_SOLN_AUD_I2S_OUT_EN)
+    if (i2s_dma_ch_output) {
+        return -1;
+    }
+#endif
+#if IS_ENABLED(CONFIG_SOLN_AUD_I2S_IN_EN)
+    ret = i2s_input_dma_init();
+    if (ret < 0) {
+        return ret;
+    }
+#endif
+#if IS_ENABLED(CONFIG_SOLN_AUD_I2S_OUT_EN)
+    ret = i2s_output_dma_init();
+    if (ret < 0) {
+#if IS_ENABLED(CONFIG_SOLN_AUD_I2S_IN_EN)
+        (void)dma_mgr_release(i2s_dma_ch_input);
+        i2s_dma_ch_input = NULL;
+#endif
+        return ret;
+    }
+#endif
+    (void)ret;
 
     /* i2s init */
     i2s_init();
 
 #if IS_ENABLED(CONFIG_SOLN_AUD_I2S_IN_EN)
     /* i2s input dma init */
-    i2s_input_dma_init();
+
 
     /* audio_record event */
     i2s_input_event_group = xEventGroupCreate();
@@ -473,7 +529,7 @@ int soln_aud_external_codec_i2s_task_init(void)
 
 #if IS_ENABLED(CONFIG_SOLN_AUD_I2S_OUT_EN)
     /* i2s output dma init */
-    i2s_output_dma_init();
+
 
     /* audio_play event */
     i2s_output_event_group = xEventGroupCreate();
@@ -484,6 +540,24 @@ int soln_aud_external_codec_i2s_task_init(void)
     if (fbq_output_open(soln_fbq_aud_pcm_remote(), &remote_pcm_output_i2s_id,
                         CONFIG_SOLN_FBQ_AUD_PCM_REMOTE_I2S_DEPTH,
                         SOLUTION_FBQ_TYPE_MASK_AUDIO_PCM_LOOPBACK) != FBQ_OK) {
+#if IS_ENABLED(CONFIG_SOLN_AUD_I2S_IN_EN)
+        vTaskDelete(i2s_input_resume_task_hd);
+        vEventGroupDelete(i2s_input_event_group);
+        bflb_dma_channel_stop(i2s_dma_ch_input);
+        ret = dma_mgr_release_timeout(i2s_dma_ch_input, 100000U);
+        if (ret < 0) {
+            printf("DMA release failed: %d\r\n", ret);
+            return ret;
+        }
+        i2s_dma_ch_input = NULL;
+#endif
+        vEventGroupDelete(i2s_output_event_group);
+        ret = dma_mgr_release_timeout(i2s_dma_ch_output, 100000U);
+        if (ret < 0) {
+            printf("DMA release failed: %d\r\n", ret);
+            return ret;
+        }
+        i2s_dma_ch_output = NULL;
         LOG_E("remote PCM I2S output subscription create failed\r\n");
         return -1;
     } else {

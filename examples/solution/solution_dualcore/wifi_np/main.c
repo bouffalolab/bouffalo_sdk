@@ -58,16 +58,10 @@ void app_wifi_entry(void *param)
 
 int main(void)
 {
-    board_init();
-
     uart1 = bflb_device_get_by_name("uart1");
     shell_init_with_task(uart1);
 
     xTaskCreate(app_wifi_entry, (char *)"init", 2048, NULL, 16, NULL);
 
-    vTaskStartScheduler();
-    while (1) {
-        // never here.
-    }
     return 0;
 }

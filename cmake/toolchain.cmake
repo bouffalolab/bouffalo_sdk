@@ -35,21 +35,11 @@ add_compile_definitions(BFLB_USE_PICOLIBC=1
                         __PICOLIBC_ERRNO_FUNCTION=__errno)
 message(STATUS "Use Picolibc TLS errno")
 
-# The SDK is built with a fixed GCC 14.3 toolchain. Keep the legacy-code
-# diagnostics visible without letting CONFIG_STRICT turn them into errors.
+# The SDK is built with a fixed GCC 14.3 toolchain. Deprecated-API diagnostics
+# stay visible without letting CONFIG_STRICT turn them into errors; every other
+# diagnostic is a hard error in strict builds.
 foreach(language C CXX)
     string(APPEND CMAKE_${language}_FLAGS_INIT
-           " -Wno-error=implicit-function-declaration"
-           " -Wno-error=int-conversion"
-           " -Wno-error=incompatible-pointer-types"
-           " -Wno-error=return-mismatch"
-           " -Wno-error=declaration-missing-parameter-type"
-           " -Wno-error=array-bounds"
-           " -Wno-error=stringop-overflow"
-           " -Wno-error=stringop-overread"
-           " -Wno-error=stringop-truncation"
-           " -Wno-error=format-overflow"
-           " -Wno-error=format-truncation"
            " -Wno-error=deprecated-declarations")
 endforeach()
 

@@ -503,9 +503,11 @@ typedef enum {
 #define ROM_APITABLE                ((uint32_t *)BFLB_LHAL_ROMAPI_TABLE)
 
 
+#if 0
 #define romapi_bflb_cam_init \
     ((void (*)(struct bflb_device_s *dev, const struct bflb_cam_config_s *config)) \
     ROM_APITABLE[BFLB_LHAL_ROMAPI_INDEX_bflb_cam_init])
+#endif
 
 #define romapi_bflb_cam_start \
     ((void (*)(struct bflb_device_s *dev)) \
@@ -1636,6 +1638,7 @@ typedef enum {
     ((int (*)(struct bflb_device_s *dev, uint32_t addr, const uint8_t *in, uint32_t len, uint8_t *out)) \
     ROM_APITABLE[BFLB_LHAL_ROMAPI_INDEX_bflb_sha_crc32_link_work])
 
+#if 0
 #define romapi_bflb_trng_read \
     ((int (*)(struct bflb_device_s *dev, uint8_t data[32])) \
     ROM_APITABLE[BFLB_LHAL_ROMAPI_INDEX_bflb_trng_read])
@@ -1643,6 +1646,7 @@ typedef enum {
 #define romapi_bflb_trng_readlen \
     ((int (*)(uint8_t *data, uint32_t len)) \
     ROM_APITABLE[BFLB_LHAL_ROMAPI_INDEX_bflb_trng_readlen])
+#endif
 
 #define romapi_bflb_group0_request_trng_access \
     ((int (*)(struct bflb_device_s *dev)) \

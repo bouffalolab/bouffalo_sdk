@@ -59,11 +59,14 @@
 
 void * pvPortMalloc( size_t xWantedSize )
 {
+    static const uint32_t heap_flags[] = {
+        MM_FLAG_HEAP_OCRAM_0, MM_FLAG_HEAP_WRAM_0, MM_FLAG_HEAP_PSRAM_0
+    };
     void * pvReturn;
 
     vTaskSuspendAll();
     {
-        pvReturn = kmalloc( xWantedSize, MM_FLAG_HEAP_OCRAM_0 );
+        pvReturn = kmalloc_prefer( xWantedSize, heap_flags, sizeof( heap_flags ) / sizeof( heap_flags[ 0 ] ) );
         traceMALLOC( pvReturn, xWantedSize );
     }
     ( void ) xTaskResumeAll();
@@ -93,3 +96,18 @@ void vPortFree( void * pv )
         ( void ) xTaskResumeAll();
     }
 }
+/*-----------------------------------------------------------*/
+
+#if defined( CONFIG_FREERTOS_STACK_FROM_OCRAM )
+
+    void * pvPortMallocStack( size_t xSize )
+    {
+        return kmalloc( xSize, MM_FLAG_HEAP_OCRAM_0 | MM_FLAG_ALIGN_CACHE );
+    }
+
+    void vPortFreeStack( void * pv )
+    {
+        kfree( pv );
+    }
+
+#endif /* CONFIG_FREERTOS_STACK_FROM_OCRAM */

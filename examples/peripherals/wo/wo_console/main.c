@@ -3,7 +3,6 @@
 
 int main(void)
 {
-    board_init();
     while (1) {
         static uint32_t i = 0;
         printf("i = %d\n", i++);

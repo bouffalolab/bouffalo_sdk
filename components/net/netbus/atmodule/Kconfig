@@ -16,6 +16,61 @@ config BLUETOOTH_APP
     help
       Enable Bluetooth support in the AT application.
 
+config ATMODULE_BLE_OTA
+    bool "BLE OTA AT commands"
+    depends on ATMODULE_V2_0 && BLUETOOTH_APP
+    default n
+    help
+      Enable ESP-AT BLE OTA commands backed by the Bouffalo OAD protocol.
+
+config ATMODULE_BLUFI
+    bool "BLE Wi-Fi provisioning AT command"
+    depends on ATMODULE_V2_0 && BLUETOOTH_APP
+    default n
+
+config ATMODULE_BT_CLASSIC
+    bool "Classic Bluetooth AT commands"
+    depends on ATMODULE_V2_0 && BLUETOOTH_APP
+    select BT_BREDR
+    default n
+
+config ATMODULE_BT_SPP
+    bool "Classic Bluetooth SPP AT commands"
+    depends on ATMODULE_BT_CLASSIC
+    select BT_SPP
+    default y
+
+config ATMODULE_BT_A2DP
+    bool "Classic Bluetooth A2DP AT commands"
+    depends on ATMODULE_BT_CLASSIC && ATMODULE_NETWORK && LWIP && POSIX && MBEDTLS
+    depends on !HTTP_CLIENT_NO_HTTPS
+    select BT_A2DP
+    select BT_AVRCP
+    select HTTP
+    select HTTP_CLIENT
+    select X509_CERTIFICATE_BUNDLE
+    select MULTIMEDIA
+    select PVMP3DEC
+    select SPEEXDSP
+    default n
+
+config ATMODULE_BT_A2DP_SINK
+    bool "Classic Bluetooth A2DP Sink audio output"
+    depends on ATMODULE_BT_A2DP
+    select BSP_AUDIO_CODEC
+    select BSP_AUDIO_PLAYER
+    default y
+    help
+      Enable the Sink role and local audio output. Disable for a Source-only
+      build on platforms without an audio output or with limited RAM.
+
+config ATMODULE_BLE_HID
+    bool "BLE HID AT commands"
+    depends on ATMODULE_V2_0 && BLUETOOTH_APP && BLE_HOGP_DEVICE
+    default n
+    help
+      Enable the BLE HID profile initialization and input report commands.
+
 choice
     prompt "AT module transport"
     default ATMODULE_UART
@@ -85,6 +140,31 @@ config ATMODULE_HTTP
     help
       Enable AT HTTP client commands.
 
+config ATMODULE_WEBSOCKET
+    bool "WebSocket commands"
+    depends on ATMODULE_NETWORK && LWIP && POSIX && MBEDTLS
+    select HTTP
+    select MULTIMEDIA
+    select XWEBSOCKET
+    help
+      Enable the AT 2.0 WebSocket client commands.
+
+config AT_CIPDOMAIN_MAX_IP
+    int "Maximum IP addresses returned by AT+CIPDOMAIN"
+    depends on ATMODULE_NETWORK && LWIP
+    range 1 16
+    default 4
+    help
+      Maximum number of distinct addresses returned by AT+CIPDOMAIN
+      when show_all_ip is enabled.
+
+config AT_MDNS_ENABLE
+    bool "AT mDNS commands"
+    depends on ATMODULE_NETWORK && LWIP
+    select MDNS
+    help
+      Enable mDNS service advertising and PTR, TXT, SRV, A and AAAA queries.
+
 config ATMODULE_MQTT
     bool "MQTT commands"
     depends on ATMODULE_NETWORK
@@ -93,6 +173,7 @@ config ATMODULE_MQTT
 
 config ATMODULE_BASE
     bool "Base module"
+    select MM_ENABLE_MIN_FREE_TRACKING if ATMODULE_V2_0
     help
       Enable the AT base command set.
 
@@ -135,6 +216,7 @@ config ATMODULE_GPIO
 config ATMODULE_CHIP_TEMP
     bool "Chip temperature command"
     depends on ATMODULE_BASE
+    select VSNPRINTF_FLOAT
     default n
     help
       Enable the AT+TEMP command.
@@ -161,6 +243,10 @@ config ATMODULE_MINIDUMP
     depends on ATMODULE_BASE
     help
       Enable AT minidump retrieval commands.
+
+if ATMODULE_V2_0
+rsource "at_core/v2.0/Kconfig"
+endif
 
 endmenu
 

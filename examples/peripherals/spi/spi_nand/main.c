@@ -183,7 +183,6 @@ done:
 
 int main(void)
 {
-    board_init();
     board_spi0_gpio_init();
 
 #if defined(CONFIG_FREERTOS) && CONFIG_FREERTOS
@@ -191,11 +190,8 @@ int main(void)
         printf("Cannot create NAND task\r\n");
         return 1;
     }
-    vTaskStartScheduler();
 #else
     run_example(NULL);
 #endif
-
-    while (1) {
-    }
+    return 0;
 }

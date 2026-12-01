@@ -92,7 +92,6 @@ int main(void)
         .framebuffer_addr = 0,
     };
 
-    board_init();
     board_dpi_gpio_init();
 
     dpi = bflb_device_get_by_name(BFLB_NAME_DPI);

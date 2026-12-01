@@ -1,5 +1,5 @@
 #include "bflb_flash.h"
-#include "bflb_dma.h"
+#include "dma_mgr.h"
 #include "board.h"
 
 
@@ -10,7 +10,7 @@
 static ATTR_NOCACHE_NOINIT_RAM_SECTION uint8_t dst_buffer[DMA_BUFFER_LENGTH];
 static uint8_t write_buf[DMA_BUFFER_LENGTH];
 static uint8_t dma_tc_flag0 = 0;
-struct bflb_device_s *dma0_ch0;
+struct bflb_device_s *dma_channel;
 static uint64_t start_time;
 
 struct bflb_dma_channel_lli_pool_s lli[1]; /* max trasnfer size 4064 * 1 */
@@ -75,21 +75,21 @@ static uint8_t dst_width[] = {
     DMA_DATA_WIDTH_32BIT,
 };
 
-#if defined(BL618DG)
 static uint8_t dma_config_supported(struct bflb_device_s *dma_ch,
                                     struct bflb_dma_channel_config_s *config)
 {
-    uint8_t max_burst_bytes = 16;
+    dma_mgr_caps_t caps;
+    if (dma_mgr_get_caps(dma_ch, &caps) < 0) {
+        return 0;
+    }
     uint8_t src_burst_shift = config->src_burst_count ? config->src_burst_count + 1 : 0;
     uint8_t dst_burst_shift = config->dst_burst_count ? config->dst_burst_count + 1 : 0;
     uint32_t src_burst_bytes = (1U << config->src_width) << src_burst_shift;
     uint32_t dst_burst_bytes = (1U << config->dst_width) << dst_burst_shift;
 
-    if (dma_ch->idx == 1 && dma_ch->sub_idx < 2) {
-        max_burst_bytes = 128;
-    }
-
-    if (src_burst_bytes > max_burst_bytes || dst_burst_bytes > max_burst_bytes) {
+    if (!(caps.width_mask & (1U << config->src_width)) ||
+        !(caps.width_mask & (1U << config->dst_width)) ||
+        src_burst_bytes > caps.max_burst_bytes || dst_burst_bytes > caps.max_burst_bytes) {
         printf("skip: burst bytes exceed dma%u_ch%u limit\r\n",
                dma_ch->idx, dma_ch->sub_idx);
         return 0;
@@ -97,9 +97,8 @@ static uint8_t dma_config_supported(struct bflb_device_s *dma_ch,
 
     return 1;
 }
-#endif
 
-void dma0_ch0_isr(void *arg)
+void dma_channel_isr(void *arg)
 {
     printf("cost time:%d us\r\n", (uint32_t)(bflb_mtimer_get_time_us() - start_time));
     dma_tc_flag0++;
@@ -108,7 +107,6 @@ void dma0_ch0_isr(void *arg)
 
 int main(void)
 {
-    board_init();
     for (uint16_t i = 0; i < DMA_BUFFER_LENGTH; i++) {
         write_buf[i] = (i & 0xff) + i / 256;
     }
@@ -119,7 +117,12 @@ int main(void)
     /* write flash data */
     bflb_flash_write(FLASH_RW_START_ADDR, write_buf, sizeof(write_buf)); /* FLASH_XIP_BASE - 0x2000 + 0x00010000 */
 
-    dma0_ch0 = bflb_device_get_by_name("dma0_ch0");
+    const dma_mgr_request_t request_dma_channel = { .periph = NULL };
+    int ret_dma_channel = dma_mgr_request(&request_dma_channel, &dma_channel);
+    if (ret_dma_channel < 0) {
+        printf("DMA allocation failed: %d\r\n", ret_dma_channel);
+        return ret_dma_channel;
+    }
 
     struct bflb_dma_channel_config_s config;
 
@@ -137,15 +140,13 @@ int main(void)
         config.src_width = src_width[i];
         config.dst_width = dst_width[i];
 
-#if defined(BL618DG)
-        if (!dma_config_supported(dma0_ch0, &config)) {
+        if (!dma_config_supported(dma_channel, &config)) {
             continue;
         }
-#endif
 
-        bflb_dma_channel_init(dma0_ch0, &config);
+        bflb_dma_channel_init(dma_channel, &config);
 
-        bflb_dma_channel_irq_attach(dma0_ch0, dma0_ch0_isr, NULL);
+        bflb_dma_channel_irq_attach(dma_channel, dma_channel_isr, NULL);
 
         struct bflb_dma_channel_lli_transfer_s transfers[1];
 
@@ -153,10 +154,10 @@ int main(void)
         transfers[0].dst_addr = (uint32_t)dst_buffer;
         transfers[0].nbytes = DMA_BUFFER_LENGTH - DMA_FLASH_ADDR_OFFSET;
 
-        bflb_dma_channel_lli_reload(dma0_ch0, lli, 1, transfers, 1);
+        bflb_dma_channel_lli_reload(dma_channel, lli, 1, transfers, 1);
 
         start_time = bflb_mtimer_get_time_us();
-        bflb_dma_channel_start(dma0_ch0);
+        bflb_dma_channel_start(dma_channel);
         while (dma_tc_flag0 != 1) {
             bflb_mtimer_delay_ms(1);
         }
@@ -169,6 +170,14 @@ int main(void)
             }
         }
     }
+
+    bflb_dma_channel_stop(dma_channel);
+    int dma_release_ret = dma_mgr_release_timeout(dma_channel, 100000U);
+    if (dma_release_ret < 0) {
+        printf("DMA release failed: %d\r\n", dma_release_ret);
+        return dma_release_ret;
+    }
+    dma_channel = NULL;
 
     printf("flash dam case success\r\n");
     while (1) {

@@ -38,7 +38,9 @@
 #if defined(BFLB_BLE)
 #include "mesh_settings.h"
 #ifdef CONFIG_BT_SETTINGS
-#if defined(CONFIG_BT_SETTINGS)
+#if defined(CONFIG_IOT_SDK)
+#include "easyflash.h"
+#else
 #include "lfs_kv.h"
 #endif
 #endif
@@ -2595,7 +2597,11 @@ static ssize_t mesh_settings_read_cb(void *cb_arg, void *data, size_t data_len)
 	const char *key_name = (const char *)cb_arg;
 	size_t read_len, tot_len;
 
+#if defined(CONFIG_IOT_SDK)
+	read_len = ef_get_env_blob(key_name, data, data_len, &tot_len);
+#else
 	read_len = lfs_kv_get_blob(key_name, data, data_len, &tot_len);
+#endif
 	if (read_len == tot_len) {
 		BT_DBG("read data[%s]", bt_hex(data, data_len));
 		return read_len;
@@ -2606,11 +2612,23 @@ static ssize_t mesh_settings_read_cb(void *cb_arg, void *data, size_t data_len)
 }
 
 /* Added by bouffalo */
+#if defined(CONFIG_IOT_SDK)
+static bool setting_env_cb(env_node_obj_t env, void *arg1, void *arg2)
+#else
 static lfs_kv_err_t setting_env_cb(const char *key_name, void *arg)
+#endif /* CONFIG_IOT_SDK */
 {
+#if defined(CONFIG_IOT_SDK)
+	if (!(env->crc_is_ok && env->status == ENV_WRITE)) {
+		return false;
+	}
+	const char *key_name = env->name;
+	int key_name_len = env->name_len;
+	char *pname, name[EF_ENV_NAME_MAX + 1];
+#else
 	int key_name_len = strlen(key_name);
-	
-	char *pname, name[LFS_KV_KEY_MAX+1];
+	char *pname, name[LFS_KV_KEY_MAX + 1];
+#endif /* CONFIG_IOT_SDK */
 	const char* next;
 
 	pname = name;
@@ -2620,11 +2638,19 @@ static lfs_kv_err_t setting_env_cb(const char *key_name, void *arg)
 
 	/* Check mesh index*/
 	if(0 != memcmp(pname, MESH_SETTINGS_DIR, strlen(MESH_SETTINGS_DIR))){
+#if defined(CONFIG_IOT_SDK)
+		return EF_NO_ERR;
+#else
 		return LFS_KV_OK;
+#endif
 	}
 	pname += strlen(MESH_SETTINGS_DIR);
 	if(*pname != '/'){
+#if defined(CONFIG_IOT_SDK)
+		return EF_NO_ERR;
+#else
 		return LFS_KV_OK;
+#endif
 	}
 	pname += 1;
 
@@ -2645,14 +2671,21 @@ static lfs_kv_err_t setting_env_cb(const char *key_name, void *arg)
 			break;
 		}
 	}
+#if defined(CONFIG_IOT_SDK)
+	return EF_NO_ERR;
+#else
 	return LFS_KV_OK;
+#endif
 }
-
 
 /* Added by bouffalo */
 void load_mesh_setting(void)
 {
+#if defined(CONFIG_IOT_SDK)
+	ef_print_env_cb(setting_env_cb);
+#else
 	lfs_kv_foreach(setting_env_cb, NULL);
+#endif
 }
 #endif /* CONFIG_BT_SETTINGS */
 

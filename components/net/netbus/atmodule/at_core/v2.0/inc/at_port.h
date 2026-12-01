@@ -19,6 +19,7 @@ const at_device_ops *at_devops_get(void);
 int at_port_init(void);
 
 /* TX/RX pin -1 leaves the pin unconfigured. */
+int at_port_is_uart1(void);
 int at_port_uart_config_set(int port, int baudrate, int tx_pin, int rx_pin);
 
 void at_port_deep_sleep(uint32_t sleep_time_ms);

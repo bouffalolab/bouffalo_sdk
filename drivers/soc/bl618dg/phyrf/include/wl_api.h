@@ -94,10 +94,10 @@ struct wl_param_tcal_t
 
 struct wl_param_pwrcal_t
 {
-    int8_t      channel_pwrcomp_wlan[NUM_WLAN_CHANNELS];
-    int8_t      channel_lp_pwrcomp_wlan[NUM_WLAN_CHANNELS]; // power compensation at low power mode
-    int8_t      channel_5g_pwrcomp_wlan[8];
-    int8_t      channel_5g_lp_pwrcomp_wlan[8]; // power compensation at low power mode
+    int8_t      channel_pwrcomp_wlan[14];
+    int8_t      channel_lp_pwrcomp_wlan[14]; // power compensation at low power mode
+    int8_t      channel_5g_pwrcomp_wlan[28]; // BW20MHz 中心频率（28个）
+    int8_t      channel_5g_lp_pwrcomp_wlan[28]; // power compensation at low power mode
     int8_t      channel_pwrcomp_bz[NUM_BZ_CH_PWRCOMP];
     int8_t      channel_lp_pwrcomp_bz[NUM_BZ_CH_PWRCOMP];
     int8_t      channel_pwrcomp_bz_only[NUM_BZ_CH_PWRCOMP];
@@ -147,6 +147,15 @@ struct wl_efuse_t
     uint8_t     iptat_code;
     uint8_t     icx_code;
     int8_t      Temperature_MP; // temperature of Tsensor while power cal at production line
+    uint8_t     stand_alone_ble_lp_only_en; //* stand_alone_ble_lp_only_en=1 : enable standalone-ble rf and save about 2mA current, but disable standalone-btclassic
+};
+
+struct wl_spdt_t
+{
+    // io_odd = 0xdeadbeef and io_even = 0xdeadbeef: standalone-bz has independent antenna
+    // others: standalone-bz share the antenna of wifi 2g
+    uint32_t    io_odd; // address of gpio for spdt（奇）
+    uint32_t    io_even; // address of gpio for spdt（偶）
 };
 
 struct wl_param_tcap_t
@@ -174,6 +183,7 @@ struct wl_param_t
     struct wl_param_pwrcal_t     pwrcal;          // multi source driven (efuse/flash/dts...)
     struct wl_param_pwrlimit_t   pwrlim[NUM_WLAN_CHANNELS];
     struct wl_efuse_t            ef;
+    struct wl_spdt_t             spdt;
     struct wl_param_tcap_t       tcap;
     struct wl_param_spur_rules_t spur_rules[NUM_WLAN_CHANNELS];
     uint8_t                      spur_rules_en[NUM_WLAN_CHANNELS];
@@ -354,12 +364,6 @@ void wl_rf_temp_optimize(int16_t temperature); // rf optimize for temperature
 
 // config for rf 
 
-// DUAL_ANT_RF_EN = 1: 2 ANT, standalone-bz rf and combo-bz rf have each independent antenna
-// DUAL_ANT_RF_EN = 0: 1 ANT, standalone-bz rf and combo-bz rf share the antenna
-#ifndef DUAL_ANT_RF_EN
-#define DUAL_ANT_RF_EN (0)
-#endif
-
 
 // *BZ_STAND_ALONE_RF_EN=1 : standalone-bz rf and combo-bz rf both enable
 // *BZ_STAND_ALONE_RF_EN=0 : disable stand-alone bz rf, only enable combo-bz rf
@@ -367,11 +371,6 @@ void wl_rf_temp_optimize(int16_t temperature); // rf optimize for temperature
 #define BZ_STAND_ALONE_RF_EN (1)
 #endif
 
-
-// *STAND_ALONE_BLE_LP_ONLY_EN=1 : enable standalone-ble rf and save about 2mA current, but disable standalone-btclassic
-#ifndef STAND_ALONE_BLE_LP_ONLY_EN
-#define STAND_ALONE_BLE_LP_ONLY_EN (0)
-#endif
 
 // if build the LPFW, please define 1 
 #ifndef LPFW_CFG_RF

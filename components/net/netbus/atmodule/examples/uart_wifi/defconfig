@@ -1,5 +1,4 @@
-#CONFIG_WL80211              =y
-
+# The full UART command set uses FHOST on Wi-Fi 6 targets.
 ifneq ($(CONFIG_WL80211),y)
 CONFIG_ATMODULE_WIFI_AP   =y
 CONFIG_ATMODULE_FULL_FEAT =y
@@ -17,6 +16,12 @@ endif
 -include $(SDK_DEMO_PATH)/../at_defconfig
 
 CONFIG_ATMODULE_UART        =y
+
+ifeq ($(BOARD),bl616dk)
+CONFIG_ATMODULE_DRIVERS     =y
+endif
+
+CONFIG_MBEDTLS_CIPHER_CCM_ENABLED =y
 
 CONFIG_MQTT                 =y
 CONFIG_HTTP                 =y
@@ -38,3 +43,9 @@ CONFIG_POST_BUILDS_CONCAT_WITH_LP_FW =y
 CONFIG_CLOCK_SOURCE_EF_PARAM         =n
 endif
 endif
+
+# FreeRTOS kernel settings
+CONFIG_FREERTOS_TIMER_QUEUE_LENGTH = 6
+CONFIG_FREERTOS_TLS_POINTERS = 1
+CONFIG_FREERTOS_TLS_DELETE_CALLBACKS = y
+CONFIG_FREERTOS_GET_IDLE_TASK_HANDLE = y

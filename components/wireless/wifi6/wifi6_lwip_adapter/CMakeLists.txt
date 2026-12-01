@@ -20,6 +20,5 @@ if (CONFIG_WIFI_MAT)
     endif()
 endif()
 sdk_add_include_directories(include)
-sdk_add_include_directories(.)
 
 sdk_add_compile_definitions(-DPLATFORM_PRIVDE_ERRNO)

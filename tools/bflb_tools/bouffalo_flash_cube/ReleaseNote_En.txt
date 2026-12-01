@@ -1,4 +1,15 @@
 
+= Release 1.4.5 =
+Released: 2026-11
+
+== FlashCube ==
+Features:
+1. Add the reboot uart function.
+2. Add JLink and OpenOCD interface for BL618DG.
+3. Support configuring tx size in the configuration file.
+4. Add version information to the log file.
+
+
 = Release 1.4.4 =
 Released: 2026-09
 

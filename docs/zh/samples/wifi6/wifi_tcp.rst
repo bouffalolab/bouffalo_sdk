@@ -15,7 +15,7 @@ none
 Software Implementation
 -----------------------------
 
-For more detailed code, please refer to examples/wifi/sta/wifi_tcp
+For more detailed code, please refer to examples/wifi/wifi_sta/tcp
 
 Compile and Program
 -----------------------------
@@ -24,7 +24,7 @@ Compile and Program
 
 .. code-block:: bash
 
-    $ cd examples/wifi/sta/wifi_tcp
+    $ cd examples/wifi/wifi_sta
     $ make
 
 - Program

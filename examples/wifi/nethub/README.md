@@ -65,7 +65,7 @@ Important options:
   - config symbol names use `PROFILE`; use SDIO-only, USB-only, or the dual profile option on BL616 and BL618DG
 - `CONFIG_WL80211=y`
   - use the `wl80211` Wi-Fi backend
-- `CONFIG_WL80211` unset
+- `CONFIG_FHOST=y`
   - use the default `fhost` Wi-Fi backend
 - `CONFIG_NETHUB_CTRLCHANNEL_USE_ATMODULE=y`
   - enable the optional example AT control solution

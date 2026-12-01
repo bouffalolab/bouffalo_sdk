@@ -13,6 +13,32 @@ extern __thread int errno;
 #include "backtrace.h"
 #endif
 
+#if defined(CONFIG_FREERTOS_RUN_TIME_STATS_CYCLE)
+uint64_t freertos_run_time_cycle_count(void)
+{
+#if __riscv_xlen == 32
+    uint32_t high, low, high_after;
+
+    do {
+        __asm__ volatile("rdcycleh %0" : "=r"(high));
+        __asm__ volatile("rdcycle %0" : "=r"(low));
+        __asm__ volatile("rdcycleh %0" : "=r"(high_after));
+    } while (high != high_after);
+
+    return ((uint64_t)high << 32) | low;
+#else
+    uint64_t cycles;
+    __asm__ volatile("rdcycle %0" : "=r"(cycles));
+    return cycles;
+#endif
+}
+
+void freertos_reset_run_time_cycle_count(void)
+{
+    __asm__ volatile("csrw mcycle, zero");
+}
+#endif
+
 __attribute__((weak)) void vAssertCalled(void)
 {
 #if defined(CONFIG_BACKTRACE)

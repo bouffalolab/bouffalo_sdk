@@ -1340,6 +1340,11 @@ static u8_t write_cb(const struct bt_gatt_attr *attr, void *user_data)
 	}
 	#endif /* BFLB_BLE_PATCH_SIGNED_WRITE */
 
+	/* Distinguish committed queued fragments from ordinary writes. */
+	if (data->req == BT_ATT_OP_EXEC_WRITE_REQ) {
+		flags |= BT_GATT_WRITE_FLAG_EXECUTE;
+	}
+
 	/* Write attribute value */
 	write = attr->write(data->conn, attr, data->value, data->len,
 			    data->offset, flags);

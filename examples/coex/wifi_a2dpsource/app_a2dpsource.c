@@ -21,6 +21,7 @@
 
 #include <byteorder.h>
 #include <bluetooth.h>
+#include <atomic.h>
 #include <hci_host.h>
 #include <l2cap.h>
 #include <l2cap_internal.h>
@@ -38,6 +39,10 @@
 
 struct bt_br_discovery_result result[10] = { 0 };
 
+#if defined(CONFIG_BT_A2DP) || defined(CONFIG_BT_AVRCP)
+static atomic_t stream_paused = ATOMIC_INIT(1);
+#endif
+
 static TaskHandle_t g_btinittask_hdl __attribute__((unused)) = NULL;
 
 #ifdef CONFIG_BT_A2DP
@@ -45,15 +50,15 @@ struct k_thread media_transport;
 static void a2dp_chain(struct bt_conn *conn, uint8_t state);
 static void a2dp_stream(uint8_t state);
 static void a2dp_start_cfm(void);
+static void a2dp_suspend_cfm(void);
 static bool media_task_create = false;
 
 static struct a2dp_callback a2dp_callbacks =
 {
     .chain = a2dp_chain,
     .stream = a2dp_stream,
-#ifdef CONFIG_BT_A2DP_SOURCE
     .start_cfm = a2dp_start_cfm,
-#endif
+    .suspend_cfm = a2dp_suspend_cfm,
 };
 #endif
 
@@ -68,8 +73,6 @@ static void avrcp_handle_stop(void);
 static void avrcp_handle_pause(void);
 static void avrcp_handle_next(void);
 static void avrcp_handle_previous(void);
-static bool stream_pause = false;
-
 struct avrcp_pth_handler {
 	uint8_t op;
 	void (*func) (void);
@@ -104,22 +107,28 @@ static struct bt_conn_cb conn_callbacks = {
     .disconnected = bredr_disconnected,
 };
 
-static void br_a2dp_init(void)
+static int br_a2dp_init(void)
 {
     if(init){
         printf("bredr has initialized\n");
-        return;
+        return 0;
     }
     default_conn = NULL;
     bt_conn_cb_register(&conn_callbacks);
 #ifdef CONFIG_BT_A2DP
     a2dp_cb_register(&a2dp_callbacks);
+    int err = bt_a2dp_register(BT_A2DP_SOURCE);
+    if (err) {
+        printf("Failed to register A2DP Source: %d\n", err);
+        return err;
+    }
 #endif
 #ifdef CONFIG_BT_AVRCP
     avrcp_cb_register(&avrcp_callbacks);
 #endif
     init = true;
     printf("bredr init successfully\n");
+    return 0;
 }
 static void bredr_connected(struct bt_conn *conn, u8_t err)
 {
@@ -226,10 +235,10 @@ static void a2dp_chain(struct bt_conn *conn, uint8_t state)
 
     if (state == BT_A2DP_CHAIN_CONNECTED) {
         printf("a2dp connected. \n");
-        stream_pause = false;
+        atomic_set(&stream_paused, 1);
     } else if (state == BT_A2DP_CHAIN_DISCONNECTED) {
         printf("a2dp disconnected. \n");
-        stream_pause = true;
+        atomic_set(&stream_paused, 1);
     }
 }
 
@@ -238,21 +247,25 @@ static void a2dp_stream(uint8_t state)
     printf("%s, state: %d \n", __func__, state);
 
     if (state == BT_A2DP_STREAM_START) {
+        atomic_set(&stream_paused, 0);
         printf("a2dp play. \n");
     } else if (state == BT_A2DP_STREAM_SUSPEND) {
+        atomic_set(&stream_paused, 1);
         printf("a2dp stop. \n");
     }
 }
 
-#ifdef CONFIG_BT_A2DP_SOURCE
 static void media_thread(void *args)
 {
    while (1) {
-        if(stream_pause == false) {
+        if (!atomic_get(&stream_paused)) {
             int err;
             err = bt_a2dp_send_media(audio_buf, audio_buf_size);
-            if (err) {
+            if (err && err != -ENOTCONN) {
                 printf("send media fail %d\r\n", err);
+            }
+            if (err) {
+                vTaskDelay(1);
             }
         } else {
             vTaskDelay(1);
@@ -265,6 +278,7 @@ static void media_thread(void *args)
 static void a2dp_start_cfm()
 {
    printf("%s \n", __func__);
+   atomic_set(&stream_paused, 0);
    if (!media_task_create)
    {
       k_thread_create(&media_transport,
@@ -276,7 +290,11 @@ static void a2dp_start_cfm()
       media_task_create = true;  
    }
 }
-#endif
+
+static void a2dp_suspend_cfm(void)
+{
+    atomic_set(&stream_paused, 1);
+}
 #endif
 
 
@@ -286,9 +304,7 @@ static void avrcp_chain(struct bt_conn *conn, uint8_t state)
     printf("%s, conn: %p \n", __func__, conn);
 
     if (state == BT_AVRCP_CHAIN_CONNECTED) {
-        #ifdef CONFIG_BT_A2DP_SOURCE
         avrcp_send_volume_notification(NULL);
-        #endif
         printf("avrcp connected. \n");
     } else if (state == BT_AVRCP_CHAIN_DISCONNECTED) {
         printf("avrcp disconnected. \n");
@@ -336,7 +352,6 @@ static void avrcp_passthrough_handler(uint8_t released, uint8_t option_id)
 static void avrcp_handle_play(void)
 {
     printf("%s\r\n",__func__);
-    stream_pause = false;
 }
 
 static void avrcp_handle_stop(void)
@@ -347,7 +362,7 @@ static void avrcp_handle_stop(void)
 static void avrcp_handle_pause(void)
 {
     printf("%s\r\n",__func__);
-    stream_pause = true;
+    atomic_set(&stream_paused, 1);
 }
 
 static void avrcp_handle_next(void)
@@ -496,8 +511,7 @@ int cmd_bt(int argc, char **argv)
     }
 
     if (strcmp(argv[1], "init") == 0) {
-        br_a2dp_init();
-        return 0;
+        return br_a2dp_init();
     } else if (strcmp(argv[1], "scan") == 0) {
         return bt_a2dp_scan();
     } else if (strcmp(argv[1], "connect") == 0) {

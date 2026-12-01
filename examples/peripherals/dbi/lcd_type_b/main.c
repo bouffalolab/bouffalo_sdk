@@ -266,7 +266,6 @@ int main(void)
     uint16_t phase = 0;
     int ret;
 
-    board_init();
     LOG_I("DBI Type B display demo\r\n");
 
 #if defined(CONFIG_DISPLAY_DEFAULT_MODULE_ST7796_320X480)

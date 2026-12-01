@@ -1,6 +1,6 @@
 #include "bflb_adc_v3.h"
 #include "bflb_mtimer.h"
-#include "bflb_dma.h"
+#include "dma_mgr.h"
 #include "board.h"
 
 struct bflb_adc_channel_s chan[] = {
@@ -23,6 +23,7 @@ struct bflb_adc_channel_s chan[] = {
 };
 
 struct bflb_device_s *dma;
+static dma_mgr_periph_info_t dma_info;
 struct bflb_device_s *adc;
 __attribute__((aligned(32))) uint32_t raw_data[16];
 struct bflb_adc_result_s result;
@@ -37,7 +38,6 @@ void dma_isr(void *arg)
 
 int main(void)
 {
-    board_init();
     board_adc_gpio_init();
 
     adc = bflb_device_get_by_name("adc_v3_0");
@@ -61,10 +61,21 @@ int main(void)
     bflb_adc_feature_control(adc, ADC_CMD_SET_FIFO_THRESHOLD, ADC_FIFO_THRESHOLD_4);
     bflb_adc_link_rxdma(adc, true);
 
-    dma = bflb_device_get_by_name("dma0_ch0");
+    const dma_mgr_request_t request_dma = { .periph = adc, .event = DMA_MGR_EVENT_RX };
+    int ret_dma = dma_mgr_request(&request_dma, &dma);
+    if (ret_dma == 0) {
+        ret_dma = dma_mgr_get_periph_info(dma, &dma_info);
+        if (ret_dma < 0) {
+            (void)dma_mgr_release(dma);
+            dma = NULL;
+        }
+    }
+    if (ret_dma < 0) {
+        printf("DMA allocation failed: %d\r\n", ret_dma);
+        return ret_dma;
+    }
     struct bflb_dma_channel_config_s config;
     config.direction = DMA_PERIPH_TO_MEMORY;
-    config.src_req = DMA_REQUEST_ADC0;
     config.dst_req = DMA_REQUEST_NONE;
     config.src_addr_inc = DMA_ADDR_INCREMENT_DISABLE;
     config.dst_addr_inc = DMA_ADDR_INCREMENT_ENABLE;
@@ -72,10 +83,11 @@ int main(void)
     config.dst_burst_count = DMA_BURST_INCR4;
     config.src_width = DMA_DATA_WIDTH_32BIT;
     config.dst_width = DMA_DATA_WIDTH_32BIT;
+    config.src_req = dma_info.request_id;
     bflb_dma_channel_init(dma, &config);
     bflb_dma_channel_irq_attach(dma, dma_isr, NULL);
     struct bflb_dma_channel_lli_transfer_s transfers[1];
-    transfers[0].src_addr = (uint32_t)DMA_ADDR_ADC0_RDR;
+    transfers[0].src_addr = (uint32_t)dma_info.fifo_addr;
     transfers[0].dst_addr = (uint32_t)raw_data;
     transfers[0].nbytes = sizeof(raw_data);
     bflb_dma_channel_lli_reload(dma, lli, 1, transfers, 1);
@@ -84,6 +96,14 @@ int main(void)
     bflb_adc_start_conversion(adc);
     while (dma_tc_flag == 0);
     bflb_adc_stop_conversion(adc);
+    bflb_dma_channel_stop(dma);
+    int dma_release_ret = dma_mgr_release_timeout(dma, 100000U);
+    if (dma_release_ret < 0) {
+        printf("DMA release failed: %d\r\n", dma_release_ret);
+        return dma_release_ret;
+    }
+    dma = NULL;
+
     bflb_l1c_dcache_invalidate_range(raw_data, sizeof(raw_data));
     for (int i = 0; i < sizeof(chan) / sizeof(chan[0]); i++) {
         bflb_adc_parse_result(adc, &raw_data[i], &result, 1);

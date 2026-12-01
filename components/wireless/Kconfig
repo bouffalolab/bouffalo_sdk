@@ -4,6 +4,13 @@
 
 menu "Wireless"
 
+config WIFI
+    bool "Wi-Fi stack"
+    depends on CHIP = "bl602" || CHIP = "bl616" || CHIP = "bl616cl" || CHIP = "bl618dg"
+    default n
+    help
+      Enable the default Wi-Fi stack for the selected chip.
+
 config WIFI4
     bool "Wi-Fi 4 stack"
     select FREERTOS
@@ -11,6 +18,8 @@ config WIFI4
     select RF
     select MBEDTLS
     select DHCPD
+    select TLSF
+    default y if WIFI && CHIP = "bl602"
     default n
     help
       Build and automatically initialize the Wi-Fi 4 protocol stack through
@@ -19,11 +28,34 @@ config WIFI4
 config WIFI6
     bool "Wi-Fi 6 stack"
     select FREERTOS
+    select LWIP
     select RF
-    default n
+    select MBEDTLS
+    select DHCPD
+    select TLSF
+    default y if WIFI && !WIFI4
     help
-      Build the Wi-Fi 6 MAC software. FHOST is the default host backend;
-      enabling a host backend automatically initializes Wi-Fi through SYSINIT.
+      Build the Wi-Fi 6 MAC software and initialize the selected host backend
+      through SYSINIT.
+
+config WIFI_CRYPTO_HW_ACCEL
+    bool "Enable Wi-Fi crypto hardware acceleration"
+    depends on CHIP != "bl602" && WIFI
+    select MBEDTLS_AES_USE_HW
+    select MBEDTLS_BIGNUM_USE_HW
+    select MBEDTLS_ECC_USE_HW
+    select MBEDTLS_SHA1_USE_HW
+    select MBEDTLS_SHA256_USE_HW
+    select MBEDTLS_SHA512_USE_HW
+    default y
+
+config WIFI_SYSLOG_VERBOSE
+    bool "Some syslog value verbose, some cost"
+    depends on WIFI
+    select VSNPRINTF_FLOAT
+    select VSNPRINTF_FLOAT_EX
+    select VSNPRINTF_LONG_LONG
+    default y
 
 config WIFI_VERBOSITY_DEFAULT
     int "Wi-Fi MAC automatic output verbosity"
@@ -36,19 +68,25 @@ config WIFI_VERBOSITY_DEFAULT
       The wifi_verbosity command changes this threshold until reboot.
       Command results and explicit diagnostic queries are not filtered.
 
+choice WIFI6_HOST_BACKEND
+    prompt "Wi-Fi 6 host backend"
+    depends on WIFI6
+    default FHOST
+
+config FHOST
+    bool "Wi-Fi 6 FHOST interface"
+    help
+      Build and automatically initialize the FHOST Wi-Fi management and
+      data-path implementation. Applications only provide Wi-Fi policy.
+
 config WL80211
     bool "WL80211 Wi-Fi interface"
-    depends on WIFI6
     select BL_WPA_SUPPLICANT
-    select FREERTOS
-    select LWIP
-    select RF
-    select MBEDTLS
-    select DHCPD
-    default n
     help
       Build and automatically initialize the WL80211 Wi-Fi management and
-      data-path implementation. Applications only provide Wi-Fi policy.
+      data-path implementation.
+
+endchoice
 
 config LMAC154
     bool "IEEE 802.15.4 MAC"
@@ -81,6 +119,9 @@ config MACSW_BGA
 
 config MACSW_P2P
     bool "Wi-Fi Direct (P2P)"
+    help
+      Select the P2P MACSW profile and enable Wi-Fi Direct support in FHOST
+      and its supplicant. UNSINGLE_MAC_ADDR defaults to y with this profile.
 
 config MACSW_WFA
     bool "Wi-Fi Alliance certification"
@@ -142,20 +183,6 @@ config BL_WPA_SUPPLICANT
     help
       Build the standalone Bouffalo WPA supplicant component.
 
-config FHOST
-    bool "Wi-Fi 6 FHOST interface"
-    depends on WIFI6
-    select FREERTOS
-    select LWIP
-    select RF
-    select MBEDTLS
-    select DHCPD
-    default y if WIFI6 && !WL80211
-    default n
-    help
-      Build and automatically initialize the FHOST Wi-Fi management and
-      data-path implementation. Applications only provide Wi-Fi policy.
-
 # Four-address WDS. One FHOST interface has one wireless peer so both Ethernet endpoint MACs are kept.
 # WIFI_WDS has no prompt. CONFIG_WIFI_WDS=n and "# CONFIG_WIFI_WDS is not set"
 # do not turn off libfhost_*_bridge.a; default y applies while MACSW_SELECT is
@@ -168,9 +195,8 @@ config WIFI_WDS
     default y if MACSW_BRIDGE
     default n
     help
-      Internal switch for the bridge FHOST library. It follows
-      MACSW_SELECT="bridge" the same way WIFI_P2P follows "p2p", and it has
-      no menu prompt. The release archive is libfhost_<chip>_bridge.a.
+      Internal switch for the bridge FHOST library. It follows MACSW_BRIDGE
+      and has no menu prompt. The release archive is libfhost_<chip>_bridge.a.
       Assigning n has no effect while that profile is selected. The default
       y applies. Three-address mode is runtime enable 0, not this macro.
       The library can send three-address or four-address frames. Boot and
@@ -195,30 +221,19 @@ config WIFI_IPERF
     help
       Build the legacy Wi-Fi adapter that exposes the iPerf shell command.
 
-config WIFI_P2P
-    bool "Wi-Fi Direct (P2P) support"
-    depends on WIFI6 && MACSW_P2P
-    default y if WIFI6 && MACSW_P2P
-    default n
-    help
-      Build Wi-Fi Direct control APIs, events, and supplicant integration.
-      Enabling this option selects the P2P MACSW profile and turns on
-      UNSINGLE_MAC_ADDR by default so the STA and AP virtual interfaces use
-      different MAC addresses.
-
 config UNSINGLE_MAC_ADDR
     bool "Use different MAC addresses for STA and AP"
     depends on WIFI6
-    default y if WIFI_P2P
+    default y if MACSW_P2P
     default n
     help
       Allow the STA and AP virtual interfaces to use different MAC addresses
       that differ by one bit. This is required for concurrent STA and AP/GO
-      operation and is enabled by default when WIFI_P2P is selected.
+      operation and is enabled by default when MACSW_P2P is selected.
 
 config WIFI_P2P_PERSISTENT_GROUP
     bool "Persist Wi-Fi Direct group credentials"
-    depends on WIFI_P2P
+    depends on MACSW_P2P
     default y
     select LITTLEFS
     select LITTLEFS_KV_EASYFLASH

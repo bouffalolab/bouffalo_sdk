@@ -18,3 +18,6 @@ CONFIG_LOG_DISABLE                  =n
 CONFIG_ASSERT_DISABLE               =n
 CONFIG_LOG_LEVEL                    =3
 CONFIG_LOG_POOL_SIZE                =1024
+
+# FreeRTOS kernel settings
+CONFIG_FREERTOS_MAX_PRIORITIES = 15

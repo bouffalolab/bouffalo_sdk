@@ -118,7 +118,6 @@ void peri_pwm_init(void)
 
 int main(void)
 {
-    board_init();
     pwm = bflb_device_get_by_name("pwm_v2_0");
     gpio = bflb_device_get_by_name("gpio");
     foc_hall_install_callback_delay_1us(&hall, delay);

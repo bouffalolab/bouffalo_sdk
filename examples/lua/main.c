@@ -60,8 +60,6 @@ void filesystem_init(void)
 
 int main(void)
 {
-    board_init();
-
     filesystem_init();
 
     extern int lua_main(int argc, char **argv);

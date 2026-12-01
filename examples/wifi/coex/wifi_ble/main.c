@@ -12,7 +12,6 @@
 
 #include "wifi_mgmr_ext.h"
 #ifndef BL602
-#include "fhost_api.h"
 #include "wifi_mgmr.h"
 #endif
 #include "mm.h"
@@ -24,11 +23,6 @@
 extern void shell_init_with_task(struct bflb_device_s *shell);
 extern void wifi_event_handler(async_input_event_t ev, void *priv);
 
-#ifdef BL602
-extern void wifi_task_create(void);
-extern int wifi_mgmr_task_start(void);
-#endif
-
 #if defined(CONFIG_BLUETOOTH)
 extern int btble_cli_start(void);
 #endif
@@ -37,22 +31,9 @@ void wifi_start_firmware_task(void *param)
 {
     struct bflb_device_s *uart0;
 
-    /* Run filesystem and RF initialization on this task's stack, not the 1 KiB startup stack. */
-    bflb_mtd_init();
-    /* ble stack need lfs_kv */
-    lfs_kv_init();
-
-    /* Init rf */
-    if (0 != rfparam_init(0, NULL, 0)) {
-        printf("PHY RF init failed!\r\n");
-        vTaskDelete(NULL);
-        return;
-    }
-
     uart0 = bflb_device_get_by_name("uart0");
     shell_init_with_task(uart0);
 
-    tcpip_init(NULL, NULL);
 #if defined(CONFIG_BLUETOOTH)
     btble_cli_start();
 #endif
@@ -60,14 +41,6 @@ void wifi_start_firmware_task(void *param)
     LOG_I("Starting wifi ...\r\n");
 
     async_register_event_filter(EV_WIFI, wifi_event_handler, NULL);
-
-
-    wifi_task_create();
-
-    #ifndef BL602
-    LOG_I("Starting fhost ...\r\n");
-    fhost_init();
-    #endif
 
     vTaskDelete(NULL);
 }
@@ -79,7 +52,6 @@ void wifi_event_handler(async_input_event_t ev, void *priv)
     switch (code) {
         case CODE_WIFI_ON_INIT_DONE: {
             LOG_I("[APP] [EVT] %s, CODE_WIFI_ON_INIT_DONE\r\n", __func__);
-            wifi_mgmr_task_start();
         } break;
         case CODE_WIFI_ON_MGMR_DONE: {
             LOG_I("[APP] [EVT] %s, CODE_WIFI_ON_MGMR_DONE\r\n", __func__);
@@ -138,14 +110,8 @@ void wifi_event_handler(async_input_event_t ev, void *priv)
 
 int main(void)
 {
-    board_init();
-
     configASSERT((configMAX_PRIORITIES > 4));
 
     xTaskCreate(wifi_start_firmware_task, "wifi init", 1024, NULL, 10, NULL);
-
-    vTaskStartScheduler();
-
-    while (1) {
-    }
+    return 0;
 }

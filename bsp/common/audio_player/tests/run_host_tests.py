@@ -254,6 +254,10 @@ with tempfile.TemporaryDirectory(prefix='bsp-audio-tests-') as directory:
     # stub instead of the neighboring RISC-V-only production core header.
     (Path(directory) / 'bflb_i2s.h').write_text(
         (player.parents[2] / 'drivers/lhal/include/bflb_i2s.h').read_text())
+    # Use the current DMA manager API without the target-only DMA register header.
+    (Path(directory) / 'dma_mgr.h').write_text(
+        (player.parents[2] / 'components/utils/dma_mgr/include/dma_mgr.h').read_text().replace(
+            '#include "bflb_dma.h"', '#include <stdint.h>\nstruct bflb_device_s;'))
     transport_helpers = ''.join(function_source(source, name) + '\n' for name in (
         'audio_sample_rate_is_44k1_family', 'audio_sample_rate_share_pll_family',
         'wave_player_default_playback_channels', 'wave_player_default_capture_channels',

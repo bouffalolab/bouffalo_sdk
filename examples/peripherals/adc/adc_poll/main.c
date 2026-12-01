@@ -82,7 +82,6 @@ struct bflb_adc_result_s result[TEST_COUNT];
 
 int main(void)
 {
-    board_init();
     board_adc_gpio_init();
 
     adc = bflb_device_get_by_name("adc");

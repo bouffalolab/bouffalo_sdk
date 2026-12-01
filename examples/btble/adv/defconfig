@@ -12,8 +12,6 @@ else
     CONFIG_BTBLECONTROLLER_LIB =ble1m0s1
 endif
 
-CONFIG_PARTITION =y
-CONFIG_BFLB_MTD =y
 CONFIG_LITTLEFS =y
 
 # BLE Beacon Only Mode (Direct Controller API)
@@ -23,3 +21,7 @@ CONFIG_BLE_PDS =y
 
 # BLE Dynamic RAM mode (use dynamic allocation for BLE static structures)
 #CONFIG_BLE_USING_DYNAMIC_RAM =y
+
+# FreeRTOS kernel settings
+CONFIG_FREERTOS_MAX_PRIORITIES = 7
+CONFIG_FREERTOS_STACK_HIGH_WATER_MARK = y

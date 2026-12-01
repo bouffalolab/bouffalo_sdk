@@ -11,7 +11,6 @@ Run the command for your board from `examples/coex/wifi_bz_coexm`.
 ```sh
 make CHIP=bl616 BOARD=bl616dk
 make CHIP=bl616cl BOARD=bl616cldk
-make CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap
 ```
 
 BL618DG uses the SDK's default PHYRF library, including for standalone operation.
@@ -19,46 +18,47 @@ BL618DG uses the SDK's default PHYRF library, including for standalone operation
 ### BL618DG Coex Board Configuration
 
 The BL618DG SYSINIT `WIRELESS` record uses the board topology to prepare RF.
-Select a topology that matches your board and is supported by the released
-MACSW library. Use the `Wi-Fi/Bluetooth coexistence` menu or the
-`ifeq ($(CHIP),bl618dg)` block in this example's `defconfig`.
+Select the RF mode in the `Wi-Fi/Bluetooth coexistence` menu,
+in your board's defconfig, or on the make command line. The demo does not
+assume a wiring or pin. All three use the same BL618DG MACSW archive. If
+you distribute prebuilt libraries, update MACSW and WiFi6 together.
 
-| Board wiring | Kconfig choice | Notes |
+| RF mode | Kconfig choice | Notes |
 |---|---|---|
-| Combo, no external SPDT | `CONFIG_COEX_BOARD_TOPOLOGY_COMBO` | combo RF path, 2.4 GHz coexistence |
+| Combo, internal shared path | `CONFIG_COEX_BOARD_TOPOLOGY_COMBO` | 2.4 GHz; usable on single- or dual-antenna boards, no SPDT configuration |
 | Standalone single antenna, SPDT + diplexer | `CONFIG_COEX_BOARD_TOPOLOGY_STANDALONE_SINGLE_ANT_SPDT` | also set `CONFIG_COEX_BOARD_SPDT_GPIO` |
-| Standalone dual antenna, no SPDT | `CONFIG_COEX_BOARD_TOPOLOGY_STANDALONE_DUAL_ANT` | requires dual-antenna coexistence support in the released MACSW library |
+| Standalone dual antenna, no SPDT | `CONFIG_COEX_BOARD_TOPOLOGY_STANDALONE_DUAL_ANT` | board approval: `CONFIG_COEX_DUAL_ANT_EXPERIMENTAL=y`; hardware-only |
 
-The checked-in defconfig selects the single-antenna SPDT topology with GPIO18.
-Verify the GPIO and switch polarity against the schematic and BSP.
+For combo mode on either board:
 
 ```sh
-make menuconfig CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap
+make CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap CONFIG_COEX_BOARD_TOPOLOGY_COMBO=y
 ```
 
-Use the same `BUILD_DIR` for menuconfig and the build. Once menuconfig is saved,
-that build directory uses its saved configuration. Use a fresh build directory
-to apply defconfig and command-line overrides. The default selection in
-`defconfig` is as follows.
+For a single-antenna board **wired to GPIO18**:
 
-```make
-CONFIG_COEX_BOARD_TOPOLOGY_STANDALONE_SINGLE_ANT_SPDT =y
-CONFIG_COEX_BOARD_SPDT_GPIO                          =18
+```sh
+make CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap \
+    CONFIG_COEX_BOARD_TOPOLOGY_STANDALONE_SINGLE_ANT_SPDT=y CONFIG_COEX_BOARD_SPDT_GPIO=18
 ```
 
-If no topology is selected on a BL618DG `CONFIG_COEX` build, the build
-intentionally fails with a diagnostic instead of starting with an unknown RF
-path.
+Use the actual decimal GPIO (0–52) and verify polarity against the schematic
+and BSP. A missing topology or required pin is a build error. Combo and dual
+antenna do not use this pin. Saved menuconfig takes precedence over command-line
+values: change it in the same build directory or use a fresh directory.
 
 ### BL618DG Flash / PSRAM
 
-Use separate build directories and a board with compatible PSRAM.
+Use separate build directories and a board with compatible PSRAM. These
+examples use the dual-antenna board; substitute your wiring when appropriate.
 
 ```sh
 make CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap BUILD_DIR=build_flash \
+    CONFIG_COEX_BOARD_TOPOLOGY_STANDALONE_DUAL_ANT=y CONFIG_COEX_DUAL_ANT_EXPERIMENTAL=y \
     CONFIG_PSRAM=n CONFIG_PSRAM_COPY_CODE=n
 
 make CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap BUILD_DIR=build_psram \
+    CONFIG_COEX_BOARD_TOPOLOGY_STANDALONE_DUAL_ANT=y CONFIG_COEX_DUAL_ANT_EXPERIMENTAL=y \
     CONFIG_PSRAM=y CONFIG_PSRAM_COPY_CODE=y CONFIG_PSRAM_XIP=n
 ```
 
@@ -75,6 +75,7 @@ configuration. The following Bash example uses the PSRAM build directory.
 sdk_root=$(cd ../../.. && pwd)
 build_dir=build_psram
 build_args=(CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap BUILD_DIR="$build_dir"
+    CONFIG_COEX_BOARD_TOPOLOGY_STANDALONE_DUAL_ANT=y CONFIG_COEX_DUAL_ANT_EXPERIMENTAL=y
     CONFIG_PSRAM=y CONFIG_PSRAM_COPY_CODE=y CONFIG_PSRAM_XIP=n)
 make cmake_cache "${build_args[@]}"
 rtos_config="$PWD/$build_dir/generated/freertos-standalone.h"

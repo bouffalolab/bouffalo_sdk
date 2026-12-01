@@ -346,7 +346,220 @@ static const ATTR_TCM_CONST_SECTION spi_flash_cfg_type flash_cfg_xm25qh512d = {
     .qe_data = 0,
 };
 
+static const ATTR_TCM_CONST_SECTION spi_flash_cfg_type flash_cfg_uc25iq = {
+    .reset_c_read_cmd = 0xff,
+    .reset_c_read_cmd_size = 3,
+    .mid = 0xb3,
+
+    .de_burst_wrap_cmd = 0x77,
+    .de_burst_wrap_cmd_dmy_clk = 24 / 8,
+    .de_burst_wrap_data_mode = SF_CTRL_DATA_4_LINES,
+    .de_burst_wrap_data = 0xF0,
+
+    /*reg*/
+    .write_enable_cmd = 0x06,
+    .wr_enable_index = 0,
+    .wr_enable_bit = 1,
+    .wr_enable_read_reg_len = 1,
+
+    .qe_index = 1,
+    .qe_bit = 1,
+    .qe_write_reg_len = 1,
+    .qe_read_reg_len = 1,
+
+    .busy_index = 0,
+    .busy_bit = 0,
+    .busy_read_reg_len = 1,
+    .release_powerdown = 0xab,
+
+    .read_reg_cmd = { 0x05, 0x35, 0x15 },
+    .write_reg_cmd = { 0x01, 0x31, 0x11 },
+
+    .fast_read_qio_cmd = 0xeb,
+    .fr_qio_dmy_clk = 16 / 8,
+    .c_read_support = 1,
+    .c_read_mode = 0x20,
+
+    .burst_wrap_cmd = 0x77,
+    .burst_wrap_cmd_dmy_clk = 24 / 8,
+    .burst_wrap_data_mode = SF_CTRL_DATA_4_LINES,
+    .burst_wrap_data = 0x40,
+
+    /*erase*/
+    .chip_erase_cmd = 0xc7,
+    .sector_erase_cmd = 0x20,
+    .blk32_erase_cmd = 0x52,
+    .blk64_erase_cmd = 0xd8,
+
+    /*write*/
+    .page_program_cmd = 0x02,
+    .qpage_program_cmd = 0x32,
+    .qpp_addr_mode = SF_CTRL_ADDR_1_LINE,
+
+    .io_mode = SF_CTRL_QIO_MODE,
+    .clk_delay = 1,
+    .clk_invert = 0x3f,
+
+    .reset_en_cmd = 0x66,
+    .reset_cmd = 0x99,
+    .c_rexit = 0xff,
+    .wr_enable_write_reg_len = 0x00,
+
+    /*id*/
+    .jedec_id_cmd = 0x9f,
+    .jedec_id_cmd_dmy_clk = 0,
+    .enter_32bits_addr_cmd = 0xb7,
+    .exit_32bits_addr_cmd = 0xe9,
+    .sector_size = 4,
+    .page_size = 256,
+
+    /*read*/
+    .fast_read_cmd = 0x0b,
+    .fr_dmy_clk = 8 / 8,
+    .qpi_fast_read_cmd = 0x0b,
+    .qpi_fr_dmy_clk = 8 / 8,
+    .fast_read_do_cmd = 0x3b,
+    .fr_do_dmy_clk = 8 / 8,
+    .fast_read_dio_cmd = 0xbb,
+    .fr_dio_dmy_clk = 0,
+    .fast_read_qo_cmd = 0x6b,
+    .fr_qo_dmy_clk = 8 / 8,
+
+    .qpi_fast_read_qio_cmd = 0xeb,
+    .qpi_fr_qio_dmy_clk = 0,
+    .qpi_page_program_cmd = 0x02,
+    .write_vreg_enable_cmd = 0x50,
+
+    /* qpi mode */
+    .enter_qpi = 0x38,
+    .exit_qpi = 0xff,
+
+    /*AC*/
+    .time_e_sector = 500,
+    .time_e_32k = 1600,
+    .time_e_64k = 3000,
+    .time_page_pgm = 4,
+    .time_ce = 0x8000 | 200,
+    .pd_delay = 20,
+    .qe_data = 0,
+};
+
+static const ATTR_TCM_CONST_SECTION spi_flash_cfg_type flash_cfg_winb_512jv = {
+    .reset_c_read_cmd = 0xff,
+    .reset_c_read_cmd_size = 3,
+    .mid = 0xef,
+
+    .de_burst_wrap_cmd = 0x77,
+    .de_burst_wrap_cmd_dmy_clk = 24 / 8,
+    .de_burst_wrap_data_mode = SF_CTRL_DATA_4_LINES,
+    .de_burst_wrap_data = 0x10,
+
+    /*reg*/
+    .write_enable_cmd = 0x06,
+    .wr_enable_index = 0,
+    .wr_enable_bit = 1,
+    .wr_enable_read_reg_len = 1,
+
+    .qe_index = 1,
+    .qe_bit = 1,
+    .qe_write_reg_len = 1,
+    .qe_read_reg_len = 1,
+
+    .busy_index = 0,
+    .busy_bit = 0,
+    .busy_read_reg_len = 1,
+    .release_powerdown = 0xab,
+
+    .read_reg_cmd = { 0x05, 0x35, 0x15 },
+    .write_reg_cmd = { 0x01, 0x31, 0x11 },
+
+    .fast_read_qio_cmd = 0xeb,
+    .fr_qio_dmy_clk = 16 / 8,
+    .c_read_support = 0,
+    .c_read_mode = 0xff,
+
+    .burst_wrap_cmd = 0x77,
+    .burst_wrap_cmd_dmy_clk = 24 / 8,
+    .burst_wrap_data_mode = SF_CTRL_DATA_4_LINES,
+    .burst_wrap_data = 0x40,
+    /*erase*/
+    .chip_erase_cmd = 0xc7,
+    .sector_erase_cmd = 0x20,
+    .blk32_erase_cmd = 0x52,
+    .blk64_erase_cmd = 0xd8,
+    /*write*/
+    .page_program_cmd = 0x02,
+    .qpage_program_cmd = 0x32,
+    .qpp_addr_mode = SF_CTRL_ADDR_1_LINE,
+
+    .io_mode = SF_CTRL_QIO_MODE | 0x20,
+    .clk_delay = 1,
+    .clk_invert = 0x3f,
+
+    .reset_en_cmd = 0x66,
+    .reset_cmd = 0x99,
+    .c_rexit = 0xff,
+    .wr_enable_write_reg_len = 0x00,
+    /*id*/
+    .jedec_id_cmd = 0x9f,
+    .jedec_id_cmd_dmy_clk = 0,
+    .enter_32bits_addr_cmd = 0xb7,
+    .exit_32bits_addr_cmd = 0xe9,
+    .sector_size = 4,
+    .page_size = 256,
+
+    /*read*/
+    .fast_read_cmd = 0x0b,
+    .fr_dmy_clk = 8 / 8,
+    .qpi_fast_read_cmd = 0,
+    .qpi_fr_dmy_clk = 0,
+    .fast_read_do_cmd = 0x3b,
+    .fr_do_dmy_clk = 8 / 8,
+    .fast_read_dio_cmd = 0xbb,
+    .fr_dio_dmy_clk = 0,
+    .fast_read_qo_cmd = 0x6b,
+    .fr_qo_dmy_clk = 8 / 8,
+
+    .qpi_fast_read_qio_cmd = 0,
+    .qpi_fr_qio_dmy_clk = 0,
+    .qpi_page_program_cmd = 0,
+    .write_vreg_enable_cmd = 0x50,
+
+    /* qpi mode */
+    .enter_qpi = 0,
+    .exit_qpi = 0,
+
+    /*AC*/
+    .time_e_sector = 400,
+    .time_e_32k = 1600,
+    .time_e_64k = 2000,
+    .time_page_pgm = 4,
+    .time_ce = 0x8000 | 1000,
+    .pd_delay = 3,
+    .qe_data = 0,
+};
+
 static const ATTR_TCM_CONST_SECTION Flash_Info_t flash_infos[] = {
+    {
+        .jedec_id = 0x1640b3,
+        //.name="uc25iq32_04_33",
+        .cfg = &flash_cfg_uc25iq,
+    },
+    {
+        .jedec_id = 0x1740b3,
+        //.name="uc25iq64_08_33",
+        .cfg = &flash_cfg_uc25iq,
+    },
+    {
+        .jedec_id = 0x1840b3,
+        //.name="uc25iq128_16_33",
+        .cfg = &flash_cfg_uc25iq,
+    },
+    {
+        .jedec_id = 0x2040ef,
+        //.name="wb_512jv_512_33",
+        .cfg = &flash_cfg_winb_512jv,
+    },
     {
         .jedec_id = 0x204020,
         //.name="xm25qh512d_512_33",

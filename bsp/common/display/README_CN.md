@@ -5,7 +5,7 @@
 display 是一套分层的显示框架。它支持带有片内显存（GRAM）、通过 SPI 或 DBI 外设（MIPI DBI Type B、Type C、QSPI）
 连接的屏幕，也支持由帧缓冲持续扫描输出的视频屏（RGB 和 MIPI DSI）。屏幕在编译期静态定义，GRAM 屏的像素数据通过 DMA 发送（可选异步），
 多块屏幕可以共享同一个控制器。视频屏目前只实现了 BL618DG（MIPI DSI 和 RGB 引脚），它的显示处理单元还有可以显示视频帧（含摄像头的 YUV 格式）的 Base 层和两个 OSD 层
-（见 [`scanout/bl618dg_dpu`](scanout/bl618dg_dpu/README_CN.md)）。BL616 的并行 RGB（“SIM v1”）后端需要额外的 ROM 函数表库；BL616CL 的串行 RGB 后端尚未实现。见第 2 节。
+（见 [`scanout/bl618dg_dpu`](scanout/bl618dg_dpu/README_CN.md)）。BL616 的并行 RGB（“SIM v1”）后端需要额外的 ROM 函数表库。见第 2 节。
 
 在工程中设置 `CONFIG_BSP_DISPLAY=y` 即可引入框架（见 3.1 节）。LVGL 示例位于 [`examples/display`](../../../examples/display)。
 
@@ -164,7 +164,7 @@ CONFIG_DISPLAY_DEFAULT_IF_DBI_B8=y
 CONFIG_DISPLAY_DEFAULT_MODULE_ST7796_320X480=y
 CONFIG_DISPLAY_DEFAULT_CS_GPIO=y
 CONFIG_DISPLAY_DEFAULT_CS_PIN=5
-CONFIG_DISPLAY_DEFAULT_DMA="dma0_ch3"
+CONFIG_DISPLAY_DEFAULT_DMA="auto"
 CONFIG_DISPLAY_DEFAULT_LLI_COUNT=20
 CONFIG_DISPLAY_DEFAULT_BACKLIGHT_GPIO=y
 CONFIG_DISPLAY_DEFAULT_BACKLIGHT_PIN=17
@@ -264,7 +264,7 @@ port 由屏幕类型决定：
 多块屏幕、特殊接线或自定义模组时，在 C 文件中声明 *总线 → 端点 → 屏幕 → 显示* 这条链：
 
 ```c
-static display_dbi_bus_t dbi0 = DISPLAY_DBI_BUS(.dma = "dma0_ch3", .lli = lli, .lli_count = 20,
+static display_dbi_bus_t dbi0 = DISPLAY_DBI_BUS(.dma = "auto", .lli = lli, .lli_count = 20,
                                                 .ifaces = DISPLAY_DBI_IFACES({ DISPLAY_IFACE_DBI_B8,
                                                                                board_display_dbi_b8_gpio_init,
                                                                                board_display_dbi_b8_gpio_deinit }));
@@ -503,7 +503,7 @@ default/                     默认屏：Kconfig 和实现（GRAM 屏和视频�
 
 视频屏：
 
-- SIM v1（BL616，并行 RGB）需要额外提供 ROM 函数表符号 `__edata_etext_final` 的库。该符号是弱符号，所以 BL616 上带 `DISPLAY_SCANOUT_SIM_V1`（在 BL616 上默认打开）的构建仍能链接，但没有这个库时，RGB 屏在该 scanout 上 `display_init()` 返回 `-ENOTSUP`。BL616CL 的串行 RGB 后端尚未实现。
+- SIM v1（BL616，并行 RGB）需要额外提供 ROM 函数表符号 `__edata_etext_final` 的库。该符号是弱符号，所以 BL616 上带 `DISPLAY_SCANOUT_SIM_V1`（在 BL616 上默认打开）的构建仍能链接，但没有这个库时，RGB 屏在该 scanout 上 `display_init()` 返回 `-ENOTSUP`。
 - BL618DG 的 DPU：YUYV 和 NV12 帧只能给 Base 层；OSD 换窗口必须同时提交相应大小的帧（layer_flip 的 win 参数）。视频屏不支持旋转。
 - DSI Host 只支持 40 MHz 晶振和 400、500、550、650、750、850 Mbit/s 这几档 lane 速率，一个 Host 一块屏，不支持读，不支持命令模式的屏。通信出错后 Host 进入失败状态（之后每个调用都返回 `-EIO`），
   因为控制器不能单独复位。视频运行期间不能向屏幕发命令。
@@ -511,7 +511,6 @@ default/                     默认屏：Kconfig 和实现（GRAM 屏和视频�
 - DSI 链路的像素时钟达到 60 MHz 及以上时，行缓冲计算会加 4 MHz。
 - 框架不能强制修改视频屏的色序和反色，它们由初始化序列决定；MIPI DSI 屏的默认屏可以用 `display_default_get_module()` 修改模组 RAM
   副本里的命令（3.2 节）。标准 RGB 屏没有命令口，不能使用 `display_default_get_module()`。
-- 标准串行 RGB 模组只有时序数据，还没有 scanout 后端驱动串行 RGB 链路。
 - 不支持 BL618DG 的 A0 版本和它的低功耗核。BL618DG 开发板的背光常亮。
 - scanout 没有硬件错误事件；运行中的故障由停止它的调用返回。
 

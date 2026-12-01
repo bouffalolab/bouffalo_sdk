@@ -42,7 +42,6 @@ void app_init_entry(void *param)
 
 int main(void)
 {
-    board_init();
 #ifdef CONFIG_LPAPP
     app_pm_init();
 #endif
@@ -50,10 +49,6 @@ int main(void)
     shell_init_with_task(uart0);
 
     xTaskCreate(app_init_entry, "app init", 2048, NULL, 27, NULL);
-
-    vTaskStartScheduler();
-
-    while (1) {
-    }
+    return 0;
 }
 

@@ -1,1 +1,4 @@
 # CONFIG_TLSF =y
+
+# FreeRTOS kernel settings
+CONFIG_FREERTOS_MAX_PRIORITIES = 7

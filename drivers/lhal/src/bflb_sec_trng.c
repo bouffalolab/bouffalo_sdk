@@ -1,3 +1,4 @@
+#include "bflb_clock.h"
 #include "bflb_sec_trng.h"
 #include "hardware/sec_eng_reg.h"
 
@@ -11,11 +12,28 @@
 
 #if defined(BL702) || defined(BL602) || defined(BL702L)
 #define BFLB_SEC_ENG_BASE ((uint32_t)0x40004000)
-#elif defined(BL616) || defined(BL616CL)   
+#elif defined(BL616) || defined(BL616CL)
 #define BFLB_SEC_ENG_BASE ((uint32_t)0x20004000)
 #elif defined(BL618DG)
 #define BFLB_SEC_ENG_BASE ((uint32_t)0x20080000)
 #endif
+
+/*
+ * The TRNG is part of SEC_ENG. On BL616/BL616CL/BL618DG CGEN1 bit 4 is
+ * GLB_CGEN_S1_SEC_ENG; bit 3 gates the separate SEC debug logic and is left
+ * disabled by the low-power clock setup. BL602/BL702/BL702L do not name the
+ * individual gates, and PERIPHERAL_CLOCK_SEC_ENABLE() programs both.
+ */
+#if defined(BL616) || defined(BL616CL) || defined(BL618DG)
+#define SEC_ENG_CLOCK_GATE_MASK (1 << 4)
+#else
+#define SEC_ENG_CLOCK_GATE_MASK ((1 << 3) | (1 << 4))
+#endif
+
+static bool bflb_trng_clock_is_enabled(void)
+{
+    return (getreg32(BFLB_GLB_CGEN1_BASE) & SEC_ENG_CLOCK_GATE_MASK) == SEC_ENG_CLOCK_GATE_MASK;
+}
 
 int bflb_trng_read(struct bflb_device_s *dev, uint8_t data[32])
 {
@@ -26,6 +44,14 @@ int bflb_trng_read(struct bflb_device_s *dev, uint8_t data[32])
     uint32_t reg_base;
     uint64_t start_time;
     uint8_t *p = (uint8_t *)data;
+
+    /*
+     * The security engine returns stale register values when its clock is
+     * gated, so fail instead of handing out bogus random data.
+     */
+    if (!bflb_trng_clock_is_enabled()) {
+        return -ENODEV;
+    }
 
     reg_base = BFLB_SEC_ENG_BASE;
 
@@ -123,10 +149,12 @@ int bflb_trng_readlen(uint8_t *data, uint32_t len)
     uint8_t tmp_buf[32];
     uint32_t readlen = 0;
     uint32_t i = 0, cnt = 0;
+    int ret;
 
     while (readlen < len) {
-        if (bflb_trng_read(NULL, tmp_buf) != 0) {
-            return -ETIMEDOUT;
+        ret = bflb_trng_read(NULL, tmp_buf);
+        if (ret != 0) {
+            return ret;
         }
 
         cnt = len - readlen;

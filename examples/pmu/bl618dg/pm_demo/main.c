@@ -721,8 +721,6 @@ int main(void)
     const struct board_lp_gpio_wakeup_config_s *board_gpio_wakeup;
 #endif
 
-    board_init();
-
 #if defined(CONFIG_EXAMPLE_PM_AON_WDT)
     pm_demo_aon_wdt_boot_latch();
 #endif

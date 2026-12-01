@@ -2,6 +2,7 @@
 #include "bl_hci_uart.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#include "timers.h"
 #include "queue.h"
 #include "event_groups.h"
 #include "stream_buffer.h"
@@ -10,10 +11,11 @@
 #include "softcrc.h"
 #include "bl_lp.h"
 #include <inttypes.h>
+#include <stdlib.h>
 #include "bflb_irq.h"
 #include "bflb_gpio.h"
 #include "bflb_mtimer.h"
-#include "bflb_dma.h"
+#include "dma_mgr.h"
 #include "bflb_uart.h"
 #include "bflb_clock.h"
 #include "bl_timer.h"
@@ -48,8 +50,6 @@ typedef struct {
 //#define UART_WAKEUP_TIMEOUT_MS 2000
 #define UART_ACK_TIMEOUT_MS 10
 
-#define DMA_RX_NAME "dma0_ch2"
-#define DMA_TX_NAME "dma0_ch3"
 
 #if UART_RING_BUF_ENABLE != 0
 #include "ring_buffer.h"
@@ -71,10 +71,13 @@ static struct bflb_dma_channel_lli_pool_s rx_llipool[20];
 static struct bflb_dma_channel_lli_pool_s tx_llipool[20];
 static struct bflb_device_s *uart = NULL;
 static struct bflb_device_s *dma_rx = NULL;
+static dma_mgr_periph_info_t dma_rx_info;
 static struct bflb_device_s *dma_tx = NULL;
+static dma_mgr_periph_info_t dma_tx_info;
 //////////////////////////////////////////////////////////////////////////////
 static struct mdev_t uart_dev;
 static uint8_t uartInitialized = false;
+static volatile uint8_t uart_dma_active;
 UART_Context uart_ctx;
 const static bl_hci_trans_callbacks_t *hciTranCb;
 StreamBufferHandle_t xStreamBufferRX = NULL;
@@ -108,12 +111,19 @@ typedef struct _UARTCMD_HEAD {
 #pragma pack(pop)
 
 static int uart_send(uint8_t *data, uint32_t len) {
-  //taskENTER_CRITICAL();
-
+  if (!uart_dma_active) {
+      return -ENODEV;
+  }
   if (pdTRUE != xSemaphoreTake(uart_send_sem, UART_TX_TIMEOUT_MS * 2)) {
         return -1;
   }
 
+  taskENTER_CRITICAL();
+  if (!uart_dma_active) {
+      taskEXIT_CRITICAL();
+      xSemaphoreGive(uart_send_sem);
+      return -ENODEV;
+  }
   xEventGroupClearBits(uart_event_group, UART_EVENT_DMA_TX_DONE);
 
   csi_dcache_clean_range((uint32_t*)data, len);
@@ -127,7 +137,7 @@ static int uart_send(uint8_t *data, uint32_t len) {
   bflb_dma_channel_lli_reload(dma_tx, tx_llipool, sizeof(tx_llipool)/sizeof(tx_llipool[0]), &transfer, 1);
   bflb_dma_channel_start(dma_tx);
 
-  //taskEXIT_CRITICAL();
+  taskEXIT_CRITICAL();
 
   EventBits_t bits = xEventGroupWaitBits(uart_event_group, UART_EVENT_DMA_TX_DONE, pdTRUE, pdTRUE, UART_TX_TIMEOUT_MS);
   if (!(bits & UART_EVENT_DMA_TX_DONE)) {
@@ -366,6 +376,9 @@ static void uart_recv_data(uint8_t *data, uint32_t len)
 }
 
 static void UART_RTO_Callback(int irq, void *arg) {
+  if (!uart_dma_active) {
+      return;
+  }
   uint8_t *data = uart_rx_buf[uart_rx_buf_idx];
   uint32_t len = bflb_dma_feature_control(dma_rx, DMA_CMD_GET_LLI_DSTADDR, 0) - (uint32_t)uart_rx_buf[uart_rx_buf_idx];
   //uint32_t crc32;
@@ -437,6 +450,9 @@ static void UART_RX_DMA_Callback(void *arg) {
 }
 
 static void UART_TX_DMA_Callback(void *arg) {
+    if (!uart_dma_active) {
+        return;
+    }
     BaseType_t xHigherPriorityTaskWoken = pdFALSE;
     xEventGroupSetBitsFromISR(uart_event_group, UART_EVENT_DMA_TX_DONE, &xHigherPriorityTaskWoken);
     portYIELD_FROM_ISR(xHigherPriorityTaskWoken);
@@ -463,17 +479,14 @@ static void uart_init(void) {
 
     bflb_uart_init(uart, &cfg);
     bflb_uart_disable(uart);
-    bflb_uart_feature_control(uart, UART_CMD_SET_RTO_VALUE, 0x80);
-    bflb_uart_link_txdma(uart, true);
-    bflb_uart_link_rxdma(uart, true);
+    bflb_uart_feature_control(uart, UART_CMD_SET_RTO_VALUE, 0);
+    bflb_irq_disable(uart->irq_num);
     bflb_irq_attach(uart->irq_num, UART_RTO_Callback, NULL);
-    bflb_irq_enable(uart->irq_num);
 }
 
 static void dma_rx_init(void) {
     struct bflb_dma_channel_config_s rx_cfg = {
         .direction = DMA_PERIPH_TO_MEMORY,
-        .src_req = DMA_REQUEST_UART0_RX + 2 * uart->idx,
         .dst_req = DMA_REQUEST_NONE,
         .src_addr_inc = DMA_ADDR_INCREMENT_DISABLE,
         .dst_addr_inc = DMA_ADDR_INCREMENT_ENABLE,
@@ -483,6 +496,7 @@ static void dma_rx_init(void) {
         .dst_width = DMA_DATA_WIDTH_8BIT,
     };
 
+    rx_cfg.src_req = dma_rx_info.request_id;
     bflb_dma_channel_init(dma_rx, &rx_cfg);
     bflb_dma_channel_irq_attach(dma_rx, UART_RX_DMA_Callback, NULL);
 }
@@ -491,7 +505,6 @@ static void dma_tx_init(void) {
     struct bflb_dma_channel_config_s tx_cfg = {
         .direction = DMA_MEMORY_TO_PERIPH,
         .src_req = DMA_REQUEST_NONE,
-        .dst_req = DMA_REQUEST_UART0_TX + 2 * uart->idx,
         .src_addr_inc = DMA_ADDR_INCREMENT_ENABLE,
         .dst_addr_inc = DMA_ADDR_INCREMENT_DISABLE,
         .src_burst_count = DMA_BURST_INCR1,
@@ -500,6 +513,7 @@ static void dma_tx_init(void) {
         .dst_width = DMA_DATA_WIDTH_8BIT,
     };
 
+    tx_cfg.dst_req = dma_tx_info.request_id;
     bflb_dma_channel_init(dma_tx, &tx_cfg);
     bflb_dma_channel_irq_attach(dma_tx, UART_TX_DMA_Callback, NULL);
 }
@@ -512,6 +526,7 @@ static void dma_init(void) {
 }
 
 static void uart_enable(void) {
+    taskENTER_CRITICAL();
     uart_rx_buf_idx = 0;
 
     struct bflb_dma_channel_lli_transfer_s transfer;
@@ -521,9 +536,15 @@ static void uart_enable(void) {
 
     bflb_dma_channel_stop(dma_rx);
     bflb_dma_channel_lli_reload(dma_rx, rx_llipool, sizeof(rx_llipool)/sizeof(rx_llipool[0]), &transfer, 1);
+    uart_dma_active = true;
     bflb_dma_channel_start(dma_rx);
-
+    bflb_uart_link_txdma(uart, true);
+    bflb_uart_link_rxdma(uart, true);
+    bflb_uart_feature_control(uart, UART_CMD_SET_RTO_VALUE, 0x80);
+    bflb_uart_int_clear(uart, UART_INTCLR_RTO);
     bflb_uart_enable(uart);
+    bflb_irq_enable(uart->irq_num);
+    taskEXIT_CRITICAL();
 }
 
 /*static void enable_uart_tx_pin_func(void) {
@@ -668,9 +689,43 @@ static void hci_uart_ack_task(void *pvParameters) {
 
 
 int hci_uart_init(void) {
+  if (uartInitialized && !uart_dma_active) {
+      return -EBUSY;
+  }
   uart = bflb_device_get_by_name(UART_NAME);
-  dma_rx = bflb_device_get_by_name(DMA_RX_NAME);
-  dma_tx = bflb_device_get_by_name(DMA_TX_NAME);
+  if (!dma_rx) {
+      dma_mgr_request_t request = {
+          .periph = uart,
+          .event = DMA_MGR_EVENT_RX,
+      };
+      int ret = dma_mgr_request(&request, &dma_rx);
+      if (ret == 0) {
+          ret = dma_mgr_get_periph_info(dma_rx, &dma_rx_info);
+          if (ret < 0) {
+              (void)dma_mgr_release(dma_rx);
+              dma_rx = NULL;
+          }
+      }
+      if (ret == 0) {
+          request.event = DMA_MGR_EVENT_TX;
+          ret = dma_mgr_request(&request, &dma_tx);
+          if (ret == 0) {
+              ret = dma_mgr_get_periph_info(dma_tx, &dma_tx_info);
+              if (ret < 0) {
+                  (void)dma_mgr_release(dma_tx);
+                  dma_tx = NULL;
+              }
+          }
+      }
+      if (ret < 0) {
+          if (dma_rx) {
+              (void)dma_mgr_release(dma_rx);
+              dma_rx = NULL;
+          }
+          printf("UART DMA allocation failed: %d\r\n", ret);
+          return ret;
+      }
+  }
 
   uart_tx_pin = CONFIG_HCI_UART_TX_PIN;
   uart_rx_pin = CONFIG_HCI_UART_RX_PIN;
@@ -714,6 +769,9 @@ int hci_uart_init(void) {
 }
 
 int hci_uart_write(uint8_t *data, uint32_t len) {
+  if (!uart_dma_active) {
+      return -ENODEV;
+  }
   uint16_t type_and_len;
   uint32_t crc16;
   uint32_t crc32;
@@ -767,6 +825,9 @@ uint32_t hci_uart_read(uint8_t *data, uint32_t len) {
 #endif
 
 int hci_uart_is_busy(void) {
+  if (!uart_dma_active) {
+      return dma_rx || dma_tx;
+  }
   // tx busy
   if (uxQueueSpacesAvailable(uart_tx_queue) != UART_TX_QUEUE_DEPTH) {
     return 1;
@@ -970,9 +1031,8 @@ static void UartReadThread(void *args) {
 
 static int32_t hci_uart_open(void) {
   if (uartInitialized == true) {
-    return 0;
+    return uart_dma_active ? 0 : -EBUSY;
   }
-  uartInitialized = true;
 
   xStreamBufferRX = xStreamBufferCreate(512, 1);
   if (xStreamBufferRX == NULL) {
@@ -985,24 +1045,119 @@ static int32_t hci_uart_open(void) {
   uart_ctx.ptr = &uart_ctx.buffType;
   uart_ctx.rxState = UART_GET_TYPE;
 
-  hci_uart_init();
+  int ret = hci_uart_init();
+  if (ret < 0) {
+    vStreamBufferDelete(xStreamBufferRX);
+    xStreamBufferRX = NULL;
+    return ret;
+  }
+  uartInitialized = true;
 
   xTaskCreate(UartReadThread, "hci_read", 1024, NULL, configMAX_PRIORITIES - 1,
                 &uart_read_task_handle);
 
   return 0;
 }
-static int32_t bl_uart_close(void) {
-  int ret = 0;
+static void uart_event_group_delete(void *group, uint32_t unused)
+{
+    (void)unused;
+    vEventGroupDelete((EventGroupHandle_t)group);
+}
 
-  if (!uartInitialized) {
-    return -1;
-  }
-  uartInitialized = false;
+static int32_t bl_uart_close(void)
+{
+    if (!uartInitialized) {
+        return -1;
+    }
+    TaskHandle_t current = xTaskGetCurrentTaskHandle();
+    if (current == uart_read_task_handle || current == uart_task_handle || current == uart_ack_task_handle) {
+        return -EBUSY;
+    }
 
-  vStreamBufferDelete(xStreamBufferRX);
+    taskENTER_CRITICAL();
+    uart_dma_active = false;
+    bflb_irq_disable(uart->irq_num);
+    bflb_uart_feature_control(uart, UART_CMD_SET_RTO_VALUE, 0);
+    bflb_uart_disable(uart);
+    bflb_uart_link_rxdma(uart, false);
+    bflb_uart_link_txdma(uart, false);
+    bflb_uart_int_clear(uart, UART_INTCLR_RTO);
+    if (uart_read_task_handle) {
+        vTaskSuspend(uart_read_task_handle);
+    }
+    /* Keep TX task stacks alive until outstanding DMA bus accesses drain. */
+    if (uart_task_handle) {
+        vTaskSuspend(uart_task_handle);
+    }
+    if (uart_ack_task_handle) {
+        vTaskSuspend(uart_ack_task_handle);
+    }
+    if (dma_rx) {
+        bflb_dma_channel_stop(dma_rx);
+    }
+    if (dma_tx) {
+        bflb_dma_channel_stop(dma_tx);
+    }
+    taskEXIT_CRITICAL();
 
-  return ret;
+    if (dma_rx) {
+        int ret = dma_mgr_release_timeout(dma_rx, 100000U);
+        if (ret < 0) {
+            printf("DMA release failed: %d\r\n", ret);
+            return ret;
+        }
+        dma_rx = NULL;
+    }
+    if (dma_tx) {
+        int ret = dma_mgr_release_timeout(dma_tx, 100000U);
+        if (ret < 0) {
+            printf("DMA release failed: %d\r\n", ret);
+            return ret;
+        }
+        dma_tx = NULL;
+    }
+
+    if (uart_read_task_handle) {
+        vTaskDelete(uart_read_task_handle);
+        uart_read_task_handle = NULL;
+    }
+    if (uart_task_handle) {
+        vTaskDelete(uart_task_handle);
+        uart_task_handle = NULL;
+    }
+    if (uart_ack_task_handle) {
+        vTaskDelete(uart_ack_task_handle);
+        uart_ack_task_handle = NULL;
+    }
+    if (uart_tx_queue) {
+        uart_msg_t msg;
+        while (xQueueReceive(uart_tx_queue, &msg, 0) == pdTRUE) {
+            free(msg.data);
+        }
+        vQueueDelete(uart_tx_queue);
+        uart_tx_queue = NULL;
+    }
+    if (uart_event_group) {
+        /* Delete after older deferred event operations in the timer queue. */
+        if (xTimerPendFunctionCall(uart_event_group_delete, uart_event_group, 0, 0) != pdPASS) {
+            return -EBUSY;
+        }
+        uart_event_group = NULL;
+    }
+    if (uart_send_sem) {
+        vSemaphoreDelete(uart_send_sem);
+        uart_send_sem = NULL;
+    }
+    if (uart_ack_sem) {
+        vSemaphoreDelete(uart_ack_sem);
+        uart_ack_sem = NULL;
+    }
+    if (xStreamBufferRX) {
+        vStreamBufferDelete(xStreamBufferRX);
+        xStreamBufferRX = NULL;
+    }
+    uartInitialized = false;
+    return 0;
 }
 
 struct mdev_t *bl_hci_uart_init(const bl_hci_trans_callbacks_t *cb) {

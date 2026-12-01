@@ -57,6 +57,11 @@ static int ATTR_TCM_SECTION psram_fast_recovery_init(const bl_lp_psram_cfg_t *co
         bflb_mtimer_delay_us(10);
     } while (1);
 
+    if (config->psram_id == PSRAM_ID_WINBOND_4MB &&
+        PSram_Ctrl_Set_Output_Delay(PSRAM0_ID, 0xFC) != SUCCESS) {
+        return -1;
+    }
+
     return 0;
 }
 

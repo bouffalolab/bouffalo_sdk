@@ -16,6 +16,7 @@
 #include <lwip/netdb.h>
 #include <lwip/sockets.h>
 #include "at_pal.h"
+#include "at_main.h"
 
 //#include <hosal_rng.h>
 #include <bflb_sec_trng.h>
@@ -123,7 +124,7 @@ static int net_would_block(const mbedtls_net_context *ctx)
     return( 0 );
 }
 
-static int ssl_recv(void *ctx, unsigned char *buf, size_t len)
+static int ssl_recv_io(void *ctx, unsigned char *buf, size_t len, int flags)
 {
     int ret;
     int fd = ((mbedtls_net_context *)ctx)->fd;
@@ -133,18 +134,15 @@ static int ssl_recv(void *ctx, unsigned char *buf, size_t len)
         return (MBEDTLS_ERR_NET_INVALID_CONTEXT);
     }
 
-    ret = (int)read(fd, buf, len);
+    ret = (int)recv(fd, buf, len, flags);
     if (ret < 0) {
         if (errno == EPIPE || errno == ECONNRESET) {
             AT_NET_SSL_PRINTF("[MBEDTLS] net reset - errno: %d\r\n", errno);
             return (MBEDTLS_ERR_NET_CONN_RESET);
         }
 
-        if (errno == EINTR) {
-            return (MBEDTLS_ERR_SSL_WANT_READ);
-        }
-
-        if( net_would_block(ctx) != 0 ) {
+        if (errno == EINTR ||
+            (flags ? (errno == EAGAIN || errno == EWOULDBLOCK) : net_would_block(ctx))) {
             return (MBEDTLS_ERR_SSL_WANT_READ);
         }
         AT_NET_SSL_PRINTF("[MBEDTLS] ssl recv failed - errno: %d\r\n", errno);
@@ -153,7 +151,7 @@ static int ssl_recv(void *ctx, unsigned char *buf, size_t len)
     return ret;
 }
 
-static int ssl_send( void *ctx, const unsigned char *buf, size_t len )
+static int ssl_send_io(void *ctx, const unsigned char *buf, size_t len, int flags)
 {
     int ret;
     int fd = ((mbedtls_net_context *)ctx)->fd;
@@ -162,19 +160,103 @@ static int ssl_send( void *ctx, const unsigned char *buf, size_t len )
         return (MBEDTLS_ERR_NET_INVALID_CONTEXT);
     }
 
-    ret = (int)send(fd, buf, len, 0);
+    ret = (int)send(fd, buf, len, flags);
     if (ret < 0) {
+        if (flags && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) {
+            return MBEDTLS_ERR_SSL_WANT_WRITE;
+        }
         AT_NET_SSL_PRINTF("[MBEDTLS] ssl send failed - errno: %d\r\n", errno);
         return (MBEDTLS_ERR_NET_SEND_FAILED);
     }
     return ret;
 }
 
+static int ssl_recv(void *ctx, unsigned char *buf, size_t len)
+{
+    return ssl_recv_io(ctx, buf, len, 0);
+}
+
+static int ssl_send(void *ctx, const unsigned char *buf, size_t len)
+{
+    return ssl_send_io(ctx, buf, len, 0);
+}
+
+static int ssl_recv_nonblock(void *ctx, unsigned char *buf, size_t len)
+{
+    return ssl_recv_io(ctx, buf, len, MSG_DONTWAIT);
+}
+
+static int ssl_send_nonblock(void *ctx, const unsigned char *buf, size_t len)
+{
+    return ssl_send_io(ctx, buf, len, MSG_DONTWAIT);
+}
+
+typedef struct {
+    mbedtls_net_context *net;
+    uint64_t deadline_ms;
+} at_ssl_handshake_io_t;
+
+static int at_ssl_handshake_set_timeout(const at_ssl_handshake_io_t *io, int opt)
+{
+    uint64_t now = at_current_ms_get();
+    if (now >= io->deadline_ms) {
+        return MBEDTLS_ERR_SSL_TIMEOUT;
+    }
+
+    uint32_t remaining = (uint32_t)(io->deadline_ms - now);
+    struct timeval timeout = {
+        .tv_sec = remaining / 1000,
+        .tv_usec = (remaining % 1000) * 1000,
+    };
+    if (setsockopt(io->net->fd, SOL_SOCKET, opt, &timeout, sizeof(timeout)) != 0) {
+        return MBEDTLS_ERR_NET_INVALID_CONTEXT;
+    }
+    return 0;
+}
+
+static int at_ssl_handshake_recv(void *arg, unsigned char *buf, size_t len)
+{
+    at_ssl_handshake_io_t *io = arg;
+    int ret = at_ssl_handshake_set_timeout(io, SO_RCVTIMEO);
+    return ret ? ret : ssl_recv(io->net, buf, len);
+}
+
+static int at_ssl_handshake_send(void *arg, const unsigned char *buf, size_t len)
+{
+    at_ssl_handshake_io_t *io = arg;
+    int ret = at_ssl_handshake_set_timeout(io, SO_SNDTIMEO);
+    return ret ? ret : ssl_send(io->net, buf, len);
+}
+
+static int at_net_ssl_verify_cn(void *arg, mbedtls_x509_crt *crt, int depth, uint32_t *flags)
+{
+    ssl_param_t *ctx = arg;
+    uint32_t name_flags = 0;
+    int ret;
+
+    if (depth != 0) {
+        return 0;
+    }
+
+    ret = mbedtls_x509_crt_verify(crt, &ctx->ca_cert, NULL,
+                                  ctx->common_name, &name_flags,
+                                  NULL, NULL);
+    if (ret != 0 && ret != MBEDTLS_ERR_X509_CERT_VERIFY_FAILED) {
+        return ret;
+    }
+
+    *flags = (*flags & ~MBEDTLS_X509_BADCERT_CN_MISMATCH) |
+             (name_flags & MBEDTLS_X509_BADCERT_CN_MISMATCH);
+
+    return 0;
+}
+
 void *mbedtls_ssl_connect(int fd, const ssl_conn_param_t *param)
 {
     int ret;
-    uint32_t result;
+    uint32_t result = 0;
     ssl_param_t *ssl_param = NULL;
+    at_ssl_handshake_io_t handshake_io;
 
 #if defined(MBEDTLS_DEBUG_C)
     mbedtls_debug_set_threshold(MBEDTLS_DEBUG_LEVEL);
@@ -251,9 +333,22 @@ void *mbedtls_ssl_connect(int fd, const ssl_conn_param_t *param)
         goto ERROR;
     }
 
+    if (param->ciphersuites) {
+        mbedtls_ssl_conf_ciphersuites(&ssl_param->conf, param->ciphersuites);
+    }
+
     if (param->ca_cert && param->ca_cert_len > 0) {
         mbedtls_ssl_conf_authmode(&ssl_param->conf, MBEDTLS_SSL_VERIFY_REQUIRED);
         mbedtls_ssl_conf_ca_chain(&ssl_param->conf, &ssl_param->ca_cert, NULL);
+        if (param->common_name[0]) {
+            strlcpy(ssl_param->common_name, param->common_name,
+                    sizeof(ssl_param->common_name));
+
+            mbedtls_ssl_conf_verify(&ssl_param->conf,
+                                    at_net_ssl_verify_cn, ssl_param);
+        } else if (param->verify_cert) {
+            mbedtls_ssl_conf_verify(&ssl_param->conf, param->verify_cert, NULL);
+        }
     } else {
         mbedtls_ssl_conf_authmode(&ssl_param->conf, MBEDTLS_SSL_VERIFY_NONE);
     }
@@ -284,10 +379,18 @@ void *mbedtls_ssl_connect(int fd, const ssl_conn_param_t *param)
         goto ERROR;
     }
 
-    if (param->sni) {
-        mbedtls_ssl_set_hostname(&ssl_param->ssl, param->sni);
+    ret = mbedtls_ssl_set_hostname(&ssl_param->ssl, param->sni);
+    if (ret != 0) {
+        goto ERROR;
     }
-    mbedtls_ssl_set_bio(&ssl_param->ssl, &ssl_param->net, ssl_send, ssl_recv, NULL);
+    if (param->handshake_deadline_ms) {
+        handshake_io.net = &ssl_param->net;
+        handshake_io.deadline_ms = param->handshake_deadline_ms;
+        mbedtls_ssl_set_bio(&ssl_param->ssl, &handshake_io,
+                            at_ssl_handshake_send, at_ssl_handshake_recv, NULL);
+    } else {
+        mbedtls_ssl_set_bio(&ssl_param->ssl, &ssl_param->net, ssl_send, ssl_recv, NULL);
+    }
 
     /*
     * handshake
@@ -295,13 +398,20 @@ void *mbedtls_ssl_connect(int fd, const ssl_conn_param_t *param)
     AT_NET_SSL_PRINTF("[MBEDTLS] Performing the SSL/TLS handshake ... \r\n");
     while ((ret = mbedtls_ssl_handshake(&ssl_param->ssl)) != 0) {
         if ((ret != MBEDTLS_ERR_SSL_WANT_READ) && (ret != MBEDTLS_ERR_SSL_WANT_WRITE)) {
+            if (param->error) {
+                result = mbedtls_ssl_get_verify_result(&ssl_param->ssl);
+            }
             AT_NET_SSL_PRINTF("[MBEDTLS] ssl connect: mbedtls_ssl_handshake returned -0x%x\r\n", -ret);
             goto ERROR;
         }
     }
 
+    if (param->handshake_deadline_ms && at_current_ms_get() >= param->handshake_deadline_ms) {
+        goto ERROR;
+    }
+
     /*
-    * verify the server certificate
+     * verify the server certificate
     */
     AT_NET_SSL_PRINTF("[MBEDTLS] ...... Verifying peer X.509 certificate ... \r\n");
     result = mbedtls_ssl_get_verify_result(&ssl_param->ssl);
@@ -310,10 +420,16 @@ void *mbedtls_ssl_connect(int fd, const ssl_conn_param_t *param)
         goto ERROR;
     }
 
+    mbedtls_ssl_set_bio(&ssl_param->ssl, &ssl_param->net, ssl_send_nonblock, ssl_recv_nonblock, NULL);
     AT_NET_SSL_PRINTF("[MBEDTLS] ssl connect ok\r\n");
+    ssl_param->ciphersuites = param->ciphersuites;
     return (void *)ssl_param;
 
 ERROR:
+    if (param->error) {
+        param->error->tls_error = ret;
+        param->error->cert_flags = result == UINT32_MAX ? 0 : result;
+    }
     if (ssl_param != NULL) {
         if (param->ca_cert && param->ca_cert_len > 0) 
             mbedtls_x509_crt_free(&ssl_param->ca_cert);
@@ -323,7 +439,6 @@ ERROR:
             mbedtls_pk_free(&ssl_param->pkey);
         mbedtls_ssl_free(&ssl_param->ssl);
         mbedtls_ssl_config_free(&ssl_param->conf);
-
         at_free(ssl_param);
         ssl_param = NULL;
     }
@@ -515,6 +630,7 @@ void *mbedtls_ssl_accept(int fd, const char *ca_cert, int ca_cert_len,
         }
     }
 
+    mbedtls_ssl_set_bio(&ssl_param->ssl, &ssl_param->net, ssl_send_nonblock, ssl_recv_nonblock, NULL);
     AT_NET_SSL_PRINTF("[MBEDTLS] ssl accept ok\r\n");
     return (void *)ssl_param;
 
@@ -534,6 +650,33 @@ ERROR:
         ssl_param = NULL;
     }
     return NULL;
+}
+
+static int ssl_wait_writable(int fd)
+{
+    fd_set writefds;
+    struct timeval *wait = NULL;
+#if LWIP_SO_SNDTIMEO
+    struct timeval timeout = {0};
+#if LWIP_SO_SNDRCVTIMEO_NONSTANDARD
+    int timeout_ms = 0;
+    socklen_t len = sizeof(timeout_ms);
+    if (getsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout_ms, &len) == 0 && timeout_ms > 0) {
+        timeout.tv_sec = timeout_ms / 1000;
+        timeout.tv_usec = (timeout_ms % 1000) * 1000;
+        wait = &timeout;
+    }
+#else
+    socklen_t len = sizeof(timeout);
+    if (getsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, &len) == 0 &&
+        (timeout.tv_sec != 0 || timeout.tv_usec != 0)) {
+        wait = &timeout;
+    }
+#endif
+#endif
+    FD_ZERO(&writefds);
+    FD_SET(fd, &writefds);
+    return select(fd + 1, NULL, &writefds, NULL, wait) > 0;
 }
 
 int mbedtls_ssl_send(void *ssl, const char *buffer, int length)
@@ -568,6 +711,12 @@ int mbedtls_ssl_send(void *ssl, const char *buffer, int length)
         }
         else {
             if (ret == MBEDTLS_ERR_SSL_WANT_WRITE) {
+                if (!ssl_wait_writable(ssl_param->net.fd)) {
+                    break;
+                }
+                continue;
+            }
+            if (ret == MBEDTLS_ERR_SSL_WANT_READ) {
                 retry ++;
                 vTaskDelay(10);
                 continue;
@@ -582,12 +731,24 @@ int mbedtls_ssl_send(void *ssl, const char *buffer, int length)
             }
 
             AT_NET_SSL_PRINTF("[MBEDTLS] mbedtls_send: mbedtls_ssl_write failed - 0x%x\r\n", -ret);
-            return -1;
+            return total_len > 0 ? total_len : -1;
         }
     } while (total_len < length && retry < 10);
 
     AT_NET_SSL_PRINTF("[MBEDTLS] %d bytes sent retry %d\r\n", ret, retry);
-    return ret < 0 ? -1 : total_len;
+    return total_len > 0 ? total_len : (ret < 0 ? -1 : 0);
+}
+
+int at_net_ssl_pending(void *ssl)
+{
+    ssl_param_t *param = ssl;
+    return param && param->ssl_inited ? mbedtls_ssl_get_bytes_avail(&param->ssl) : 0;
+}
+
+int at_net_ssl_recv_wants_write(void *ssl)
+{
+    ssl_param_t *param = ssl;
+    return param && param->recv_wants_write;
 }
 
 int mbedtls_ssl_recv(void *ssl, char *buffer, int length)
@@ -610,9 +771,9 @@ int mbedtls_ssl_recv(void *ssl, char *buffer, int length)
 
     AT_NET_SSL_PRINTF("[MBEDTLS] ...... < Read from server\r\n");
 
-    mbedtls_ssl_conf_read_timeout(&ssl_param->conf, 10000);
     do {
         ret = mbedtls_ssl_read(&ssl_param->ssl, (unsigned char *)buffer, (size_t)length);
+        ssl_param->recv_wants_write = ret == MBEDTLS_ERR_SSL_WANT_WRITE;
         if (ret > 0) {
             total_len = ret;
             break;
@@ -622,7 +783,8 @@ int mbedtls_ssl_recv(void *ssl, char *buffer, int length)
             return 0;
         }
         else {
-            if (ret == MBEDTLS_ERR_SSL_WANT_READ) {
+            if (ret == MBEDTLS_ERR_SSL_WANT_READ || ret == MBEDTLS_ERR_SSL_WANT_WRITE ||
+                ret == MBEDTLS_ERR_SSL_TIMEOUT) {
                 return -EAGAIN;
             }
 
@@ -663,6 +825,7 @@ int mbedtls_ssl_close(void *ssl)
     mbedtls_pk_free(&ssl_param->pkey);
     mbedtls_ssl_free(&ssl_param->ssl);
     mbedtls_ssl_config_free(&ssl_param->conf);
+    at_free(ssl_param->ciphersuites);
 #if defined(MBEDTLS_THREADING_ALT)
     mbedtls_threading_free_alt();
 #endif
@@ -674,7 +837,6 @@ int mbedtls_ssl_close(void *ssl)
 int mbedtls_ssl_verify_credential(const char *data, int len)
 {
     mbedtls_x509_crt crt;
-    mbedtls_pk_context pk;
 
     mbedtls_x509_crt_init(&crt);
     if (mbedtls_x509_crt_parse(&crt, (const unsigned char *)data, (size_t)len) == 0) {
@@ -682,7 +844,12 @@ int mbedtls_ssl_verify_credential(const char *data, int len)
         return 0;
     }
     mbedtls_x509_crt_free(&crt);
+    return mbedtls_ssl_verify_private_key(data, len);
+}
 
+int mbedtls_ssl_verify_private_key(const char *data, int len)
+{
+    mbedtls_pk_context pk;
     mbedtls_pk_init(&pk);
 #ifdef CONFIG_MBEDTLS_V2
     if (mbedtls_pk_parse_key(&pk, (const unsigned char *)data, (size_t)len, NULL, 0) == 0) {

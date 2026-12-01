@@ -53,9 +53,11 @@ The `_zicsr_zifencei` suffix is part of the flags. The same `-march` /
 Picolibc is mandatory and is the default C library of the supported
 Bouffalo `riscv64-unknown-elf` toolchain. The SDK enables
 `BFLB_USE_PICOLIBC` unconditionally, so the Picolibc compatibility headers and
-TLS errno integration are always active. There is no Newlib fallback and the
-SDK does not add `--specs=picolibc.specs`; the toolchain is expected to
-provide Picolibc as its default libc.
+TLS errno integration are always active. Linker scripts and startup assembly
+therefore carry the TLS template and boot block unconditionally instead of
+testing the macro. There is no Newlib fallback and the SDK does not add
+`--specs=picolibc.specs`; the toolchain is expected to provide Picolibc as its
+default libc.
 
 Picolibc is supported only with TLS errno. The compiler must provide a
 Picolibc built with `__THREAD_LOCAL_STORAGE`/`__THREAD_LOCAL_STORAGE_API`.
@@ -63,12 +65,13 @@ FreeRTOS enables `configUSE_PICOLIBC_TLS`, reserves a TLS block from every
 task stack, calls `_init_tls()` when a task is created, and updates `tp` with
 `_set_tls()` on task switches.
 
-The startup code initializes a separate boot TLS block after `start_load()`
-has made RAM-backed code available and before `System_Post_Init()`/`main()`,
-so libc calls made before the scheduler starts also have a valid `tp`. The
-SDK's `__errno()` returns `&errno`, so lwIP, Bluetooth, OpenThread and other
-components that use `#define errno (*__errno())` share the same per-task errno
-as the Picolibc library.
+`System_Post_Init()` initializes a separate boot TLS block after `start_load()`
+has made RAM-backed code available and before `sysinit_run_pre_schedule()` and
+`main()`, so libc calls made by pre-scheduler SYSINIT records and by the rest
+of the startup path also have a valid `tp`. The SDK's `__errno()` returns
+`&errno`, so lwIP, Bluetooth, OpenThread and other components that use
+`#define errno (*__errno())` share the same per-task errno as the Picolibc
+library.
 
 Picolibc TLS only covers `__thread` variables and errno. POSIX pthread
 thread-specific data is a separate mechanism: `pthread_key_create()` and its

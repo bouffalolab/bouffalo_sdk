@@ -13,12 +13,11 @@ void board_ap_console_gpio_init(void)
 
 void board_np_console_gpio_init(void)
 {
-    struct bflb_device_s *gpio;
+    /* The console connector GPIO11/42 belongs to AP UART0. */
+}
 
-    gpio = bflb_device_get_by_name("gpio");
-    /* Standalone NP console uses the same physical connector as the AP. */
-    bflb_gpio_uart_init(gpio, GPIO_PIN_11, GPIO_UART_FUNC_UART1_TX);
-    bflb_gpio_uart_init(gpio, GPIO_PIN_42, GPIO_UART_FUNC_UART1_RX);
+void board_lp_console_gpio_init(void)
+{
 }
 
 void board_i2c0_gpio_init(void)
@@ -100,16 +99,8 @@ void board_lcd_backlight_gpio_init(void)
     bflb_gpio_init(gpio, GPIO_PIN_20, GPIO_OUTPUT | GPIO_PULLUP | GPIO_SMT_EN | GPIO_DRV_1);
 }
 
-void board_dvp_gpio_init(void)
+static void board_dvp_data_gpio_init(struct bflb_device_s *gpio)
 {
-    struct bflb_device_s *gpio;
-
-    gpio = bflb_device_get_by_name("gpio");
-    board_i2c0_gpio_init();
-    /* 96 MHz / (3 + 1) -> GPIO48 at 24 MHz; shared with codec MCLK. */
-    GLB_Set_CAM_REF_CLK(ENABLE, GLB_CAM_REF_CLK_WIFIPLL_96M, 3);
-    GLB_Set_Chip_Clock_Out0_Sel(GLB_CHIP_CLK_OUT_0_CAM_REF_CLK);
-    bflb_gpio_init(gpio, GPIO_PIN_48, GPIO_FUNC_CLKOUT | GPIO_ALTERNATE | GPIO_PULLUP | GPIO_SMT_EN | GPIO_DRV_1);
     bflb_gpio_init(gpio, GPIO_PIN_0, GPIO_FUNC_CAM | GPIO_ALTERNATE | GPIO_PULLUP | GPIO_SMT_EN | GPIO_DRV_1);
     bflb_gpio_init(gpio, GPIO_PIN_1, GPIO_FUNC_CAM | GPIO_ALTERNATE | GPIO_PULLUP | GPIO_SMT_EN | GPIO_DRV_1);
     bflb_gpio_init(gpio, GPIO_PIN_2, GPIO_FUNC_CAM | GPIO_ALTERNATE | GPIO_PULLUP | GPIO_SMT_EN | GPIO_DRV_1);
@@ -121,6 +112,20 @@ void board_dvp_gpio_init(void)
     bflb_gpio_init(gpio, GPIO_PIN_8, GPIO_FUNC_CAM | GPIO_ALTERNATE | GPIO_PULLUP | GPIO_SMT_EN | GPIO_DRV_1);
     bflb_gpio_init(gpio, GPIO_PIN_9, GPIO_FUNC_CAM | GPIO_ALTERNATE | GPIO_PULLUP | GPIO_SMT_EN | GPIO_DRV_1);
     bflb_gpio_init(gpio, GPIO_PIN_10, GPIO_FUNC_CAM | GPIO_ALTERNATE | GPIO_PULLUP | GPIO_SMT_EN | GPIO_DRV_1);
+}
+
+void board_dvp_gpio_init(void)
+{
+    struct bflb_device_s *gpio;
+
+    gpio = bflb_device_get_by_name("gpio");
+    board_i2c0_gpio_init();
+    board_dvp_data_gpio_init(gpio);
+    board_audio_pll_config_for_rate(48000);
+    GLB_Set_I2S_CLK(ENABLE, 0, GLB_I2S_DI_SEL_I2S_DI_INPUT,
+                    GLB_I2S_DO_SEL_I2S_DO_OUTPT);
+    GLB_Set_Chip_Clock_Out0_Sel(GLB_CHIP_CLK_OUT_0_I2S_REF_CLK);
+    bflb_gpio_init(gpio, GPIO_PIN_48, GPIO_FUNC_CLKOUT | GPIO_ALTERNATE | GPIO_PULLUP | GPIO_SMT_EN | GPIO_DRV_1);
     GLB_Set_CAM_CLK(ENABLE, GLB_CAM_CLK_BCLK, 1);
     /* CAM reset/PWDN are not on DK GPIO19/29; do not pulse either pin. */
     bflb_mtimer_delay_ms(20);
@@ -147,6 +152,8 @@ void board_i2s_codec_gpio_init(void)
     struct bflb_device_s *gpio;
 
     gpio = bflb_device_get_by_name("gpio");
+    /* Shared MCLK also starts the GC2145; route its data pins before it runs. */
+    board_dvp_data_gpio_init(gpio);
     board_i2s_gpio_init();
     GLB_Set_I2S_CLK(ENABLE, 0, GLB_I2S_DI_SEL_I2S_DI_INPUT,
                     GLB_I2S_DO_SEL_I2S_DO_OUTPT);

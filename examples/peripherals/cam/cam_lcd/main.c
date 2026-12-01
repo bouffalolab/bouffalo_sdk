@@ -609,8 +609,6 @@ int main(void)
     struct bflb_cam_config_s cam_config;
     struct image_sensor_config_s *sensor_config;
 
-    board_init();
-
     printf("cam_lcd_test\r\n");
 
     i2c = bflb_device_get_by_name(BOARD_DVP_USE_I2C);

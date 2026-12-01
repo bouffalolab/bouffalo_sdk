@@ -35,9 +35,7 @@
 #include "shell.h"
 #endif
 
-#if IS_ENABLED(CONFIG_FHOST)
-#include "fhost_api.h"
-#elif IS_ENABLED(CONFIG_WL80211)
+#if IS_ENABLED(CONFIG_WL80211)
 #include "wl80211.h"
 #endif
 
@@ -66,7 +64,6 @@ void wifi_event_handler(async_input_event_t ev, void *priv)
     switch (code) {
         case CODE_WIFI_ON_INIT_DONE: {
             LOG_I("[APP] [EVT] %s, CODE_WIFI_ON_INIT_DONE\r\n", __func__);
-            wifi_mgmr_task_start();
         } break;
         case CODE_WIFI_ON_MGMR_DONE: {
             LOG_I("[APP] [EVT] %s, CODE_WIFI_ON_MGMR_DONE\r\n", __func__);
@@ -119,20 +116,7 @@ void wifi_start_firmware_task(void *param)
 {
     LOG_I("Starting wifi ...\r\n");
 
-    if (0 != rfparam_init(0, NULL, 0)) {
-        LOG_I("PHY RF init failed!\r\n");
-        return;
-    }
-    LOG_I("PHY RF init success!\r\n");
-
-    tcpip_init(NULL, NULL);
-
     async_register_event_filter(EV_WIFI, wifi_event_handler, NULL);
-
-    wifi_task_create();
-
-    LOG_I("Starting fhost ...\r\n");
-    fhost_init();
 
     vTaskDelete(NULL);
 }
@@ -140,46 +124,9 @@ void wifi_start_firmware_task(void *param)
 
 #if IS_ENABLED(CONFIG_WL80211)
 
-/* async event handler */
-static void async_event_handler(void *arg1, uint32_t arg2)
-{
-    vTaskSuspendAll();
-    async_event_loop();
-    xTaskResumeAll();
-}
-
-static void async_event_loop_wake(void)
-{
-    BaseType_t xReturn;
-    TickType_t wait = portMAX_DELAY;
-
-    if (xTimerGetTimerDaemonTaskHandle() == xTaskGetCurrentTaskHandle()) {
-        wait = 0;
-    }
-
-    xReturn = xTimerPendFunctionCall(async_event_handler, (void *)NULL, 0, wait);
-    configASSERT(xReturn == pdPASS);
-}
-
 void wifi_start_firmware_task(void *param)
 {
-    LOG_I("Starting wifi ...\r\n");
-
-    if (0 != rfparam_init(0, NULL, 0)) {
-        LOG_I("PHY RF init failed!\r\n");
-        return;
-    }
-    LOG_I("PHY RF init success!\r\n");
-
-    async_event_init(async_event_loop_wake);
-
-    wifi_task_create();
-
-    tcpip_init(NULL, NULL);
-
-    wl80211_init();
-
-    wifi_mgmr_init();
+    (void)param;
 
     extern uint8_t _heap_wifi_size[];
     printf("wifi 80211 start, heap_wifi_size: %p\r\n", _heap_wifi_size);

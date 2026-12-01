@@ -145,7 +145,6 @@ void spi_isr(int irq, void *arg)
 
 int main(void)
 {
-    board_init();
     board_spi0_gpio_init();
 
     struct bflb_spi_config_s spi_cfg = {

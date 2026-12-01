@@ -38,6 +38,7 @@
 #define DISPLAY_DBI_H
 
 #include "bus/display_bus_driver.h"
+#include "dma_mgr.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -70,7 +71,7 @@ typedef struct {
  */
 typedef struct {
     const char *dev;                         /**< Controller device name, NULL: "dbi" */
-    const char *dma;                         /**< DMA channel, e.g. "dma0_ch3"; NULL: CPU only */
+    const char *dma;                         /**< Nonempty: allocate DMA automatically; NULL: CPU only */
     struct bflb_dma_channel_lli_pool_s *lli; /**< DMA LLI pool, about 16 KB per node */
     uint16_t lli_count;                      /**< Number of LLI nodes, sized for the largest transfer */
     const display_dbi_iface_t *ifaces;       /**< Interfaces of this run, see DISPLAY_DBI_IFACES() */
@@ -84,6 +85,7 @@ typedef struct {
     display_dbi_bus_cfg_t cfg; /**< Configuration */
     struct bflb_device_s *dbi; /**< Runtime: controller */
     struct bflb_device_s *dma; /**< Runtime: DMA channel, NULL without DMA */
+    dma_mgr_periph_info_t dma_info;
     uint8_t fifo_threshold;    /**< Runtime: TX FIFO threshold matching the DMA burst */
     uint8_t iface;             /**< Runtime: interface the pins and the controller are set for (display_iface_t) */
     uint8_t qspi_lines;        /**< Runtime: QSPI wire layout programmed now, 0xFF: unknown */
@@ -111,7 +113,7 @@ extern const display_bus_ops_t display_dbi_bus_ops;
  *
  * @code
  * static struct bflb_dma_channel_lli_pool_s dbi_lli[20];
- * static display_dbi_bus_t dbi0 = DISPLAY_DBI_BUS(.dma = "dma0_ch3", .lli = dbi_lli, .lli_count = 20,
+ * static display_dbi_bus_t dbi0 = DISPLAY_DBI_BUS(.dma = "auto", .lli = dbi_lli, .lli_count = 20,
  *                                                 .ifaces = DISPLAY_DBI_IFACES({ .iface = DISPLAY_IFACE_DBI_B8 }));
  * static display_io_t io = DISPLAY_IO(&dbi0, .cs = DISPLAY_PIN_LOW(5), .iface = DISPLAY_IFACE_DBI_B8,
  *                                     .format = DISPLAY_FMT_RGB565);

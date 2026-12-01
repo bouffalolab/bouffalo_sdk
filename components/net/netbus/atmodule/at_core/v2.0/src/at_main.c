@@ -25,20 +25,34 @@
 #include "at_port.h"
 #include "at_base_cmd.h"
 #include "at_base_config.h"
+#include "at_base_sysmsgfilter.h"
+#ifdef CONFIG_ATMODULE_DRIVERS
+#include "at_driver.h"
+#endif
 #include "at_base/at_fs.h"
+#include "at_fs/at_fs_cmd.h"
 #include "at_user_cmd.h"
 #include "at_wifi_cmd.h"
 #include "at_net_cmd.h"
 #include "at_mqtt_cmd.h"
 #include "at_http_cmd.h"
+#ifdef CONFIG_ATMODULE_WEBSOCKET
+#include "at_ws_cmd.h"
+#endif
 #include "at_through.h"
+#if defined(CONFIG_BLUETOOTH_APP)
+#include "at_ble_spp.h"
+#endif
 #include "at_ble_cmd.h"
+#if defined(CONFIG_ATMODULE_BT_CLASSIC)
+#include "at_bredr.h"
+#endif
 #if (defined CONFIG_LPAPP) && (defined CONFIG_ATMODULE_LP)
 #include "at_pwr/at_pwr_cmd.h"
 #endif
 
-#if defined(CONFIG_ATMODULE_BASE)
-/* regcomp() recursively parses up to 64 bytes, including invalid nested EREs. */
+#if defined(CONFIG_ATMODULE_BASE) || (defined(CONFIG_AT_MDNS_ENABLE) && CONFIG_AT_MDNS_ENABLE) || \
+    defined(CONFIG_ATMODULE_WEBSOCKET)
 #define ATCMD_TASK_STACK_SIZE (2048)
 #elif defined(CONFIG_BLUETOOTH_APP) || defined(CONFIG_ATMODULE_FULL_FEAT)
 #define ATCMD_TASK_STACK_SIZE (896)
@@ -262,13 +276,16 @@ static void at_main_task(void *pvParameters)
     uint8_t *buf = NULL;
     void *pirv;
 
+    at_user_command_task_started();
+
     at_write_data((uint8_t *)AT_CMD_MSG_WEL, strlen(AT_CMD_MSG_WEL));
+#if defined(CONFIG_BLUETOOTH_APP)
+    at_ble_spp_restore();
+#endif
     while(!at->exit) {
         if (cmd_mode != at->incmd) {
-            if (at->incmd == AT_WORK_MODE_CMD)
-                ;
-            else {
-                at_through_escape_reset();
+            if (at->incmd != AT_WORK_MODE_CMD) {
+                at_through_enter();
                 at_write_data((uint8_t *)AT_CMD_MSG_WAIT_DATA, strlen(AT_CMD_MSG_WAIT_DATA));
             }
             cmd_mode = at->incmd;
@@ -305,10 +322,26 @@ static void at_main_task(void *pvParameters)
             if (recv_size < 0) {
                 recv_size = 0;
             }
-            ret = at_through_input(buf, recv_size, &remaining);
+#if defined(CONFIG_ATMODULE_BT_SPP)
+            if (at_get_work_mode() == AT_WORK_MODE_CMD) {
+                remaining = recv_size;
+                ret = 0;
+            } else
+#endif
+            {
+                ret = at_through_input(buf, recv_size, &remaining);
+            }
             len = 0;
 
-            if (ret == -1) {
+            if (ret == AT_THROUGH_INPUT_EXIT) {
+                at_through_exit();
+
+                if (at_base_config->sysmsg_cfg.bit.quit_throughput_msg) {
+                    at_write_data((uint8_t *)AT_CMD_MSG_QUIT_THROUGHPUT,
+                                strlen(AT_CMD_MSG_QUIT_THROUGHPUT));
+                }
+            }
+            else if (ret == -1 && cmd_mode != AT_WORK_MODE_THROUGHPUT) {
                 printf("at_through_input fail, exit throughput mode %d\r\n", ret);
                 at_set_work_mode(AT_WORK_MODE_CMD);
                 if (at_base_config->sysmsg_cfg.bit.quit_throughput_msg)
@@ -379,8 +412,7 @@ int at_module_init(void)
         goto INIT_ERROR;
     }
 #ifdef CONFIG_ATMODULE_FS
-    /* register at fs */
-    at_fs_register();
+    at_fs_init();
 #endif
 
 #ifdef CONFIG_ATMODULE_NETWORK
@@ -389,6 +421,13 @@ int at_module_init(void)
 #endif
     /* register base AT command */
     at_base_cmd_regist();
+#ifdef CONFIG_ATMODULE_FS
+    at_fs_cmd_register();
+#endif
+
+#ifdef CONFIG_ATMODULE_DRIVERS
+    at_driver_register();
+#endif
 
     at->syslog = at_base_config->sysmsg_cfg.syslog;
 
@@ -406,9 +445,19 @@ int at_module_init(void)
     /* register http AT command */
     at_http_cmd_regist();
 #endif
+#ifdef CONFIG_ATMODULE_WEBSOCKET
+    if (at_ws_cmd_regist() != 0) {
+        goto INIT_ERROR;
+    }
+#endif
 #if defined(CONFIG_BLUETOOTH_APP) || defined(CONFIG_ATMODULE_BLUETOOTH)
     /* register ble AT command */
     at_ble_cmd_regist();
+#endif
+#if defined(CONFIG_ATMODULE_BT_CLASSIC)
+    if (at_bredr_cmd_register()) {
+        goto INIT_ERROR;
+    }
 #endif
 #if (defined CONFIG_LPAPP) && (defined CONFIG_ATMODULE_LP)
     /* register pwr AT command */
@@ -435,6 +484,9 @@ int at_module_init(void)
     return 0;
 
 INIT_ERROR:
+#ifdef CONFIG_ATMODULE_DRIVERS
+    at_driver_deinit();
+#endif
     if (at) {
         at_free(at);
         at = NULL;
@@ -453,8 +505,15 @@ int at_module_deinit(void)
 
     /* wait at_main exit*/
     vTaskDelay(1000);
+#ifdef CONFIG_ATMODULE_DRIVERS
+    at_driver_deinit();
+#endif
 
+#ifdef CONFIG_ATMODULE_WEBSOCKET
+    at_ws_stop();
+#endif
     at_base_sysmsgfilter_reset();
+    at_user_deinit();
     at->device_ops.deinit_device();
     at_free(at);
     at = NULL;

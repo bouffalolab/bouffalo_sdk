@@ -1,6 +1,6 @@
 #include "board.h"
 #include "bflb_cks.h"
-#include "bflb_dma.h"
+#include "dma_mgr.h"
 #include "bflb_mtimer.h"
 #include "bflb_core.h"
 
@@ -8,10 +8,10 @@
 
 static volatile uint8_t dma_tc_flag0 = 0;
 struct bflb_device_s *cks;
-struct bflb_device_s *dma0_ch0;
+struct bflb_device_s *dma_channel;
 struct bflb_dma_channel_lli_pool_s lli[20]; /* max trasnfer size 4064 * 20 */
 
-void dma0_ch0_isr(void *arg)
+void dma_channel_isr(void *arg)
 {
     dma_tc_flag0++;
     printf("tc done\r\n");
@@ -50,8 +50,8 @@ uint16_t get_cks_with_dma(uint8_t* data,uint32_t length)
     transfers[0].dst_addr = (uint32_t)(cks->reg_base + 0x4);
     transfers[0].nbytes = length;
 
-    bflb_dma_channel_lli_reload(dma0_ch0, lli, 20, transfers, 1);
-    bflb_dma_channel_start(dma0_ch0);
+    bflb_dma_channel_lli_reload(dma_channel, lli, 20, transfers, 1);
+    bflb_dma_channel_start(dma_channel);
 
     while(dma_tc_flag0 == 0) {
     }
@@ -109,8 +109,8 @@ static void test_case1(void){
     config.dst_burst_count = DMA_BURST_INCR1;
     config.src_width = DMA_DATA_WIDTH_8BIT;
     config.dst_width = DMA_DATA_WIDTH_8BIT;
-    bflb_dma_channel_init(dma0_ch0, &config);
-    bflb_dma_channel_irq_attach(dma0_ch0, dma0_ch0_isr, NULL);
+    bflb_dma_channel_init(dma_channel, &config);
+    bflb_dma_channel_irq_attach(dma_channel, dma_channel_isr, NULL);
     
     time = (unsigned int)bflb_mtimer_get_time_us();
     
@@ -136,14 +136,26 @@ static void test_case1(void){
 /* main */
 int main(void)
 {
-    board_init();
     
     printf("CKS dma case:\r\n");
 
     cks = bflb_device_get_by_name("cks");
-    dma0_ch0 = bflb_device_get_by_name("dma0_ch0");
+    const dma_mgr_request_t request_dma_channel = { .periph = NULL };
+    int ret_dma_channel = dma_mgr_request(&request_dma_channel, &dma_channel);
+    if (ret_dma_channel < 0) {
+        printf("DMA allocation failed: %d\r\n", ret_dma_channel);
+        return ret_dma_channel;
+    }
 
     test_case1();
+
+    bflb_dma_channel_stop(dma_channel);
+    int dma_release_ret = dma_mgr_release_timeout(dma_channel, 100000U);
+    if (dma_release_ret < 0) {
+        printf("DMA release failed: %d\r\n", dma_release_ret);
+        return dma_release_ret;
+    }
+    dma_channel = NULL;
 
     printf("\r\nend\r\n");
 

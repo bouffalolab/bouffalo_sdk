@@ -311,6 +311,7 @@ typedef struct {
 
     uint32_t buf_addr;
     uint32_t pack_env;
+    uint32_t *wifi_rx_buff; /* MAC RX buffer 1 CPU address, required for TIM wakeup. */
 } bl_lp_fw_cfg_t;
 
 extern bl_lp_fw_cfg_t lpfw_cfg;

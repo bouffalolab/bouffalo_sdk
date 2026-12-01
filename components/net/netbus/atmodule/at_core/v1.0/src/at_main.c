@@ -44,7 +44,7 @@
 
 #if defined(CONFIG_ATMODULE_WORK_Q) && CONFIG_ATMODULE_WORK_Q
 /* Static task stack and control block for at_workq_task */
-#define AT_WORKQ_TASK_STACK_SIZE 384
+#define AT_WORKQ_TASK_STACK_SIZE 512
 static __attribute__((section(".wifi_ram."))) StackType_t at_workq_task_stack[AT_WORKQ_TASK_STACK_SIZE];
 static QueueHandle_t g_work_queue;
 static StaticTask_t at_workq_task_tcb;

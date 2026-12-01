@@ -31,7 +31,6 @@ void adc_isr(int irq, void *arg)
 
 int main(void)
 {
-    board_init();
     bflb_mtimer_delay_ms(200);
     board_adc_gpio_init();
 

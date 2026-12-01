@@ -23,7 +23,25 @@
 #include "at_wifi_mgmr.h"
 #include "at_utils_crypto.h"
 
+/* Existing AP records use 4 for WPA3. Store WPA/WPA2 in the unused slot 5. */
+#define AT_WIFI_AP_KV_ECN_WPA3     4
+#define AT_WIFI_AP_KV_ECN_WPA_WPA2 5
+
 wifi_config *at_wifi_config = NULL;
+
+void at_wifi_dhcp_server_default(wifi_dhcp_server *config, uint32_t ap_ip)
+{
+    uint8_t host = ap_ip >> 24;
+
+    config->lease_time = 120;
+    if (host >= 128) {
+        config->start = AT_WIFI_DHCP_START_MIN;
+        config->end = 100;
+    } else {
+        config->start = host == 0 ? AT_WIFI_DHCP_START_MIN : host + 1;
+        config->end = host + 100;
+    }
+}
 
 int at_wifi_config_init(void)
 {
@@ -37,11 +55,10 @@ int at_wifi_config_init(void)
     at_wifi_config->dhcp_state.bit.sta_dhcp = 1;
     at_wifi_config->dhcp_state.bit.ap_dhcp = 1;
 
-    at_wifi_config->scan_option.sort_enable = 1;
     at_wifi_config->scan_option.max_count = WIFI_MGMR_SCAN_ITEMS_MAX;
-    at_wifi_config->scan_option.rssi_filter = -100;
-    at_wifi_config->scan_option.print_mask = 0x7FF;
-    at_wifi_config->scan_option.authmode_mask = 0xFF;
+    at_wifi_config->scan_option.rssi_filter = AT_WIFI_SCAN_RSSI_MIN;
+    at_wifi_config->scan_option.print_mask = AT_WIFI_SCAN_PRINT_MASK_MAX;
+    at_wifi_config->scan_option.authmode_mask = AT_WIFI_SCAN_AUTH_MASK_MAX;
 
     at_wifi_config->netmode = 1;
     at_wifi_config->wevt_enable = 1;
@@ -65,6 +82,18 @@ int at_wifi_config_init(void)
 #endif
     at_wifi_config->switch_mode_auto_conn = WIFI_AUTOCONN_ENABLE;
 
+#if defined(CONFIG_ATMODULE_CONFIG_STORAGE) && (CONFIG_ATMODULE_CONFIG_STORAGE)
+    at_config_read(AT_CONFIG_KEY_WIFI_AP_BANDWIDTH, at_wifi_config->ap_bandwidth,
+                   sizeof(at_wifi_config->ap_bandwidth));
+#endif
+    for (int band = AT_WIFI_BAND_2G4; band <= AT_WIFI_BAND_5G; band++) {
+        int bandwidth_max = at_wifi_mgmr_ap_bandwidth_max(band);
+        if (at_wifi_config->ap_bandwidth[band] == 0 ||
+            at_wifi_config->ap_bandwidth[band] > bandwidth_max) {
+            at_wifi_config->ap_bandwidth[band] = bandwidth_max;
+        }
+    }
+
     at_utils_crypto_aes_key_init();
 
     at_wifi_init_credential_cache();
@@ -78,7 +107,13 @@ int at_wifi_config_init(void)
 #if defined(CONFIG_ATMODULE_CONFIG_STORAGE) && (CONFIG_ATMODULE_CONFIG_STORAGE)
     }
 
-    if (strlen(at_wifi_config->sta_info.psk) > 0
+    if (!at_config_read(AT_CONFIG_KEY_WIFI_STA_ENTERPRISE, &at_wifi_config->sta_enterprise,
+                        sizeof(at_wifi_config->sta_enterprise))) {
+        memset(&at_wifi_config->sta_enterprise, 0, sizeof(at_wifi_config->sta_enterprise));
+    }
+
+    if (at_wifi_config->sta_info.psk[0] &&
+        memcmp(at_wifi_config->sta_info.iv, (const uint8_t[16]){0}, sizeof(at_wifi_config->sta_info.iv)) == 0
         && find_credential_slot(at_wifi_config->sta_info.ssid, NULL)==-1) {
         int slot = save_credential_to_cache(at_wifi_config->sta_info.ssid, at_wifi_config->sta_info.psk);
         if (slot >= 0) {
@@ -98,15 +133,6 @@ int at_wifi_config_init(void)
         at_wifi_config->reconn_cfg.repeat_count = 0;
 #if defined(CONFIG_ATMODULE_CONFIG_STORAGE) && (CONFIG_ATMODULE_CONFIG_STORAGE)
     }
-    if (!at_config_read(AT_CONFIG_KEY_WIFI_LAPOPT, &at_wifi_config->scan_option, sizeof(at_wifi_config->scan_option))) {
-#endif
-        at_wifi_config->scan_option.sort_enable = 1;
-        at_wifi_config->scan_option.max_count = WIFI_MGMR_SCAN_ITEMS_MAX;
-        at_wifi_config->scan_option.rssi_filter = -100;
-        at_wifi_config->scan_option.print_mask = 0x7FF;
-        at_wifi_config->scan_option.authmode_mask = 0xFF;
-#if defined(CONFIG_ATMODULE_CONFIG_STORAGE) && (CONFIG_ATMODULE_CONFIG_STORAGE)
-    }
 #endif
     at_wifi_config->wevt_enable = 1;
 #if defined(CONFIG_ATMODULE_CONFIG_STORAGE) && (CONFIG_ATMODULE_CONFIG_STORAGE)
@@ -115,11 +141,26 @@ int at_wifi_config_init(void)
         snprintf(at_wifi_config->ap_info.ssid, sizeof(at_wifi_config->ap_info.ssid), "AP_%02X%02X%02X", at_wifi_config->ap_mac.addr[3], at_wifi_config->ap_mac.addr[4], at_wifi_config->ap_mac.addr[5]);
         strlcpy(at_wifi_config->ap_info.pwd, "", sizeof(at_wifi_config->ap_info.pwd));
         at_wifi_config->ap_info.channel = 1;
-        at_wifi_config->ap_info.ecn = 0;
-        at_wifi_config->ap_info.max_conn = 10;
+        at_wifi_config->ap_info.ecn = AT_WIFI_ENC_OPEN;
+        at_wifi_config->ap_info.max_conn = AT_WIFI_MAX_STA_NUM;
         at_wifi_config->ap_info.ssid_hidden = 0;
 #if defined(CONFIG_ATMODULE_CONFIG_STORAGE) && (CONFIG_ATMODULE_CONFIG_STORAGE)
+    } else if (at_wifi_config->ap_info.ecn == AT_WIFI_AP_KV_ECN_WPA3) {
+        at_wifi_config->ap_info.ecn = AT_WIFI_ENC_WPA3_PSK;
+    } else if (at_wifi_config->ap_info.ecn == AT_WIFI_AP_KV_ECN_WPA_WPA2) {
+        at_wifi_config->ap_info.ecn = AT_WIFI_ENC_WPA_WPA2_PSK;
     }
+    if (at_wifi_config->ap_info.max_conn > AT_WIFI_MAX_STA_NUM) {
+        at_wifi_config->ap_info.max_conn = AT_WIFI_MAX_STA_NUM;
+    }
+#if !(AT_WIFI_AP_AUTHMODE_MASK & (1U << AT_WIFI_ENC_WPA_PSK))
+    if (at_wifi_config->ap_info.ecn != AT_WIFI_ENC_OPEN) {
+        at_wifi_config->ap_info.ecn = AT_WIFI_ENC_WPA2_PSK;
+    }
+#endif
+#ifdef CONFIG_WL80211
+    at_wifi_config->ap_info.ssid_hidden = 0;
+#endif
 
     memset(&at_wifi_config->ap_credential_cache, 0, sizeof(wifi_secure_credential_t));
     if (!at_config_read(AT_CONFIG_KEY_WIFI_AP_SEC_CRED, &at_wifi_config->ap_credential_cache, sizeof(wifi_secure_credential_t))
@@ -132,20 +173,13 @@ int at_wifi_config_init(void)
         memcpy(at_wifi_config->ap_info.pwd_encrypted,
                at_wifi_config->ap_credential_cache.pwd_encrypted,
                sizeof(at_wifi_config->ap_info.pwd_encrypted));
-        at_config_write(AT_CONFIG_KEY_WIFI_AP_INFO, &at_wifi_config->ap_info, sizeof(wifi_ap_info));
-        at_config_write(AT_CONFIG_KEY_WIFI_AP_SEC_CRED, &at_wifi_config->ap_credential_cache, sizeof(wifi_secure_credential_t));
+        at_wifi_config_save(AT_CONFIG_KEY_WIFI_AP_INFO);
+        at_wifi_config_save(AT_CONFIG_KEY_WIFI_AP_SEC_CRED);
     }
     if (!at_config_read(AT_CONFIG_KEY_WIFI_DHCP_STATE, &at_wifi_config->dhcp_state, sizeof(wifi_dhcp_state))) {
 #endif
         at_wifi_config->dhcp_state.bit.sta_dhcp = 1;
         at_wifi_config->dhcp_state.bit.ap_dhcp = 1;
-#if defined(CONFIG_ATMODULE_CONFIG_STORAGE) && (CONFIG_ATMODULE_CONFIG_STORAGE)
-    }
-    if (!at_config_read(AT_CONFIG_KEY_WIFI_DHCP_SERVER, &at_wifi_config->dhcp_server, sizeof(wifi_dhcp_server))) {
-#endif
-        at_wifi_config->dhcp_server.lease_time = 120;
-        at_wifi_config->dhcp_server.start = 2;
-        at_wifi_config->dhcp_server.end = 101;
 #if defined(CONFIG_ATMODULE_CONFIG_STORAGE) && (CONFIG_ATMODULE_CONFIG_STORAGE)
     }
     if (!at_config_read(AT_CONFIG_KEY_WIFI_AUTO_CONN, &at_wifi_config->auto_conn, sizeof(wifi_auto_conn))) {
@@ -163,6 +197,14 @@ int at_wifi_config_init(void)
         at_wifi_config->ap_ip.gateway = IP_SET_ADDR(192, 168, 4 , 1);
         at_wifi_config->ap_ip.netmask = IP_SET_ADDR(255, 255, 255, 0);
 #if defined(CONFIG_ATMODULE_CONFIG_STORAGE) && (CONFIG_ATMODULE_CONFIG_STORAGE)
+    }
+    if (!at_config_read(AT_CONFIG_KEY_WIFI_DHCP_SERVER, &at_wifi_config->dhcp_server, sizeof(wifi_dhcp_server)) ||
+        at_wifi_config->dhcp_server.end <= AT_WIFI_DHCP_START_MIN) {
+#endif
+        at_wifi_dhcp_server_default(&at_wifi_config->dhcp_server, at_wifi_config->ap_ip.ip);
+#if defined(CONFIG_ATMODULE_CONFIG_STORAGE) && (CONFIG_ATMODULE_CONFIG_STORAGE)
+    } else if (at_wifi_config->dhcp_server.start < AT_WIFI_DHCP_START_MIN) {
+        at_wifi_config->dhcp_server.start = AT_WIFI_DHCP_START_MIN;
     }
     if (!at_config_read(AT_CONFIG_KEY_WIFI_STA_IP, &at_wifi_config->sta_ip, sizeof(wifi_ip))) {
 #endif
@@ -189,6 +231,25 @@ int at_wifi_config_init(void)
 #if defined(CONFIG_ATMODULE_CONFIG_STORAGE) && (CONFIG_ATMODULE_CONFIG_STORAGE)
     }
 #endif
+    uint16_t config[3] = {300, 6, at_wifi_config->sta_info.listen_interval};
+#if defined(CONFIG_ATMODULE_CONFIG_STORAGE) && (CONFIG_ATMODULE_CONFIG_STORAGE)
+    at_config_read(AT_CONFIG_KEY_WIFI_CONFIG, config, sizeof(config));
+#endif
+#if AT_WIFI_AP_INACTIVE_TIME_MAX
+    at_wifi_config->ap_inactive_time = 300;
+    if (config[0] >= 10 && config[0] <= AT_WIFI_AP_INACTIVE_TIME_MAX) {
+        at_wifi_config->ap_inactive_time = config[0];
+    }
+#endif
+    at_wifi_config->sta_inactive_time = 6;
+    if (config[1] >= 3 && config[1] <= 600) {
+        at_wifi_config->sta_inactive_time = config[1];
+    }
+    at_wifi_config->sta_info.listen_interval = 3;
+    if (config[2] >= 1 && config[2] <= AT_WIFI_STA_LISTEN_INTERVAL_MAX) {
+        at_wifi_config->sta_info.listen_interval = config[2];
+    }
+
     if (at_factory_wifi_config_init() < 0) {
         return -1;
     }
@@ -213,9 +274,16 @@ int at_wifi_config_save(const char *key)
         return at_config_write(key, &at_wifi_config->sta_info, sizeof(wifi_sta_info));
     else if (strcmp(key, AT_CONFIG_KEY_WIFI_RECONN_CFG) == 0)
         return at_config_write(key, &at_wifi_config->reconn_cfg, sizeof(wifi_sta_reconnect));
-    else if (strcmp(key, AT_CONFIG_KEY_WIFI_AP_INFO) == 0)
-        return at_config_write(key, &at_wifi_config->ap_info, sizeof(wifi_ap_info));
-    else if (strcmp(key, AT_CONFIG_KEY_WIFI_DHCP_STATE) == 0)
+    else if (strcmp(key, AT_CONFIG_KEY_WIFI_AP_INFO) == 0) {
+        wifi_ap_info ap_info = at_wifi_config->ap_info;
+
+        if (ap_info.ecn == AT_WIFI_ENC_WPA3_PSK) {
+            ap_info.ecn = AT_WIFI_AP_KV_ECN_WPA3;
+        } else if (ap_info.ecn == AT_WIFI_ENC_WPA_WPA2_PSK) {
+            ap_info.ecn = AT_WIFI_AP_KV_ECN_WPA_WPA2;
+        }
+        return at_config_write(key, &ap_info, sizeof(ap_info));
+    } else if (strcmp(key, AT_CONFIG_KEY_WIFI_DHCP_STATE) == 0)
         return at_config_write(key, &at_wifi_config->dhcp_state, sizeof(wifi_dhcp_state));
     else if (strcmp(key, AT_CONFIG_KEY_WIFI_DHCP_SERVER) == 0)
         return at_config_write(key, &at_wifi_config->dhcp_server, sizeof(wifi_dhcp_server));
@@ -225,14 +293,18 @@ int at_wifi_config_save(const char *key)
         return at_config_write(key, &at_wifi_config->ap_proto, sizeof(wifi_proto));
     else if (strcmp(key, AT_CONFIG_KEY_WIFI_STA_PROTO) == 0)
         return at_config_write(key, &at_wifi_config->sta_proto, sizeof(wifi_proto));
-    else if (strcmp(key, AT_CONFIG_KEY_WIFI_AP_IP) == 0)
+    else if (strcmp(key, AT_CONFIG_KEY_WIFI_AP_BANDWIDTH) == 0)
+        return at_config_write(key, at_wifi_config->ap_bandwidth, sizeof(at_wifi_config->ap_bandwidth));
+    else if (strcmp(key, AT_CONFIG_KEY_WIFI_CONFIG) == 0) {
+        uint16_t config[3] = {at_wifi_config->ap_inactive_time, at_wifi_config->sta_inactive_time,
+                              at_wifi_config->sta_info.listen_interval};
+        return at_config_write(key, config, sizeof(config));
+    } else if (strcmp(key, AT_CONFIG_KEY_WIFI_AP_IP) == 0)
         return at_config_write(key, &at_wifi_config->ap_ip, sizeof(wifi_ip));
     else if (strcmp(key, AT_CONFIG_KEY_WIFI_STA_IP) == 0)
         return at_config_write(key, &at_wifi_config->sta_ip, sizeof(wifi_ip));
     else if (strcmp(key, AT_CONFIG_KEY_WIFI_HOSTNAME) == 0)
         return at_config_write(key, at_wifi_config->hostname, sizeof(at_wifi_config->hostname));
-    else if (strcmp(key, AT_CONFIG_KEY_WIFI_LAPOPT) == 0)
-        return at_config_write(key, &at_wifi_config->scan_option, sizeof(at_wifi_config->scan_option));
     else if (strcmp(key, AT_CONFIG_KEY_WIFI_ANTDIV) == 0)
         return at_config_write(key, &at_wifi_config->ant_div, sizeof(at_wifi_config->ant_div));
     else if (strcmp(key, AT_CONFIG_KEY_WIFI_NETMODE) == 0)
@@ -253,6 +325,7 @@ int at_wifi_config_default(void)
     at_config_delete(AT_CONFIG_KEY_WIFI_STA_MAC);
     at_config_delete(AT_CONFIG_KEY_WIFI_MODE);
     at_config_delete(AT_CONFIG_KEY_WIFI_STA_INFO);
+    at_config_delete(AT_CONFIG_KEY_WIFI_STA_ENTERPRISE);
     at_config_delete(AT_CONFIG_KEY_WIFI_RECONN_CFG);
     at_config_delete(AT_CONFIG_KEY_WIFI_AP_INFO);
     at_config_delete(AT_CONFIG_KEY_WIFI_DHCP_STATE);
@@ -260,6 +333,8 @@ int at_wifi_config_default(void)
     at_config_delete(AT_CONFIG_KEY_WIFI_AUTO_CONN);
     at_config_delete(AT_CONFIG_KEY_WIFI_AP_PROTO);
     at_config_delete(AT_CONFIG_KEY_WIFI_STA_PROTO);
+    at_config_delete(AT_CONFIG_KEY_WIFI_AP_BANDWIDTH);
+    at_config_delete(AT_CONFIG_KEY_WIFI_CONFIG);
     at_config_delete(AT_CONFIG_KEY_WIFI_AP_IP);
     at_config_delete(AT_CONFIG_KEY_WIFI_STA_IP);
     at_config_delete(AT_CONFIG_KEY_WIFI_COUNTRY_CODE);
@@ -299,7 +374,7 @@ int find_credential_slot(const char *ssid, int *free_index)
     return -1;
 }
 
-int credential_update(void)
+int credential_update(int save_profile)
 {
     int slot, free_slot;
     slot = find_credential_slot(at_wifi_config->sta_info.ssid, &free_slot);
@@ -325,7 +400,9 @@ int credential_update(void)
            sizeof(at_wifi_config->credential_cache[slot].iv));
 
     if (at->store) {
-        at_wifi_config_save(AT_CONFIG_KEY_WIFI_STA_INFO);
+        if (save_profile) {
+            at_wifi_config_save(AT_CONFIG_KEY_WIFI_STA_INFO);
+        }
         at_config_write(AT_CONFIG_KEY_WIFI_SEC_CRED, at_wifi_config->credential_cache,
                         sizeof(at_wifi_config->credential_cache));
     }
@@ -391,7 +468,9 @@ int delete_credential_from_cache(const char *ssid)
     }
 
     if (strcmp(at_wifi_config->sta_info.ssid, ssid) == 0) {
+        uint8_t listen_interval = at_wifi_config->sta_info.listen_interval;
         memset(&at_wifi_config->sta_info, 0, sizeof(wifi_sta_info));
+        at_wifi_config->sta_info.listen_interval = listen_interval;
         at_config_write(AT_CONFIG_KEY_WIFI_STA_INFO, &at_wifi_config->sta_info, sizeof(wifi_sta_info));
     }
 

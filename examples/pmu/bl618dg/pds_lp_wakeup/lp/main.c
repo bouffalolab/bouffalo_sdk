@@ -43,7 +43,6 @@ SHELL_CMD_EXPORT_ALIAS(cmd_triger_sw_wakeup_pds, Triger_PDS_Wakeup, trigger SW w
 int main(void)
 {
     int ch;
-    board_init();
 
     uartx = bflb_device_get_by_name("uart3");
 

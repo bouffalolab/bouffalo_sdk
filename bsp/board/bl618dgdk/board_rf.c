@@ -50,7 +50,7 @@ static int ctl_rf_configuration(enum board_ctl_ops ops, va_list args)
         /* reset to default param */
         wl_cfg->en_param_load = full_cal ? 1 : 0;
         wl_cfg->en_full_cal = full_cal ? 1 : 0;
-        wl_cfg->mode = WL_API_MODE_ALL;
+        wl_cfg->mode = rfparam_init_mode_get();
         wl_cfg->param.xtalfreq_hz = xtal_value;
         //wl_cfg->param.xtalcapcode_in = 32;
         //wl_cfg->param.xtalcapcode_out = 32;
@@ -95,6 +95,9 @@ static int ctl_rf_configuration(enum board_ctl_ops ops, va_list args)
   ret = wl_init();
   if (ret != WL_API_STATUS_OK) {
     return -EINVAL;
+  }
+  if (ops == BRD_CTL_RF_INIT_WLAN || ops == BRD_CTL_RF_INIT_BZ || ops == BRD_CTL_RF_INIT_ALL) {
+    rfparam_init_mode_set(wl_cfg->mode);
   }
   wl_cfg->en_param_load = 0;
   wl_cfg->en_full_cal = 0;

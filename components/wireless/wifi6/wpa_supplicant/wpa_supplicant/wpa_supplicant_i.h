@@ -688,6 +688,8 @@ struct active_scs_elem {
  * core functions.
  */
 struct wpa_supplicant {
+    /* Fresh SAE confirm accepted, not a PMKSA-only association. */
+    bool sae_auth_completed;
 	struct wpa_global *global;
 	struct wpa_radio *radio; /* shared radio context */
 	struct dl_list radio_list; /* list head: struct wpa_radio::ifaces */

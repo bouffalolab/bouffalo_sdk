@@ -101,7 +101,7 @@ void bl_lp_wifi_param_update(bl_lp_fw_cfg_t *bl_lp_fw_cfg)
         iot2lp_para->wifi_parameter->ap_channel = bl_lp_fw_cfg->channel;
         iot2lp_para->wifi_parameter->aid = bl_lp_fw_cfg->aid;
         iot2lp_para->wifi_parameter->bcn_target_level = bl_lp_fw_cfg->rssi;
-        iot2lp_para->wifi_parameter->wifi_rx_buff = (uint8_t *)((uint32_t)export_get_rx_buffer1_addr() & 0x2FFFFFFF);
+        iot2lp_para->wifi_parameter->wifi_rx_buff = (uint8_t *)((uintptr_t)bl_lp_fw_cfg->wifi_rx_buff & 0x2FFFFFFF);
 
         /* lpfw rx timeout */
         iot2lp_para->mtimer_parameter->mtimer_timeout_en = 1;
@@ -663,7 +663,7 @@ int ATTR_TCM_SECTION bl_lp_fw_enter(bl_lp_fw_cfg_t *bl_lp_fw_cfg)
 
     lp_fw_bcn_loss_level_t *bcn_loss_cfg = NULL;
 
-    if (bl_lp_fw_cfg == NULL) {
+    if (bl_lp_fw_cfg == NULL || (bl_lp_fw_cfg->tim_wakeup_en && bl_lp_fw_cfg->wifi_rx_buff == NULL)) {
         return -1;
     }
 

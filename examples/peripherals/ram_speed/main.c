@@ -1,4 +1,4 @@
-#include "bflb_dma.h"
+#include "dma_mgr.h"
 #include "bflb_l1c.h"
 #include "bflb_mtimer.h"
 #include "board.h"
@@ -33,7 +33,7 @@ void memcpy_test(void)
     printf("psram2psram speed:%d MB/s\r\n", K_NUM * 1000000 / 1024 / ((uint32_t)(bflb_mtimer_get_time_us() - start_time)));
 }
 
-void dma_test()
+int dma_test()
 {
     struct bflb_device_s *dma_chx;
 
@@ -41,7 +41,12 @@ void dma_test()
 
     printf("dma speed test\r\n");
 
-    dma_chx = bflb_device_get_by_name("dma0_ch0");
+    const dma_mgr_request_t request_dma_chx = { .periph = NULL };
+    int ret_dma_chx = dma_mgr_request(&request_dma_chx, &dma_chx);
+    if (ret_dma_chx < 0) {
+        printf("DMA allocation failed: %d\r\n", ret_dma_chx);
+        return ret_dma_chx;
+    }
 
     struct bflb_dma_channel_config_s config;
 
@@ -87,12 +92,18 @@ void dma_test()
     bflb_dma_channel_start(dma_chx);
     while (bflb_dma_channel_isbusy(dma_chx)) {}
     printf("psram2psram speed:%d MB/s\r\n", K_NUM * 1000000 / 1024 / ((uint32_t)(bflb_mtimer_get_time_us() - start_time)));
+    bflb_dma_channel_stop(dma_chx);
+    int dma_release_ret = dma_mgr_release_timeout(dma_chx, 100000U);
+    if (dma_release_ret < 0) {
+        printf("DMA release failed: %d\r\n", dma_release_ret);
+        return dma_release_ret;
+    }
+    dma_chx = NULL;
+    return 0;
 }
 
 int main(void)
 {
-    board_init();
-
     memset(src1_buffer, 0x55, DMA_BUFFER_LENGTH);
     memset(src2_buffer, 0x55, DMA_BUFFER_LENGTH);
     memset(dst1_buffer, 0xaa, DMA_BUFFER_LENGTH);
@@ -100,7 +111,10 @@ int main(void)
 
     memcpy_test();
 
-    dma_test();
+    int ret = dma_test();
+    if (ret < 0) {
+        return ret;
+    }
 
     while (1) {
     }

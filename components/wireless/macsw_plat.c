@@ -279,7 +279,7 @@ int hal_macsw_lp_is_wake_by_traffic(void)
 
 int hal_macsw_lp_is_wake_by_ap_existence_check(void)
 {
-    return bl_lp_get_wake_reason() & LPFW_WAKEUP_AP_LOSS;
+    return bl_lp_get_wake_reason() & (LPFW_WAKEUP_AP_LOSS | LPFW_WAKEUP_WIFI_SCHED_ABORT);
 }
 
 int hal_macsw_lp_is_wake_by_ap_disconnected(void)

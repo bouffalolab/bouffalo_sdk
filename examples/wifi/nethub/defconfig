@@ -1,4 +1,3 @@
-#CONFIG_WL80211   =y
 # ctrl Channel（device use ATModule, host use bflbwifid、bflbwifictrl）
 CONFIG_NETHUB_CTRLCHANNEL_USE_ATMODULE =y
 CONFIG_NETHUB_LOWPOWER_ENABLE          =y
@@ -14,7 +13,10 @@ else ifeq ($(CONFIG_NETHUB_DEV_SELECT),usb)
     CONFIG_NETHUB_PROFILE_USB  =y
 endif
 
--include $(BL_SDK_BASE)/examples/wifi/defconfig
+CONFIG_WIFI=y
+CONFIG_POSIX = y
+CONFIG_SHELL = y
+CONFIG_PING = y
 
 # Debug
 CONFIG_COREDUMP              =n
@@ -22,19 +24,9 @@ CONFIG_COREDUMP              =n
 # lfs_kv
 CONFIG_LITTLEFS              =y
 CONFIG_LITTLEFS_KV_EASYFLASH =y
-CONFIG_BFLB_MTD              =y
-CONFIG_PARTITION             =y
 
 # BSP
 CONFIG_BSP_ETH_PHY           =y
-
-# mbedtls
-CONFIG_MBEDTLS_AES_USE_HW    =y
-CONFIG_MBEDTLS_BIGNUM_USE_HW =y
-CONFIG_MBEDTLS_ECC_USE_HW    =y
-CONFIG_MBEDTLS_SHA1_USE_HW   =y
-CONFIG_MBEDTLS_SHA256_USE_HW =y
-CONFIG_MBEDTLS_SHA512_USE_HW =y
 
 # wifi
 CONFIG_WIFI_IPERF =y
@@ -72,7 +64,6 @@ ifeq ($(CONFIG_NETHUB_LOWPOWER_ENABLE),y)
     CONFIG_CLOCK_SOURCE_EF_PARAM         =n
 endif
 
-
 ifeq ($(CHIP),bl618dg)
     CONFIG_ROMAPI             =y
     # enable hotplug
@@ -88,7 +79,6 @@ endif
 ifeq ($(CHIP),bl616cl)
     CONFIG_ROMAPI             =n
 endif
-
 
 # USB
 ifeq ($(CONFIG_NETHUB_DEV_SELECT),sdio)
@@ -110,7 +100,6 @@ ifeq ($(CONFIG_NETHUB_PROFILE_USB),y)
     CONFIG_CHERRYUSB_DEVICE_CDC_ECM =y
     CONFIG_CHERRYUSB_DEVICE_CDC_ACM =y
 endif
-
 
 # AT Module
 ifeq ($(CONFIG_NETHUB_CTRLCHANNEL_USE_ATMODULE),y)
@@ -134,3 +123,8 @@ ifeq ($(CONFIG_ATMODULE),y)
         CONFIG_ATMODULE_LP               =y
     endif
 endif
+
+# FreeRTOS kernel settings
+CONFIG_FREERTOS_TLS_POINTERS = 1
+CONFIG_FREERTOS_TLS_DELETE_CALLBACKS = y
+CONFIG_FREERTOS_GET_IDLE_TASK_HANDLE = y

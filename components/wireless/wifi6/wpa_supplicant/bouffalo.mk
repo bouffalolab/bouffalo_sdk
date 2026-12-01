@@ -13,6 +13,8 @@ COMPONENT_ADD_INCLUDEDIRS += \
 ## not be exported to project level
 COMPONENT_PRIV_INCLUDEDIRS := \
 
+COMPONENT_PRIV_INCLUDEDIRS += ../fhost/include ../include
+
 COMPONENT_SRCS := \
     wpa_supplicant/wpa_supplicant.c \
     wpa_supplicant/events.c \

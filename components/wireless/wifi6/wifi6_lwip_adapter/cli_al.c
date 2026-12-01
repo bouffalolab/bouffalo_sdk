@@ -998,9 +998,6 @@ void wifi_mgmr_ap_start_cmd(int argc, char **argv)
         goto _ERROUT;
     }
 
-    /* Deferred-cal debug: AP start uses FULL IQ at channel switch, not MM_RF_CAL. */
-    RFCAL_PRINTF("[RFCAL] AP_START ssid=%s ch=%u hidden=%u\r\n",
-           config.ssid, config.channel, config.hidden_ssid);
     ret = wifi_mgmr_ap_start(&config);
     if (ret) {
         printf("\r\nwifi_ap_start failed, ret=%d\r\n", ret);
@@ -1031,8 +1028,6 @@ void wifi_mgmr_ap_chan_switch_cmd(int argc, char **argv)
     if (argc > 2)
         cs_count = (uint8_t)atoi(argv[2]);
 
-    /* Deferred-cal debug: AP CSA FORCE runs on CHANNEL_SWITCH_IND, not here. */
-    RFCAL_PRINTF("[RFCAL] AP_CSA ch=%d cs_count=%u\r\n", channel, cs_count);
     wifi_mgmr_ap_chan_switch(channel, cs_count);
 }
 #endif
@@ -1219,6 +1214,7 @@ SHELL_CMD_EXPORT_ALIAS(cmd_wifi_state_get, wifi_state, get wifi state);
 SHELL_CMD_EXPORT_ALIAS(wifi_verbosity_cmd, wifi_verbosity, query or set MAC automatic diagnostics);
 SHELL_CMD_EXPORT_ALIAS(cmd_wifi_sta_dhcp_client_start, wifi_sta_dhcp, wifi station dhcp client start);
 SHELL_CMD_EXPORT_ALIAS(cmd_wifi_sta_rssi_get, wifi_sta_rssi, get wifi sya rssi);
+SHELL_CMD_EXPORT_ALIAS(cmd_wifi_channel_noise_get, wifi_channel_noise, get current channel noise floor in dBm);
 SHELL_CMD_EXPORT_ALIAS(cmd_wifi_sta_channel_get, wifi_sta_channel, get wifi channel);
 SHELL_CMD_EXPORT_ALIAS(cmd_wifi_sta_ssid_passphr_get, wifi_sta_ssid_passphr_get, get wifi ssid password);
 SHELL_CMD_EXPORT_ALIAS(cmd_wifi_sta_mac_get, wifi_sta_mac_get, get wifi sta mac);

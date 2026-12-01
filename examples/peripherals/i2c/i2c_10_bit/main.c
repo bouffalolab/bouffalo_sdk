@@ -13,7 +13,6 @@ int main(void)
     uint8_t subaddr[2] = { 0x00, 0x04};
     uint8_t write_data[I2C_10BIT_TRANSFER_LENGTH];
 
-    board_init();
     board_i2c0_gpio_init();
 
     i2c0 = bflb_device_get_by_name("i2c0");

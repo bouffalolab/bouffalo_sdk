@@ -36,6 +36,26 @@
 
 extern void log_start(void);
 
+static struct bflb_device_s *button_gpio;
+
+__WEAK int board_button_gpio_init(void)
+{
+    if (button_gpio == NULL) {
+        button_gpio = bflb_device_get_by_name("gpio");
+    }
+    if (button_gpio == NULL) {
+        return -ENODEV;
+    }
+    bflb_gpio_init(button_gpio, GPIO_PIN_2,
+                   GPIO_INPUT | GPIO_PULLDOWN | GPIO_SMT_EN);
+    return 0;
+}
+
+__WEAK uint32_t board_button_pressed(void)
+{
+    return button_gpio != NULL && bflb_gpio_read(button_gpio, GPIO_PIN_2);
+}
+
 extern uint32_t __HeapBase;
 extern uint32_t __HeapLimit;
 
@@ -547,6 +567,13 @@ static void board_console_finish(void)
 {
 #ifdef CONFIG_BSP_CONSOLE_USB_CDC
     usb_console_init();
+#endif
+#if !defined(CONFIG_BOARD_FLASH_INIT_SKIP) && !defined(CONFIG_BOARD_FLASH_LOW_SPEED)
+    uint32_t flash_clock = bflb_clk_get_peripheral_clock(BFLB_DEVICE_TYPE_FLASH, 0);
+    if (flash_clock < 80000000U) {
+        printf("\033[1;31m[WARN] Flash clock did not reach 80 MHz (configured: %u MHz)\033[0m\r\n",
+               (unsigned int)(flash_clock / 1000000U));
+    }
 #endif
     printf("board init done\r\n");
     printf("===========================\r\n");

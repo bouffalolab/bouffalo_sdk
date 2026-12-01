@@ -78,8 +78,6 @@ void test8(void)
 
 int main(void)
 {
-    board_init();
-
     psram_test_size = board_psram_size_get();
     printf(" psram test size: %u MB\r\n", psram_test_size / (1024 * 1024));
     printf(" psram read write test \r\n");

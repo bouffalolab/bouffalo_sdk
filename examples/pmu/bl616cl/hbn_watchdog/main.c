@@ -14,7 +14,6 @@ uint32_t wakeup_count;
 
 int main(void)
 {
-    board_init();
     HBN_32K_Sel(HBN_32K_RC);
 
     if (SET == HBN_Get_INT_State(HBN_INT_RTC)) {

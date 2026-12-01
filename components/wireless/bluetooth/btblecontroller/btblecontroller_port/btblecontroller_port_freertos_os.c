@@ -1,11 +1,17 @@
 #include "btblecontroller_port_os.h"
 #include "FreeRTOS.h"
+#include "queue.h"
+#include "task.h"
+
+#if defined(CONFIG_BLE_BEACON_ONLY) && configSUPPORT_STATIC_ALLOCATION == 1
+const int btblecontroller_task_tcb_size = sizeof(StaticTask_t);
+#else
+const int btblecontroller_task_tcb_size = 0;
+#endif
 
 __attribute__((weak)) int btblecontroller_task_new(btblecontroller_TaskFunction_t taskFunction,const char *name, int stack_size, void *arg, int prio,void *taskHandler)
 {
-#if defined(CONFIG_BLE_BEACON_ONLY)
-    extern StackType_t  *g_bl_ctrl_task_stack;
-    extern StaticTask_t *g_bl_ctrl_task_tcb;
+#if defined(CONFIG_BLE_BEACON_ONLY) && configSUPPORT_STATIC_ALLOCATION == 1
     if (g_bl_ctrl_task_stack && g_bl_ctrl_task_tcb) {
         TaskHandle_t handle = xTaskCreateStatic(
             (TaskFunction_t)taskFunction, name, stack_size, arg, prio,

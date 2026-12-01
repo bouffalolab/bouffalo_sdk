@@ -1,5 +1,9 @@
 #include <stdint.h>
 
+#if defined(BL618DG) && !defined(CPU_MODEL_A0) && !defined(CPU_LP) && defined(CONFIG_PSRAM_COPY_CODE)
+#include "nmsis_core.h"
+#endif
+
 #ifdef CPU_LP
 
 extern uint32_t __itcm_load_addr;
@@ -169,6 +173,14 @@ void start_load(void)
     dest = &__rom_noinit_start__;
     while (dest < &__rom_noinit_end__)
         *dest++ = 0UL;
+#endif
+
+#if defined(BL618DG) && !defined(CPU_MODEL_A0) && !defined(CPU_LP) && defined(CONFIG_PSRAM_COPY_CODE)
+    /* Publish copied code before the first instruction is fetched from PSRAM. */
+    MFlushDCache();
+    MInvalICache();
+    __RWMB();
+    __FENCE_I();
 #endif
 }
 

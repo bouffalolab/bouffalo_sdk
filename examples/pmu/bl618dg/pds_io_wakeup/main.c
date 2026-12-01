@@ -38,8 +38,6 @@ int main(void)
     int ch;
     struct bflb_device_s *uartx;
 
-    board_init();
-
     app_print_wakeup_source();
 
     pm_pds_mask_all_wakeup_src();

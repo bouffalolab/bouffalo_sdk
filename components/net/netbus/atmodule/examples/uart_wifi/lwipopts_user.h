@@ -61,18 +61,22 @@ void sys_thread_sem_deinit(void);
 
 #define MEMP_NUM_NETBUF               28
 #define MEMP_NUM_ALTCP_PCB            2
-#define MEMP_NUM_UDP_PCB              6
 #define MEMP_NUM_TCP_PCB              6
 #define MEMP_NUM_TCP_PCB_LISTEN       1
+#if defined(CONFIG_AT_MDNS_ENABLE) && CONFIG_AT_MDNS_ENABLE
+/* mDNS queries can open an IPv4 and IPv6 socket on each of three interfaces. */
+#define MEMP_NUM_UDP_PCB              12
+#define MEMP_NUM_NETCONN              (MEMP_NUM_TCP_PCB + MEMP_NUM_TCP_PCB_LISTEN + 6)
+#else
+#define MEMP_NUM_UDP_PCB              6
 #define MEMP_NUM_NETCONN              (MEMP_NUM_TCP_PCB + MEMP_NUM_TCP_PCB_LISTEN)
+#endif
 
 #define MAC_TXQ_DEPTH                 12
 #define MAC_RXQ_DEPTH                 12
 
 #define IP_REASS_MAX_PBUFS            (2 * MAC_RXQ_DEPTH - 2)
 #define MEMP_NUM_REASSDATA            LWIP_MIN((IP_REASS_MAX_PBUFS), 5)
-
-#define MDNS_DOMAIN_MAXLEN            200
 
 //#define TCP_OOSEQ_MAX_PBUFS           MAC_RXQ_DEPTH
 
@@ -99,7 +103,7 @@ void sys_thread_sem_deinit(void);
 #define MEMP_NUM_SYS_TIMEOUT          (LWIP_NUM_SYS_TIMEOUT_INTERNAL + 8 + 3)
 #if (defined(BL602))
 /* Leave headroom for the shared scan IE buffer in ram_wifi. */
-#define LWIP_HEAP_SIZE (11 * 1024 - 512)
+#define LWIP_HEAP_SIZE (10 * 1024)
 #else
 #define LWIP_HEAP_SIZE (18 * 1024)
 #endif
@@ -116,10 +120,8 @@ void sys_thread_sem_deinit(void);
 
 #ifdef CONFIG_IPV6
 #define LWIP_IPV6                 1
-#if defined(CONFIG_ATMODULE_V2_0) && CONFIG_ATMODULE_V2_0
+#endif
 #define LWIP_NETIF_EXT_STATUS_CALLBACK 1
-#endif
-#endif
 
 #ifndef CONFIG_WL80211
 #define LWIP_HOOK_FILENAME        "lwiphooks.h"
@@ -138,6 +140,8 @@ void sys_thread_sem_deinit(void);
 #define LWIP_DNS                  1
 #define LWIP_SO_RCVTIMEO          1
 #define LWIP_SO_SNDTIMEO          1
+#define LWIP_SO_RCVBUF            1
+#define LWIP_SO_LINGER            1
 #define SO_REUSE                  1
 #define LWIP_TCP_KEEPALIVE        1
 

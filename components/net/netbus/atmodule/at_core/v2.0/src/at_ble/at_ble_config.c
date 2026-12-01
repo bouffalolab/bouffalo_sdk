@@ -50,10 +50,11 @@ int at_ble_config_init(void)
 
     bt_set_name(at_ble_config->ble_name);
 
-    at_ble_config->adv_param.adv_int_min = 0xA0;
-    at_ble_config->adv_param.adv_int_max = 0xD0;
+    at_ble_config->adv_param.adv_int_min = 0x20;
+    at_ble_config->adv_param.adv_int_max = 0x40;
     at_ble_config->adv_param.adv_type = 0;
     at_ble_config->adv_param.channel_map = 0x07;
+    strlcpy(at_ble_config->adv_data_ex.name, "ESP-AT", sizeof(at_ble_config->adv_data_ex.name));
 
     at_ble_config->scan_param.scan_type = 1;
     at_ble_config->scan_param.own_addr_type = 0;
@@ -136,10 +137,11 @@ int at_ble_config_default(void)
     at_ble_config->work_role = BLE_DISABLE;
     strlcpy(at_ble_config->ble_name, "BFLB-AT", sizeof(at_ble_config->ble_name));
     bt_set_name(at_ble_config->ble_name);
-    at_ble_config->adv_param.adv_int_min = 0xA0;
-    at_ble_config->adv_param.adv_int_max = 0xD0;
+    at_ble_config->adv_param.adv_int_min = 0x20;
+    at_ble_config->adv_param.adv_int_max = 0x40;
     at_ble_config->adv_param.adv_type = 0;
     at_ble_config->adv_param.channel_map = 0x07;
+    strlcpy(at_ble_config->adv_data_ex.name, "ESP-AT", sizeof(at_ble_config->adv_data_ex.name));
     at_ble_config->scan_param.scan_type = 1;
     at_ble_config->scan_param.own_addr_type = 0;
     at_ble_config->scan_param.filter_policy = 0;

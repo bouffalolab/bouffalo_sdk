@@ -241,13 +241,6 @@ static void app_init_task(void *param)
 {
     (void)param;
 
-#if APP_NETWORK_ENABLED
-    int rf_ready = rfparam_init(0, NULL, 0);
-    if (rf_ready != 0) {
-        LOG_E("RF parameter initialization failed: %d\r\n", rf_ready);
-    }
-    tcpip_init(NULL, NULL);
-#endif
     if (dpi_manager_init() != 0) {
         LOG_E("dpi_manager_init failed\r\n");
         vTaskDelete(NULL);
@@ -286,8 +279,6 @@ static void app_init_task(void *param)
 
 int main(void)
 {
-    board_init();
-
 #if CONFIG_LVGL_V9_WITH_OSD_USB_VIDEO
     /* USB DP/DM are GPIO40/41 on BL618DG; mux them before CherryUSB starts. */
     board_usb_gpio_init();
@@ -317,11 +308,7 @@ int main(void)
      * (same task ordering as lvgl_v8_with_osd). */
 
     xTaskCreate(app_init_task, "app_init", APP_INIT_TASK_STACK, NULL, APP_INIT_TASK_PRIORITY, NULL);
-
-    vTaskStartScheduler();
-
-    while (1) {
-    }
+    return 0;
 }
 
 #warning "bsp/common/lcd/lcd.h is deprecated and will be removed in the next major SDK release; migrate to CONFIG_BSP_DISPLAY and the new Display framework."

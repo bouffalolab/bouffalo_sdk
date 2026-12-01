@@ -7,3 +7,10 @@ CONFIG_VSNPRINTF_LONG_LONG  =y
 CONFIG_FREERTOS             =y
 CONFIG_POSIX                =y
 CONFIG_SHELL                =y
+
+# FreeRTOS kernel settings
+CONFIG_FREERTOS_MAX_PRIORITIES = 7
+CONFIG_FREERTOS_TOTAL_HEAP_KB = 48
+# lwIP reserves TLS slot 0. pthread keys use slots 1 through 7.
+CONFIG_FREERTOS_TLS_POINTERS = 8
+CONFIG_FREERTOS_TLS_DELETE_CALLBACKS = y

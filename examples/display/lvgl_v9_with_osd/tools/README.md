@@ -4,7 +4,7 @@ Streams a video as 24fps JPEG frames over USB CDC-ACM to the BL618DG firmware in
 `examples/display/lvgl_v9_with_osd` when it is built with
 `CONFIG_LVGL_V9_WITH_OSD_USB_VIDEO=y`. The firmware MJDEC-decodes the JPEG
 stream into the display framework's NV12 Base layer under the ARGB8888 LVGL
-OSD0 layer. This example supports BL618DG AP only. USB video is disabled by
+OSD0 layer. This example supports BL618DG. USB video is disabled by
 default; build instructions and the independent OTA option are in
 [the example README](../README.md).
 

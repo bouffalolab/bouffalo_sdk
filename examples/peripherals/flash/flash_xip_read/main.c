@@ -12,8 +12,6 @@ int main(void)
     uint8_t *read_buf;
     uint32_t flash_addr;
 
-    board_init();
-
     for (uint16_t i = 0; i < sizeof(write_buf); i++) {
         write_buf[i] = i;
     }

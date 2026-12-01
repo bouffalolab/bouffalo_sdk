@@ -44,8 +44,6 @@ struct bl_lp_bcn_loss_cfg_desc {
     uint32_t loss_max;
 };
 
-extern uint32_t *export_get_rx_buffer1_addr(void);
-
 /* Real low-power initialization; SYSINIT calls this. */
 int _bl_lp_init(void);
 

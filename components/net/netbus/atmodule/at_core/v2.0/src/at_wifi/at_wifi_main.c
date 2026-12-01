@@ -16,6 +16,7 @@
 #include <task.h>
 #include <queue.h>
 #include <timers.h>
+#include <event_groups.h>
 
 #include <lwip/tcpip.h>
 #include <lwip/netdb.h>
@@ -36,6 +37,10 @@
 #include "at_base_config.h"
 #include "at_wifi_config.h"
 #include "at_wifi_main.h"
+#if defined(CONFIG_ATMODULE_BLUFI)
+#include "at_ble_blufi.h"
+#endif
+#include "at_eth.h"
 #include "at_net_main.h"
 #include "at_wifi_mgmr.h"
 #include "wifi_mgmr_ext.h"
@@ -55,8 +60,12 @@
 #define AT_WIFI_MAIN_PRINTF AT_CMD_PRINTF
 
 #define AT_WIFI_SUPPORT_STORE_CHANNEL
+#define AT_WIFI_CONNECT_GOT_IP BIT(0)
+#define AT_WIFI_CONNECT_FAILED BIT(1)
+#define AT_WIFI_CONNECT_PENDING BIT(2)
 #ifndef AT_RECONNECT_STACK
-#define AT_RECONNECT_STACK 256
+/* Allow for the nested Wi-Fi manager calls and logging during reconnect. */
+#define AT_RECONNECT_STACK 512
 #endif
 #ifdef CONFIG_ATMODULE_WIFI_AP
 static int wifi_ap_get_sta_ip(uint8_t mac[6], uint32_t *ip);
@@ -70,6 +79,29 @@ static int g_wifi_sta_disconnect_reason = 0;
 static int __attribute__((unused)) g_wifi_sniffer_is_start = 0;
 static int g_wifi_ap_is_start = 0;
 static int g_wifi_reconnect_disable = 0;
+static bool g_wifi_sta_got_ip;
+static bool g_wifi_sta_wps_active;
+#ifdef CONFIG_ATMODULE_WIFI_STA
+static TaskHandle_t g_wifi_reconnect_task;
+static bool g_wifi_reconnect_now;
+#endif
+static EventGroupHandle_t g_wifi_connect_events;
+
+#if defined(CONFIG_ATMODULE_BLUFI)
+static enum {
+    STA_PROVISION_IDLE,
+    STA_PROVISION_STARTING,
+    STA_PROVISION_CONNECTING,
+    STA_PROVISION_CANCELLED,
+    STA_PROVISION_SAVING,
+} sta_provision_state;
+static wifi_sta_info sta_provision_profile;
+static bool sta_join_starting;
+#endif
+
+#if 0
+static bool g_wifi_driver_initialized = true;
+#endif
 
 #if LWIP_IPV6 && LWIP_NETIF_EXT_STATUS_CALLBACK
 static netif_ext_callback_t g_wifi_ip6_callback;
@@ -156,69 +188,39 @@ int at_wifi_sta_ip4_addr_get(uint32_t *addr, uint32_t *mask, uint32_t *gw, uint3
     return 0;
 }
 
-void wifiopt_sta_connect(void)
+static int wifiopt_sta_connect_profile(const wifi_sta_info *info, int timeout_ms)
 {
-
 #if defined(CONFIG_ATMODULE_NETWORK) && (CONFIG_ATMODULE_NETWORK)
-    dns_setserver(0, NULL);
-    dns_setserver(1, NULL);
-    dns_setserver(2, NULL);
+    if (!at_net_config || at_net_config->dns.dns_isset == 0) {
+        dns_setserver(0, NULL);
+        dns_setserver(1, NULL);
+        dns_setserver(2, NULL);
+    }
 #endif
     if (!at_wifi_config) {
         AT_WIFI_MAIN_PRINTF("[WIFI_MAIN] Error: at_wifi_config is NULL\r\n");
-        return;
+        return -1;
     }
-    char *ssid = at_wifi_config->sta_info.ssid;
     char pwd_plain[65] = {0};
-    char *psk = at_wifi_config->sta_info.psk;
-    bool has_encrypted_pwd = false;
+    const char *psk = info->psk;
+    int ret;
 
-#ifdef CONFIG_WL80211
-    int pmf_cfg = 0;
-#else
-    int pmf_cfg = 1;
-#endif
-
-    char * __attribute__((unused)) pmk = at_wifi_config->sta_info.pmk;
-    uint16_t freq = at_wifi_config->sta_info.freq;
-    uint8_t *bssid = at_wifi_config->sta_info.bssid;
-    uint16_t __attribute__((unused)) listen_interval = (uint16_t)at_wifi_config->sta_info.listen_interval;
-    uint32_t __attribute__((unused)) flags = 0;
     char *hostname = at_wifi_config->hostname;
     int dhcp_en = (int)at_wifi_config->dhcp_state.bit.sta_dhcp;
     uint32_t ip = at_wifi_config->sta_ip.ip;
     uint32_t mask = at_wifi_config->sta_ip.netmask;
     uint32_t gateway = at_wifi_config->sta_ip.gateway;
-    const uint8_t invalid_mac[6] = {0, 0, 0, 0, 0, 0};
-    char bssid_str[20] = {0};
-    //struct ap_connect_adv ext_param;
-
-    if (strlen(ssid) <= 0) {
+    if (!info->ssid[0]) {
         AT_WIFI_MAIN_PRINTF("[WIFI_MAIN] Error: ssid is NULL or empty\r\n");
-        return;
+        return -1;
     }
 
-    for (int i = 0; i < sizeof(at_wifi_config->sta_info.iv); i++) {
-        if (at_wifi_config->sta_info.iv[i] != 0) {
-            has_encrypted_pwd = true;
-            break;
-        }
-    }
-    if (has_encrypted_pwd) {
-        at_utils_crypto_aes_cbc_decrypt(at_wifi_config->sta_info.iv,
+    if (memcmp(info->iv, (const uint8_t[16]){0}, sizeof(info->iv)) != 0) {
+        at_utils_crypto_aes_cbc_decrypt(info->iv,
                                         64,
-                                        at_wifi_config->sta_info.pwd_encrypted,
+                                        info->pwd_encrypted,
                                         (uint8_t *)pwd_plain);
         psk = pwd_plain;
-    }
-    pmf_cfg = at_wifi_config->sta_info.pmf;
-
-    if (memcmp(bssid, invalid_mac, sizeof(invalid_mac)) == 0) {
-        bssid = NULL;
-    } else {
-        snprintf(bssid_str, sizeof(bssid_str), "%02x:%02x:%02x:%02x:%02x:%02x",
-                bssid[0], bssid[1], bssid[2], bssid[3], bssid[4], bssid[5]);
-        bssid = (uint8_t *)bssid_str;
     }
 
     if (!dhcp_en) {
@@ -230,21 +232,44 @@ void wifiopt_sta_connect(void)
         wifi_sta_ipv6_enable(1);
     }
 #endif
+    if (AT_WIFI_STA_LISTEN_INTERVAL_MAX &&
+        at_wifi_mgmr_sta_listen_interval_set(info->listen_interval) != 0) {
+        AT_WIFI_MAIN_PRINTF("[WIFI_MAIN] Error: set listen interval failed\r\n");
+        memset(pwd_plain, 0, sizeof(pwd_plain));
+        return -1;
+    }
     at_wifi_hostname_set(hostname);
     at_wifi_config->connecting_state = 1;
 
-    // if (at_wifi_config->wevt_enable) {
-    //     at_report_string("+CW:CONNECTING\r\n");
-    // }
-#ifdef CONFIG_ATMODULE_WIFI_ANTENNA_CTL
-    if (antenna_hal_is_static_div_enabled()) {
-        wifi_sta_antenna_connect(ssid, psk, (const char *)bssid, at_wifi_config->sta_info.wep_en?"WEP":NULL, pmf_cfg, freq, freq, dhcp_en);
-        memset(pwd_plain, 0, sizeof(pwd_plain));
-        return;
+    g_wifi_sta_wps_active = false;
+    ret = at_wifi_mgmr_sta_connect(info, psk, dhcp_en, timeout_ms);
+    if (ret != 0) {
+        at_wifi_config->connecting_state = 0;
     }
-#endif
-    at_wifi_mgmr_sta_connect(ssid, psk, (const char *)bssid, at_wifi_config->sta_info.wep_en?"WEP":NULL, pmf_cfg, freq, freq, dhcp_en);
     memset(pwd_plain, 0, sizeof(pwd_plain));
+    return ret;
+}
+
+static int wifiopt_sta_connect(int timeout_ms)
+{
+#if defined(CONFIG_ATMODULE_BLUFI)
+    taskENTER_CRITICAL();
+    if (sta_provision_state != STA_PROVISION_IDLE || sta_join_starting) {
+        taskEXIT_CRITICAL();
+        return -1;
+    }
+    sta_join_starting = true;
+    taskEXIT_CRITICAL();
+#endif
+
+    int ret = wifiopt_sta_connect_profile(at_wifi_config ? &at_wifi_config->sta_info : NULL, timeout_ms);
+
+#if defined(CONFIG_ATMODULE_BLUFI)
+    taskENTER_CRITICAL();
+    sta_join_starting = false;
+    taskEXIT_CRITICAL();
+#endif
+    return ret;
 }
 
 static int wifiopt_ap_stop(int force)
@@ -258,7 +283,129 @@ static int wifiopt_ap_stop(int force)
 }
 
 #ifdef CONFIG_ATMODULE_WIFI_AP
-int at_wifi_ap_set_dhcp_range(int start, int end)
+static void wifi_ap_dhcp_start(struct netif *netif, const wifi_dhcp_server *config)
+{
+    /* The SDK DHCP API cannot apply config->lease_time yet. */
+    dhcpd_start(netif, config->start, config->end - config->start + 1);
+}
+#endif
+
+#ifdef CONFIG_ATMODULE_WIFI_STA
+int at_wifi_dhcp_set(uint8_t enable, uint8_t mode)
+{
+    if (mode & 0x04) {
+#ifdef CONFIG_ATMODULE_NETWORK
+        if (at_eth_dhcp_set(enable) != 0) return -1;
+#else
+        return -1;
+#endif
+        at_wifi_config->dhcp_state.bit.eth_dhcp = enable;
+    }
+
+    if ((mode & 0x01) && at_wifi_config->dhcp_state.bit.sta_dhcp != enable) {
+        if (at_wifi_mgmr_sta_dhcp_set(enable) != 0) {
+            return -1;
+        }
+        at_wifi_config->dhcp_state.bit.sta_dhcp = enable;
+    }
+
+    if (!(mode & 0x02) || at_wifi_config->dhcp_state.bit.ap_dhcp == enable) {
+        return 0;
+    }
+
+#ifdef CONFIG_ATMODULE_WIFI_AP
+    if (g_wifi_ap_is_start) {
+        struct netif *netif = at_wifi_netif_get(AT_WIFI_VIF_AP);
+
+        if (!netif) {
+            return -1;
+        }
+        if (enable) {
+            wifi_ap_dhcp_start(netif, &at_wifi_config->dhcp_server);
+        } else {
+            dhcpd_stop_with_netif(netif);
+        }
+    }
+#endif
+    at_wifi_config->dhcp_state.bit.ap_dhcp = enable;
+    return 0;
+}
+#endif
+
+#ifdef CONFIG_ATMODULE_WIFI_AP
+int at_wifi_ap_ip_get(wifi_ip *config)
+{
+    struct netif *netif = at_wifi_netif_get(AT_WIFI_VIF_AP);
+
+    LOCK_TCPIP_CORE();
+    if (!netif || !netif_is_up(netif)) {
+        UNLOCK_TCPIP_CORE();
+        return -1;
+    }
+
+    config->ip = netif_ip4_addr(netif)->addr;
+    config->gateway = netif_ip4_gw(netif)->addr;
+    config->netmask = netif_ip4_netmask(netif)->addr;
+    UNLOCK_TCPIP_CORE();
+    return 0;
+}
+
+int at_wifi_ap_ip_set(const wifi_ip *config)
+{
+    struct netif *netif;
+    wifi_dhcp_server dhcp_config = at_wifi_config->dhcp_server;
+    uint32_t network = config->ip & config->netmask;
+    uint8_t host = config->ip >> 24;
+    ip4_addr_t ipaddr, maskaddr, gwaddr;
+    sys_sem_t done;
+    err_t ret;
+
+    /* Reuse the pool only while it belongs to the new subnet and excludes the AP. */
+    if (config->netmask == IP_SET_ADDR(255, 255, 255, 0) &&
+        ((at_wifi_config->ap_ip.ip & at_wifi_config->ap_ip.netmask) != network ||
+         (host >= dhcp_config.start && host <= dhcp_config.end))) {
+        at_wifi_dhcp_server_default(&dhcp_config, config->ip);
+        dhcp_config.lease_time = at_wifi_config->dhcp_server.lease_time;
+    }
+
+    /* An inactive AP uses the cached addresses on its next start. */
+    if (!g_wifi_ap_is_start) {
+        at_wifi_config->dhcp_server = dhcp_config;
+        return 0;
+    }
+
+    netif = at_wifi_netif_get(AT_WIFI_VIF_AP);
+    if (!netif) {
+        return -1;
+    }
+    if (sys_sem_new(&done, 0) != ERR_OK) {
+        return -1;
+    }
+
+    ipaddr.addr = config->ip;
+    maskaddr.addr = config->netmask;
+    gwaddr.addr = config->gateway;
+    /* Wait for the queued DHCP stop before changing the addresses. */
+    dhcpd_stop_with_netif(netif);
+    ret = tcpip_callback((tcpip_callback_fn)sys_sem_signal, &done);
+    if (ret == ERR_OK) {
+        sys_sem_wait(&done);
+        ret = netifapi_netif_set_addr(netif, &ipaddr, &maskaddr, &gwaddr);
+    }
+    sys_sem_free(&done);
+    if (ret == ERR_OK) {
+        at_wifi_config->dhcp_server = dhcp_config;
+    }
+    if (at_wifi_config->dhcp_state.bit.ap_dhcp) {
+        wifi_ap_dhcp_start(netif, &at_wifi_config->dhcp_server);
+    }
+    if (ret != ERR_OK) {
+        return -1;
+    }
+    return 0;
+}
+
+int at_wifi_ap_set_dhcp_config(const wifi_dhcp_server *config)
 {
     struct netif *netif;
 
@@ -272,48 +419,55 @@ int at_wifi_ap_set_dhcp_range(int start, int end)
     }
 
     dhcpd_stop_with_netif(netif);
-    dhcpd_start(netif, start, end - start + 1);
+    wifi_ap_dhcp_start(netif, config);
     return 0;
+}
+
+void at_wifi_ap_password_get(char password[65])
+{
+    password[0] = '\0';
+    password[64] = '\0';
+    if (at_wifi_config->ap_info.ecn != AT_WIFI_ENC_OPEN) {
+        at_utils_crypto_aes_cbc_decrypt(at_wifi_config->ap_credential_cache.iv, 64,
+                                        at_wifi_config->ap_credential_cache.pwd_encrypted, (uint8_t *)password);
+    }
 }
 
 static int wifi_ap_start(void)
 {
-    at_wifi_mgmr_ap_params_t config = {0};
-    char pwd_plain[65] = {0};
+    at_wifi_mgmr_ap_params_t config = { 0 };
+    char pwd_plain[65];
 
-    if (at_wifi_config->wifi_mode == WIFI_AP_STA_MODE) {
+    config.channel = at_wifi_config->ap_info.channel;
+    if (at_wifi_config->wifi_mode == WIFI_AP_STA_MODE && at_wifi_mgmr_sta_state_get()) {
         uint8_t sta_channel;
-        if (at_wifi_mgmr_sta_channel_get(&sta_channel) == 0) {
-            if (sta_channel >= 1 && sta_channel <= 14)
-                at_wifi_config->ap_info.channel = sta_channel;
+        if (at_wifi_mgmr_sta_channel_get(&sta_channel) == 0 && sta_channel > 0) {
+            config.channel = sta_channel;
             AT_WIFI_MAIN_PRINTF("Set AP channel to %d\r\n", sta_channel);
         }
     }
 
-    if (at_wifi_config->ap_info.ecn != AT_WIFI_ENC_OPEN) {
-        at_utils_crypto_aes_cbc_decrypt(at_wifi_config->ap_credential_cache.iv,
-                                        64,
-                                        at_wifi_config->ap_credential_cache.pwd_encrypted,
-                                        (uint8_t *)pwd_plain);
-    }
-
+    at_wifi_ap_password_get(pwd_plain);
     config.ssid = at_wifi_config->ap_info.ssid;
     config.key = at_wifi_config->ap_info.ecn == AT_WIFI_ENC_OPEN ? NULL : pwd_plain;
     config.hidden_ssid = at_wifi_config->ap_info.ssid_hidden;
-    config.channel = at_wifi_config->ap_info.channel;
+    config.bandwidth = at_wifi_config->ap_bandwidth[config.channel > 14 ? AT_WIFI_BAND_5G : AT_WIFI_BAND_2G4];
+    config.ap_inactive_time = at_wifi_config->ap_inactive_time;
     config.use_dhcpd = at_wifi_config->dhcp_state.bit.ap_dhcp;
     config.start = at_wifi_config->dhcp_server.start;
     config.limit = at_wifi_config->dhcp_server.end - at_wifi_config->dhcp_server.start + 1;
     config.ap_ipaddr = at_wifi_config->ap_ip.ip;
     config.ap_mask = at_wifi_config->ap_ip.netmask;
-    if (at_wifi_config->ap_info.ecn == AT_WIFI_ENC_OPEN) {
-        config.akm = NULL;
-    } else if (at_wifi_config->ap_info.ecn == AT_WIFI_ENC_WPA_PSK) {
+    if (at_wifi_config->ap_info.ecn == AT_WIFI_ENC_WPA_PSK) {
         config.akm = "WPA";
     } else if (at_wifi_config->ap_info.ecn == AT_WIFI_ENC_WPA2_PSK) {
         config.akm = "WPA2";
+    } else if (at_wifi_config->ap_info.ecn == AT_WIFI_ENC_WPA_WPA2_PSK) {
+        config.akm = "WPA,WPA2";
     } else if (at_wifi_config->ap_info.ecn == AT_WIFI_ENC_WPA3_PSK) {
         config.akm = "WPA3";
+    } else if (at_wifi_config->ap_info.ecn == AT_WIFI_ENC_WPA2_WPA3_PSK) {
+        config.akm = "WPA2,WPA3";
     }
 
     int ret = at_wifi_mgmr_ap_start(&config);
@@ -324,6 +478,10 @@ static int wifi_ap_start(void)
     at_wifi_mgmr_conf_max_sta(at_wifi_config->ap_info.max_conn);
     g_wifi_ap_is_start = 1;
     vTaskDelay(100);
+    if (at_wifi_ap_ip_set(&at_wifi_config->ap_ip) != 0) {
+        wifiopt_ap_stop(0);
+        return -1;
+    }
     /* Set STA netif as default netif */
     netifapi_netif_set_default((struct netif *)at_wifi_netif_get(AT_WIFI_VIF_STA));
 
@@ -384,55 +542,75 @@ static int wifi_ap_get_sta_ip(uint8_t mac[6], uint32_t *ip)
 
 #endif
 
-#ifdef CONFIG_ATMODULE_FULL_FEAT
-
+#ifdef CONFIG_ATMODULE_WIFI_STA
 static void reconnect_event(void *arg)
 {
-    TaskHandle_t *ptask = (TaskHandle_t *)arg;
-    uint32_t interval;
-    uint16_t repeat_count;
-    int state;
+    (void)arg;
+    const wifi_sta_reconnect *config = &at_wifi_config->reconn_cfg;
+    unsigned int retries = 0;
 
-    vTaskDelay(pdMS_TO_TICKS(2000));
-    for (repeat_count = 0; repeat_count < at_wifi_config->reconn_cfg.repeat_count;) {
+    for (;;) {
+        uint32_t updated = ulTaskNotifyTake(pdTRUE, config->interval_second * configTICK_RATE_HZ);
+        int state = at_wifi_mgmr_state_get();
 
-        interval = (at_wifi_config->reconn_cfg.interval_second > 0 ) ? at_wifi_config->reconn_cfg.interval_second * 1000 : 5000;
-        vTaskDelay(pdMS_TO_TICKS(interval));
-
-        state = at_wifi_mgmr_state_get();
-        if ((at_wifi_config->wifi_mode != WIFI_STATION_MODE && at_wifi_config->wifi_mode != WIFI_AP_STA_MODE)  ||
-            state == AT_WIFI_STATE_STA_CONNECTED ||
-            (!at_wifi_config->reconn_cfg.repeat_count)) {
+        vTaskSuspendAll();
+        /* Consume updates posted while reading the STA state. */
+        updated |= ulTaskNotifyTake(pdTRUE, 0);
+        if (updated) {
+            retries = 0;
+        }
+        if (g_wifi_reconnect_disable || !config->interval_second ||
+            (config->repeat_count && retries >= config->repeat_count) ||
+            (at_wifi_config->wifi_mode != WIFI_STATION_MODE && at_wifi_config->wifi_mode != WIFI_AP_STA_MODE) ||
+            g_wifi_sta_got_ip || state == AT_WIFI_STATE_STA_CONNECTED) {
+            at_wifi_config->reconnect_state = 0;
+            g_wifi_reconnect_now = false;
+            g_wifi_reconnect_task = NULL;
+            xTaskResumeAll();
             break;
         }
-        if (g_wifi_reconnect_disable) {
-            g_wifi_reconnect_disable = 0;
-            break;
-        }
-        if (state == AT_WIFI_STATE_STA_DISCONNECTED) {
-            repeat_count++;
-            printf("reconnect_event interval:%d cfg.repeat_count:%d repeat_count:%d\r\n", interval, at_wifi_config->reconn_cfg.repeat_count, repeat_count);
+        bool connect =
+            !updated && state == AT_WIFI_STATE_STA_DISCONNECTED &&
+            (!g_wifi_connect_events || !(xEventGroupGetBits(g_wifi_connect_events) & AT_WIFI_CONNECT_PENDING));
+#if defined(CONFIG_ATMODULE_BLUFI)
+        connect = connect && !at_wifi_sta_provision_busy();
+#endif
+        if (connect) {
+            /* An explicit request gets an initial attempt before retries. */
+            if (!g_wifi_reconnect_now) {
+                retries++;
+            }
+            g_wifi_reconnect_now = false;
             at_wifi_config->reconnect_state = 1;
-            wifiopt_sta_connect();
+        }
+        xTaskResumeAll();
+        if (connect) {
+            wifiopt_sta_connect(0);
         }
     }
-    at_wifi_config->reconnect_state = 0;
-    *ptask = NULL;
     vTaskDelete(NULL);
 }
 
-static void wifi_sta_enable_reconnect(int enable)
+/* The caller holds the scheduler while publishing the task and its request. */
+static int reconnect_start(bool reconnect_now)
 {
-    static TaskHandle_t task = NULL;
-
-    if ((at_wifi_config->reconn_cfg.interval_second > 0) && (at_wifi_config->reconn_cfg.repeat_count > 0)) {
-        g_wifi_reconnect_disable = 0;
-        if (!task) {
-            xTaskCreate(reconnect_event, (char*)"reconnect", AT_RECONNECT_STACK, &task, 15, &task);
-        }
+    if (!at_wifi_config->reconn_cfg.interval_second || !at_wifi_config->sta_info.ssid[0]) {
+        return 0;
     }
+    if (!g_wifi_reconnect_task &&
+        xTaskCreate(reconnect_event, "reconnect", AT_RECONNECT_STACK, NULL, 15, &g_wifi_reconnect_task) != pdPASS) {
+        return -1;
+    }
+    g_wifi_reconnect_disable = 0;
+    if (reconnect_now) {
+        g_wifi_reconnect_now = true;
+    }
+    return 0;
 }
 
+#endif
+
+#ifdef CONFIG_ATMODULE_FULL_FEAT
 static void wifi_sniffer_data_recv(void *env, uint8_t *pkt, int pkt_len) __attribute__((unused));
 static void wifi_sniffer_data_recv(void *env, uint8_t *pkt, int pkt_len)
 {
@@ -464,10 +642,11 @@ int at_wifi_mode_set(uint8_t ap_or_sta, wifi_proto proto)
         mode |= AT_WIFI_MODE_802_11AX_2_4;
     }
 
-    if (at_wifi_mgmr_set_mode(ap_or_sta, mode) != 0) {
+    int ret = at_wifi_mgmr_set_mode(ap_or_sta, mode);
+    if (ret != 0) {
         AT_WIFI_MAIN_PRINTF("set mode error\r\n");
     }
-    return 0;
+    return ret;
 }
 
 wifi_proto at_wifi_mode_get(uint8_t ap_or_sta)
@@ -548,11 +727,101 @@ static int __attribute__((unused)) reason_code_get(int code)
     return code;
 }
 
+#if defined(CONFIG_ATMODULE_BLUFI)
+bool at_wifi_sta_provision_busy(void)
+{
+    taskENTER_CRITICAL();
+    bool busy = sta_provision_state != STA_PROVISION_IDLE;
+    taskEXIT_CRITICAL();
+    return busy;
+}
+
+void at_wifi_sta_provision_cancel(void)
+{
+    taskENTER_CRITICAL();
+    if (sta_provision_state == STA_PROVISION_STARTING || sta_provision_state == STA_PROVISION_CONNECTING) {
+        sta_provision_state = STA_PROVISION_CANCELLED;
+    }
+    taskEXIT_CRITICAL();
+}
+
+static void wifiopt_provision_reset(void)
+{
+    memset(&sta_provision_profile, 0, sizeof(sta_provision_profile));
+    sta_provision_state = STA_PROVISION_IDLE;
+}
+
+static bool wifiopt_provision_connected(void)
+{
+    taskENTER_CRITICAL();
+    if (sta_provision_state != STA_PROVISION_CONNECTING) {
+        bool handled = sta_provision_state != STA_PROVISION_IDLE;
+        if (sta_provision_state == STA_PROVISION_CANCELLED) {
+            wifiopt_provision_reset();
+        }
+        taskEXIT_CRITICAL();
+        return handled;
+    }
+
+    sta_provision_state = STA_PROVISION_SAVING;
+    taskEXIT_CRITICAL();
+
+    at_wifi_mgmr_connect_ind_stat_info_t info = { 0 };
+    const uint8_t any_bssid[6] = { 0 };
+    if (at_wifi_mgmr_sta_connect_ind_stat_get(&info) == 0 && strcmp(info.ssid, sta_provision_profile.ssid) == 0 &&
+        (memcmp(sta_provision_profile.bssid, any_bssid, sizeof(any_bssid)) == 0 ||
+         memcmp(info.bssid, sta_provision_profile.bssid, sizeof(info.bssid)) == 0)) {
+        at_wifi_config->sta_info = sta_provision_profile;
+        at_wifi_config->sta_info.store = AT_WIFI_STA_STORE_DONE;
+        if (at_wifi_config->wifi_mode == WIFI_DISABLE) {
+            at_wifi_config->wifi_mode = WIFI_STATION_MODE;
+        } else if (at_wifi_config->wifi_mode == WIFI_SOFTAP_MODE) {
+            at_wifi_config->wifi_mode = WIFI_AP_STA_MODE;
+        }
+        g_wifi_reconnect_disable = 0;
+#if defined(CONFIG_ATMODULE_CONFIG_STORAGE) && CONFIG_ATMODULE_CONFIG_STORAGE
+        if (at->store) {
+            if (at_wifi_config_save(AT_CONFIG_KEY_WIFI_STA_INFO) != 1) {
+                LOG_E("Failed to save STA configuration\r\n");
+            } else {
+                if (at_wifi_config_save(AT_CONFIG_KEY_WIFI_MODE) != 1) {
+                    LOG_E("Failed to save Wi-Fi mode\r\n");
+                }
+                if (credential_update(0) != 0) {
+                    LOG_E("Failed to update Wi-Fi credential cache\r\n");
+                }
+            }
+        }
+#endif
+    }
+
+    taskENTER_CRITICAL();
+    wifiopt_provision_reset();
+    taskEXIT_CRITICAL();
+    return true;
+}
+#endif
+
 void at_wifi_event_notify(void *private_data, uint32_t code)
 {
     switch (code) {
 
+#if defined(CONFIG_ATMODULE_BLUFI)
+        case AT_WIFI_EVENT_CONNECT_FAILED:
+            taskENTER_CRITICAL();
+            if (sta_provision_state == STA_PROVISION_CONNECTING || sta_provision_state == STA_PROVISION_CANCELLED) {
+                wifiopt_provision_reset();
+            }
+            at_wifi_config->connecting_state = 0;
+            taskEXIT_CRITICAL();
+            if (g_wifi_connect_events) {
+                xEventGroupClearBits(g_wifi_connect_events, AT_WIFI_CONNECT_GOT_IP);
+                xEventGroupSetBits(g_wifi_connect_events, AT_WIFI_CONNECT_FAILED);
+            }
+            break;
+#endif
         case AT_WIFI_EVENT_DISCONNECTED: {
+            g_wifi_sta_got_ip = false;
             if (g_wifi_sta_is_connected) {
                 if (at_get_work_mode() != AT_WORK_MODE_THROUGHPUT
                     ||  at_base_config->sysmsg_cfg.bit.link_state_msg
@@ -571,12 +840,29 @@ void at_wifi_event_notify(void *private_data, uint32_t code)
             //     at_report_string("+CW:ERROR,%d\r\n", reason_code_get(at_wifi_mgmr_sta_info_status_code_get()));
             // }
             g_wifi_sta_disconnect_reason = at_wifi_mgmr_sta_info_status_code_get();// bl_fw_api.h eg: WLAN_FW_BEACON_LOSS
+#if defined(CONFIG_ATMODULE_BLUFI)
+            taskENTER_CRITICAL();
+            if (sta_provision_state == STA_PROVISION_CONNECTING || sta_provision_state == STA_PROVISION_CANCELLED) {
+                wifiopt_provision_reset();
+            }
+#endif
             at_wifi_config->connecting_state = 0;
+#if defined(CONFIG_ATMODULE_BLUFI)
+            taskEXIT_CRITICAL();
+#endif
+            if (g_wifi_connect_events) {
+                xEventGroupClearBits(g_wifi_connect_events, AT_WIFI_CONNECT_GOT_IP);
+                xEventGroupSetBits(g_wifi_connect_events, AT_WIFI_CONNECT_FAILED);
+            }
         }
         break;
         case AT_WIFI_EVENT_SCAN_DONE: {
-            extern void at_scan_done_event_tigger(void);
-            at_scan_done_event_tigger();
+#ifdef CONFIG_ATMODULE_WIFI_STA
+            at_scan_done_event(true);
+#endif
+#if defined(CONFIG_ATMODULE_BLUFI)
+            at_ble_blufi_scan_done();
+#endif
 
             // if (at_get_work_mode() != AT_WORK_MODE_THROUGHPUT
             //     ||  at_base_config->sysmsg_cfg.bit.link_state_msg
@@ -589,11 +875,14 @@ void at_wifi_event_notify(void *private_data, uint32_t code)
         break;
 
         case AT_WIFI_EVENT_CONNECTED: {
-
+            bool provisioned = false;
+#if defined(CONFIG_ATMODULE_BLUFI)
+            provisioned = wifiopt_provision_connected();
+#endif
+            g_wifi_sta_wps_active = false;
             if (!g_wifi_sta_is_connected) {
                 if (at_wifi_config->wifi_mode == WIFI_STATION_MODE) {
-                    int ret = at_base_config->sleep_mode == BASE_SLEEP_MODE_DISABLE ?
-                              wifi_mgmr_sta_ps_exit() : wifi_mgmr_sta_ps_enter();
+                    int ret = at_wifi_modem_sleep_apply(at_base_config->sleep_mode);
                     if (ret != 0) {
                         AT_WIFI_MAIN_PRINTF("Failed to apply Wi-Fi sleep mode\r\n");
                     }
@@ -606,10 +895,11 @@ void at_wifi_event_notify(void *private_data, uint32_t code)
                     }
                 }
                 g_wifi_sta_is_connected = 1;
-                if (!at_wifi_config->sta_info.store) {
-                    at_wifi_config->sta_info.store = 1;
+                uint8_t store = at_wifi_config->sta_info.store;
+                if (!provisioned && store != AT_WIFI_STA_STORE_DONE) {
+                    at_wifi_config->sta_info.store = AT_WIFI_STA_STORE_DONE;
                     if (at->store) {
-                        credential_update();
+                        credential_update(store == AT_WIFI_STA_STORE_PENDING);
                     }
                 }
 
@@ -638,38 +928,12 @@ void at_wifi_event_notify(void *private_data, uint32_t code)
 
         case AT_WIFI_EVENT_GOTIP: {
             if (g_wifi_sta_is_connected) {
+                g_wifi_sta_got_ip = true;
                 if (at_get_work_mode() != AT_WORK_MODE_THROUGHPUT
                     ||  at_base_config->sysmsg_cfg.bit.link_state_msg
                    ) {
                     if (at_wifi_config->wevt_enable) {
-#if (defined(CONFIG_MR_TTY) || defined(CONFIG_MR_VIRTUALCHAN))
-                        ip4_addr_t ipaddr = {0}, gwaddr = {0}, maskaddr = {0}, dns = {0};
-                        char ipaddr_str[IP4ADDR_STRLEN_MAX];
-                        char gwaddr_str[IP4ADDR_STRLEN_MAX];
-                        char maskaddr_str[IP4ADDR_STRLEN_MAX];
-                        char dnsaddr_str[IP4ADDR_STRLEN_MAX];
-                        at_wifi_sta_ip4_addr_get(&ipaddr.addr, &maskaddr.addr, &gwaddr.addr, &dns.addr);
-
-                        ip4addr_ntoa_r(&ipaddr, ipaddr_str, IP4ADDR_STRLEN_MAX);
-                        ip4addr_ntoa_r(&gwaddr, gwaddr_str, IP4ADDR_STRLEN_MAX);
-                        ip4addr_ntoa_r(&maskaddr, maskaddr_str, IP4ADDR_STRLEN_MAX);
-                        ip4addr_ntoa_r(&dns, dnsaddr_str, IP4ADDR_STRLEN_MAX);
-                        printf("--------------------- IP:%s,gw:%s,mask:%s,dns:%s -------------------\r\n",
-                            ipaddr_str, gwaddr_str,
-                            maskaddr_str, dnsaddr_str);
-
                         at_report_string("WIFI GOT IP\r\n");
-#else
-                        at_report_string("WIFI GOT IP\r\n");
-
-                        ip4_addr_t ipaddr = {0}, gwaddr = {0}, maskaddr = {0}, dns = {0};
-                        at_wifi_sta_ip4_addr_get(&ipaddr.addr, &maskaddr.addr, &gwaddr.addr, &dns.addr);
-
-                        at_report_string("IP:\"%s\"\r\n", ip4addr_ntoa(&ipaddr));
-                        at_report_string("Gateway:\"%s\"\r\n", ip4addr_ntoa(&gwaddr));
-                        at_report_string("Mask:\"%s\"\r\n", ip4addr_ntoa(&maskaddr));
-                        at_report_string("DNS:\"%s\"\r\n", ip4addr_ntoa(&dns));
-#endif
                     }
                 }
 
@@ -678,6 +942,9 @@ void at_wifi_event_notify(void *private_data, uint32_t code)
 #if defined(CONFIG_ATMODULE_NETWORK) && (CONFIG_ATMODULE_NETWORK)
             at_net_dns_load();
 #endif
+            if (g_wifi_sta_is_connected && g_wifi_connect_events) {
+                xEventGroupSetBits(g_wifi_connect_events, AT_WIFI_CONNECT_GOT_IP);
+            }
         }
         break;
 
@@ -762,7 +1029,7 @@ int at_wifi_set_mode(void)
             at_wifi_sta_set_reconnect();
 
             if (!wifi_is_connected()) {
-                wifiopt_sta_connect();
+                wifiopt_sta_connect(0);
             }
         }
     }
@@ -782,7 +1049,7 @@ int at_wifi_set_mode(void)
         }
         if (at_wifi_config->switch_mode_auto_conn == WIFI_AUTOCONN_ENABLE) {
             if (!wifi_is_connected()) {
-                wifiopt_sta_connect();
+                wifiopt_sta_connect(0);
             }
         }
     }
@@ -804,23 +1071,225 @@ int at_wifi_set_mode(void)
 
 int at_wifi_sta_connect(int timeout)
 {
-    wifiopt_sta_disconnect(0);
-    wifiopt_sta_connect();
-    return 0;
+    TickType_t started = xTaskGetTickCount();
+    TickType_t wait_time = pdMS_TO_TICKS(timeout);
+    TickType_t retry_delay = at_wifi_config->reconn_cfg.interval_second * configTICK_RATE_HZ;
+    unsigned int max_retries = at_wifi_config->reconn_cfg.repeat_count;
+    unsigned int retries = 0;
+    int ret = 1;
+
+    if (!g_wifi_connect_events) {
+        g_wifi_connect_events = xEventGroupCreate();
+        if (!g_wifi_connect_events) {
+            return 4;
+        }
+    }
+#if defined(CONFIG_ATMODULE_BLUFI)
+    vTaskSuspendAll();
+    if (at_wifi_sta_provision_busy()) {
+        xTaskResumeAll();
+        return 4;
+    }
+#endif
+    xEventGroupSetBits(g_wifi_connect_events, AT_WIFI_CONNECT_PENDING);
+#if defined(CONFIG_ATMODULE_BLUFI)
+    xTaskResumeAll();
+#endif
+    wifiopt_sta_disconnect(1);
+
+    for (;;) {
+        TickType_t elapsed = xTaskGetTickCount() - started;
+        if (elapsed >= wait_time) {
+            break;
+        }
+        xEventGroupClearBits(g_wifi_connect_events, AT_WIFI_CONNECT_GOT_IP | AT_WIFI_CONNECT_FAILED);
+        if (wifiopt_sta_connect((wait_time - elapsed) * 1000 / configTICK_RATE_HZ) != 0) {
+            ret = 4;
+            break;
+        }
+        elapsed = xTaskGetTickCount() - started;
+        TickType_t remaining = elapsed < wait_time ? wait_time - elapsed : 0;
+        EventBits_t events = xEventGroupWaitBits(g_wifi_connect_events,
+                                               AT_WIFI_CONNECT_GOT_IP | AT_WIFI_CONNECT_FAILED,
+                                               pdTRUE, pdFALSE, remaining);
+        if ((events & AT_WIFI_CONNECT_GOT_IP) && !(events & AT_WIFI_CONNECT_FAILED)) {
+            ret = 0;
+            break;
+        }
+        int error = at_wifi_mgmr_sta_connect_error_get();
+        if (error) {
+            ret = error;
+        } else if (events & AT_WIFI_CONNECT_FAILED) {
+            ret = 4;
+        }
+        elapsed = xTaskGetTickCount() - started;
+        if (!(events & AT_WIFI_CONNECT_FAILED) || elapsed >= wait_time) {
+            break;
+        }
+
+        remaining = wait_time - elapsed;
+        bool retry = retry_delay && retry_delay < remaining && (!max_retries || retries < max_retries);
+        /* The driver can also complete a connection while AT waits to retry. */
+        if (xEventGroupWaitBits(g_wifi_connect_events, AT_WIFI_CONNECT_GOT_IP,
+                               pdTRUE, pdFALSE, retry ? retry_delay : remaining) & AT_WIFI_CONNECT_GOT_IP) {
+            ret = 0;
+            break;
+        }
+        if (!retry) {
+            break;
+        }
+        retries++;
+    }
+    if (ret) {
+        wifiopt_sta_disconnect(1);
+        at_wifi_config->connecting_state = 0;
+    } else {
+        g_wifi_reconnect_disable = 0;
+    }
+    xEventGroupClearBits(g_wifi_connect_events, AT_WIFI_CONNECT_PENDING);
+    return ret;
 }
+
+#if defined(CONFIG_ATMODULE_BLUFI)
+static int wifiopt_provision_set_credentials(wifi_sta_info *profile, const char *ssid, const char *password)
+{
+    char padded_password[sizeof(profile->psk)] = { 0 };
+
+    if (strlcpy(profile->ssid, ssid, sizeof(profile->ssid)) >= sizeof(profile->ssid) || !profile->ssid[0] ||
+        strlcpy(padded_password, password, sizeof(padded_password)) >= sizeof(padded_password)) {
+        return -1;
+    }
+    if (!padded_password[0]) {
+        return 0;
+    }
+
+    int ret = at_utils_crypto_get_random_iv(profile->iv);
+    if (ret == 0) {
+        ret = at_utils_crypto_aes_cbc_encrypt(profile->iv, sizeof(padded_password) - 1,
+                                              (const uint8_t *)padded_password, profile->pwd_encrypted);
+    }
+    memset(padded_password, 0, sizeof(padded_password));
+    return ret;
+}
+
+int at_wifi_sta_provision_connect(const char *ssid, const char *password, const uint8_t *bssid)
+{
+    wifi_sta_info profile = {
+        .listen_interval = 3,
+        .scan_mode = 1,
+        .jap_timeout = 15,
+    };
+    if (wifiopt_provision_set_credentials(&profile, ssid, password) != 0) {
+        return -1;
+    }
+    if (bssid) {
+        memcpy(profile.bssid, bssid, sizeof(profile.bssid));
+    }
+
+    taskENTER_CRITICAL();
+    if (!at_ble_blufi_active() || sta_join_starting || at_wifi_config->connecting_state ||
+        (g_wifi_connect_events && (xEventGroupGetBits(g_wifi_connect_events) & AT_WIFI_CONNECT_PENDING)) ||
+        sta_provision_state != STA_PROVISION_IDLE) {
+        taskEXIT_CRITICAL();
+        memset(&profile, 0, sizeof(profile));
+        return -1;
+    }
+    sta_provision_state = STA_PROVISION_STARTING;
+    taskEXIT_CRITICAL();
+
+    wifiopt_sta_disconnect(1);
+    int state = at_wifi_mgmr_state_get();
+
+    taskENTER_CRITICAL();
+    if (sta_provision_state != STA_PROVISION_STARTING || state != AT_WIFI_STATE_STA_DISCONNECTED ||
+        g_wifi_sta_is_connected) {
+        wifiopt_provision_reset();
+        taskEXIT_CRITICAL();
+        memset(&profile, 0, sizeof(profile));
+        return -1;
+    }
+    sta_provision_profile = profile;
+    sta_provision_state = STA_PROVISION_CONNECTING;
+    taskEXIT_CRITICAL();
+
+    int ret = wifiopt_sta_connect_profile(&profile, profile.jap_timeout * 1000);
+    memset(&profile, 0, sizeof(profile));
+    if (ret != 0) {
+        taskENTER_CRITICAL();
+        wifiopt_provision_reset();
+        taskEXIT_CRITICAL();
+    }
+    return ret;
+}
+#endif
 
 int at_wifi_sta_disconnect(void)
 {
+#if defined(CONFIG_ATMODULE_BLUFI)
+    at_wifi_sta_provision_cancel();
+#endif
     wifiopt_sta_disconnect(1);
     return 0;
 }
 
+#ifdef CONFIG_ATMODULE_FULL_FEAT
+int at_wifi_sta_wps_pbc(bool enable, int auth)
+{
+    int ret;
+
+    if (enable) {
+        ret = at_wifi_mgmr_sta_wps_pbc(auth, NULL, 0);
+        if (ret == 0) {
+            g_wifi_sta_wps_active = true;
+        }
+        return ret;
+    }
+
+    /* FHOST removes the STA interface when cancelling WPS. */
+    if (g_wifi_sta_wps_active && !at_wifi_mgmr_sta_state_get()) {
+        ret = at_wifi_mgmr_sta_wps_pbc_cancel();
+        if (ret != 0) {
+            return ret;
+        }
+    }
+    g_wifi_sta_wps_active = false;
+    return 0;
+}
+#endif
+
 int at_wifi_sta_set_reconnect(void)
 {
-#ifdef CONFIG_ATMODULE_FULL_FEAT
-    wifi_sta_enable_reconnect(1);
-#endif
+#ifdef CONFIG_ATMODULE_WIFI_STA
+    vTaskSuspendAll();
+    int ret = reconnect_start(false);
+    xTaskResumeAll();
+    return ret;
+#else
     return 0;
+#endif
+}
+
+int at_wifi_sta_update_reconnect(const wifi_sta_reconnect *config, bool reconnect_now)
+{
+    int ret = 0;
+
+#ifdef CONFIG_ATMODULE_WIFI_STA
+    vTaskSuspendAll();
+#endif
+    at_wifi_config->reconn_cfg = *config;
+#ifdef CONFIG_ATMODULE_WIFI_STA
+    if (reconnect_now && !g_wifi_sta_got_ip &&
+        (at_wifi_config->wifi_mode == WIFI_STATION_MODE || at_wifi_config->wifi_mode == WIFI_AP_STA_MODE)) {
+        ret = reconnect_start(true);
+    }
+    if (g_wifi_reconnect_task) {
+        xTaskNotifyGive(g_wifi_reconnect_task);
+    }
+    xTaskResumeAll();
+#else
+    (void)reconnect_now;
+#endif
+    return ret;
 }
 
 int at_wifi_ap_start(void)
@@ -838,7 +1307,99 @@ int at_wifi_ap_stop(void)
     return 0;
 }
 
+int at_wifi_config_set(uint16_t ap_inactive_time, uint16_t sta_inactive_time, uint8_t listen_interval)
+{
+    uint16_t previous_ap = at_wifi_config->ap_inactive_time;
+    uint16_t previous_sta = at_wifi_config->sta_inactive_time;
+    uint8_t previous_listen = at_wifi_config->sta_info.listen_interval;
+    int restart_ap = ap_inactive_time && ap_inactive_time != previous_ap && g_wifi_ap_is_start;
+
+    if (ap_inactive_time && !AT_WIFI_AP_INACTIVE_TIME_MAX) {
+        return -1;
+    }
+    if (!ap_inactive_time && !sta_inactive_time && !listen_interval) {
+        return 0;
+    }
+    if (listen_interval) {
+        if (at_wifi_mgmr_sta_listen_interval_set(listen_interval) != 0) {
+            return -1;
+        }
+        at_wifi_config->sta_info.listen_interval = listen_interval;
+    }
+    if (ap_inactive_time) {
+        at_wifi_config->ap_inactive_time = ap_inactive_time;
+    }
+    if (sta_inactive_time) {
+        /* The STA inactivity timeout is stored until the driver can apply it. */
+        at_wifi_config->sta_inactive_time = sta_inactive_time;
+    }
+    if (restart_ap && at_wifi_ap_start() != 0) {
+        goto restore;
+    }
+#if defined(CONFIG_ATMODULE_CONFIG_STORAGE) && (CONFIG_ATMODULE_CONFIG_STORAGE)
+    if (at->store && at_wifi_config_save(AT_CONFIG_KEY_WIFI_CONFIG) != 1) {
+        goto restore;
+    }
+#endif
+    return 0;
+
+restore:
+    at_wifi_config->ap_inactive_time = previous_ap;
+    at_wifi_config->sta_inactive_time = previous_sta;
+    at_wifi_config->sta_info.listen_interval = previous_listen;
+    if (listen_interval) {
+        at_wifi_mgmr_sta_listen_interval_set(previous_listen);
+    }
+    if (restart_ap) {
+        at_wifi_ap_start();
+    }
+    return -1;
+}
+
 #ifdef CONFIG_ATMODULE_WIFI_AP
+int at_wifi_ap_config_check(uint8_t channel, uint8_t ecn, uint8_t max_conn, uint8_t ssid_hidden)
+{
+    if (!(AT_WIFI_AP_AUTHMODE_MASK & (1U << ecn)) || max_conn > AT_WIFI_MAX_STA_NUM ||
+        ssid_hidden > AT_WIFI_AP_SSID_HIDDEN_MAX || !at_wifi_mgmr_ap_channel_valid(channel)) {
+        return -1;
+    }
+    return 0;
+}
+
+int at_wifi_ap_bandwidth_set(uint8_t bandwidth_2g, uint8_t bandwidth_5g)
+{
+    uint8_t previous_2g = at_wifi_config->ap_bandwidth[AT_WIFI_BAND_2G4];
+    uint8_t previous_5g = at_wifi_config->ap_bandwidth[AT_WIFI_BAND_5G];
+
+    if (bandwidth_2g > at_wifi_mgmr_ap_bandwidth_max(AT_WIFI_BAND_2G4) ||
+        bandwidth_5g > at_wifi_mgmr_ap_bandwidth_max(AT_WIFI_BAND_5G)) {
+        return -1;
+    }
+    if ((bandwidth_2g || bandwidth_5g) &&
+        at_wifi_config->wifi_mode != WIFI_SOFTAP_MODE &&
+        at_wifi_config->wifi_mode != WIFI_AP_STA_MODE) {
+        return -1;
+    }
+    if ((!bandwidth_2g || bandwidth_2g == previous_2g) &&
+        (!bandwidth_5g || bandwidth_5g == previous_5g)) {
+        return 0;
+    }
+
+    if (bandwidth_2g) {
+        at_wifi_config->ap_bandwidth[AT_WIFI_BAND_2G4] = bandwidth_2g;
+    }
+    if (bandwidth_5g) {
+        at_wifi_config->ap_bandwidth[AT_WIFI_BAND_5G] = bandwidth_5g;
+    }
+    if (g_wifi_ap_is_start && at_wifi_ap_start() != 0) {
+        at_wifi_config->ap_bandwidth[AT_WIFI_BAND_2G4] = previous_2g;
+        at_wifi_config->ap_bandwidth[AT_WIFI_BAND_5G] = previous_5g;
+        at_wifi_ap_start();
+        return -1;
+    }
+    return 0;
+}
+
 int at_wifi_ap_get_sta_ip(uint8_t *mac, char *ip, uint32_t ipbuf_size, int check_flag)
 {
     uint32_t ip_addr;
@@ -870,6 +1431,44 @@ int at_wifi_stop(void)
 
     return 0;
 }
+
+/* CWINIT support is disabled until the underlying driver lifecycle APIs are available. */
+#if 0
+
+int at_wifi_driver_init(void)
+{
+    int ret;
+
+    if (!wifi_driver_init) {
+        return AT_WIFI_DRIVER_NOT_SUPPORTED;
+    }
+    ret = wifi_driver_init();
+    if (ret == 0) {
+        g_wifi_driver_initialized = true;
+    }
+    return ret;
+}
+
+int at_wifi_driver_deinit(void)
+{
+    int ret;
+
+    if (!wifi_driver_deinit) {
+        return AT_WIFI_DRIVER_NOT_SUPPORTED;
+    }
+    at_wifi_stop();
+    ret = wifi_driver_deinit();
+    if (ret == 0) {
+        g_wifi_driver_initialized = false;
+    }
+    return ret;
+}
+
+bool at_wifi_driver_is_initialized(void)
+{
+    return g_wifi_driver_initialized;
+}
+#endif
 
 int at_wifi_hostname_set(char *hostname)
 {
@@ -921,6 +1520,11 @@ int at_wifi_main_init(void)
     }
     UNLOCK_TCPIP_CORE();
 #endif
+#if defined(CONFIG_IPV6) && (CONFIG_IPV6) && defined(CONFIG_ATMODULE_NETWORK) && (CONFIG_ATMODULE_NETWORK)
+    if (at_net_config->ipv6_enable && wifi_sta_ipv6_enable(1) != 0) {
+        LOG_E("Failed to restore IPv6 enable state\r\n");
+    }
+#endif
 #ifdef CONFIG_ATMODULE_FULL_FEAT
     if (at_wifi_config->sta_proto.byte) {
         at_wifi_mode_set(0, at_wifi_config->sta_proto);
@@ -944,7 +1548,7 @@ int at_wifi_main_init(void)
     if (at_wifi_config->wifi_mode == WIFI_STATION_MODE || at_wifi_config->wifi_mode == WIFI_AP_STA_MODE) {
         if (at_wifi_config->auto_conn == WIFI_AUTOCONN_ENABLE) {
             at_wifi_sta_set_reconnect();
-            wifiopt_sta_connect();
+            wifiopt_sta_connect(0);
         }
     }
     return 0;

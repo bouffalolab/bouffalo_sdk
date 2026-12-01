@@ -1,6 +1,7 @@
 #include "bl618dg.h"
 
 #include "sysinit.h"
+#include "picolibc_port.h"
 
 void SystemInit(void)
 {
@@ -44,6 +45,11 @@ SYSINIT(soc_post, SI_SUB_PRE_SCHED, SI_ORDER_FIRST, soc_post_init, NULL);
 
 void System_Post_Init(void)
 {
+#ifndef BFLB_BOOT2
+    /* Boot2 does not reserve the boot TLS block in its linker script. */
+    bflb_picolibc_init_boot_tls();
+#endif
+
     sysinit_run_pre_schedule();
 
 #if !defined(CONFIG_SYSINIT) || !defined(CONFIG_FREERTOS)

@@ -11,6 +11,10 @@
 #include <semphr.h>
 #include <openamp/open_amp.h>
 #include <stdio.h>
+#include <errno.h>
+#include <limits.h>
+#include <string.h>
+#include "rpmsg_service.h"
 
 /* Configuration */
 #ifndef CONFIG_RPMSG_SERVICE_NUM_ENDPOINTS
@@ -55,6 +59,12 @@ static struct {
 
 static void rpmsg_service_unbind(struct rpmsg_endpoint *ep)
 {
+    for (int i = 0; i < CONFIG_RPMSG_SERVICE_NUM_ENDPOINTS; ++i) {
+        if (&endpoints[i].ep == ep) {
+            endpoints[i].bound = false;
+            break;
+        }
+    }
     rpmsg_destroy_ept(ep);
 }
 
@@ -69,7 +79,7 @@ static void ns_bind_cb(struct rpmsg_device *rdev,
     LOG_DBG("Received NS announcement for endpoint '%s' with dest %d", name, dest);
 
     for (int i = 0; i < CONFIG_RPMSG_SERVICE_NUM_ENDPOINTS; ++i) {
-        if (strcmp(name, endpoints[i].name) == 0) {
+        if (endpoints[i].name && strcmp(name, endpoints[i].name) == 0) {
             LOG_DBG("Found matching endpoint at index %d", i);
             err = rpmsg_create_ept(&endpoints[i].ep,
                            rdev,
@@ -197,6 +207,11 @@ bool rpmsg_service_endpoint_is_bound(int endpoint_id)
     return endpoints[endpoint_id].bound;
 }
 
+struct rpmsg_endpoint *rpmsg_service_get_endpoint(int endpoint_id)
+{
+    return rpmsg_service_endpoint_is_bound(endpoint_id) ? &endpoints[endpoint_id].ep : NULL;
+}
+
 int rpmsg_service_send(int endpoint_id, const void *data, size_t len)
 {
     if (endpoint_id < 0 || endpoint_id >= CONFIG_RPMSG_SERVICE_NUM_ENDPOINTS) {
@@ -210,6 +225,49 @@ int rpmsg_service_send(int endpoint_id, const void *data, size_t len)
     }
 
     return rpmsg_send(&endpoints[endpoint_id].ep, data, len);
+}
+
+int rpmsg_service_try_send_with_reserve(int endpoint_id, const void *data, size_t len, unsigned int reserve)
+{
+    if (endpoint_id < 0 || endpoint_id >= CONFIG_RPMSG_SERVICE_NUM_ENDPOINTS || !data || !len) {
+        return -EINVAL;
+    }
+    if (len > INT_MAX) {
+        return -EMSGSIZE;
+    }
+#if !MASTER
+    if (reserve) {
+        return -ENOTSUP;
+    }
+#endif
+    struct rpmsg_endpoint *endpoint = rpmsg_service_get_endpoint(endpoint_id);
+    if (!endpoint) {
+        return -ENOTCONN;
+    }
+    uint32_t capacity = 0;
+    void *buffer = rpmsg_get_tx_payload_buffer(endpoint, &capacity, false);
+    if (!buffer) {
+        return -EAGAIN;
+    }
+    /* OpenAMP may reap a completed buffer here. Inspect only after allocation;
+     * the master's descriptor is consumed by send_nocopy, not allocation.
+     */
+    int reserved = 0;
+#if MASTER
+    metal_mutex_acquire(&rvdev.rdev.lock);
+    reserved = reserve && rvdev.svq->vq_free_cnt <= reserve;
+    metal_mutex_release(&rvdev.rdev.lock);
+#endif
+    if (reserved || capacity < len) {
+        (void)rpmsg_release_tx_buffer(endpoint, buffer);
+        return reserved ? -EAGAIN : -EMSGSIZE;
+    }
+    memcpy(buffer, data, len);
+    int result = rpmsg_send_nocopy(endpoint, buffer, (int)len);
+    if (result < 0) {
+        (void)rpmsg_release_tx_buffer(endpoint, buffer);
+    }
+    return result;
 }
 
 /* Bouffalo SDK: Additional helper function */

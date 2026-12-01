@@ -26,7 +26,6 @@ void uart_isr(int irq, void *arg)
 
 int main(void)
 {
-    board_init();
     board_uartx_gpio_init();
 
     for (uint8_t i = 0; i < 128; i++) {

@@ -1,7 +1,7 @@
 #include "bflb_mtimer.h"
 #include "bflb_gpio.h"
 #include "bflb_audac.h"
-#include "bflb_dma.h"
+#include "dma_mgr.h"
 #include "bflb_l1c.h"
 
 #include "bl616_glb.h"
@@ -40,6 +40,7 @@ static EventGroupHandle_t audio_play_event_group;
 
 static struct bflb_device_s *audac_hd;
 static struct bflb_device_s *audac_dma_hd;
+static dma_mgr_periph_info_t audac_dma_hd_info;
 
 static ATTR_NOCACHE_RAM_SECTION __ALIGNED(32) struct bflb_dma_channel_lli_pool_s dma_lli_pool[CONFIG_SOLN_FBQ_AUD_PCM_REMOTE_NUM];
 
@@ -91,7 +92,7 @@ ATTR_TCM_SECTION static void audac_dma_isr(void *arg)
     /* dma lli cfg */
     for (lli_index = 0; lli_index < frame_index; lli_index++) {
         dma_lli_pool[lli_index].src_addr = (uint32_t)(audac_using_frame[lli_index]->data);
-        dma_lli_pool[lli_index].dst_addr = DMA_ADDR_AUDAC_TDR;
+        dma_lli_pool[lli_index].dst_addr = audac_dma_hd_info.fifo_addr;
 #if (AUDAC_DMA_AUTO_DELE_EN)
         if (queue_waiting_num > CONFIG_SOLN_FBQ_AUD_PCM_REMOTE_NUM / 4) {
             dma_lli_pool[lli_index].control.bits.TransferSize = audac_using_frame[lli_index]->size / 2 - (queue_waiting_num - CONFIG_SOLN_FBQ_AUD_PCM_REMOTE_NUM / 4);
@@ -205,7 +206,7 @@ static void audio_play_resume_task(void *pvParameters)
         /* dma lli cfg */
         for (lli_index = 0; lli_index < frame_index; lli_index++) {
             dma_lli_pool[lli_index].src_addr = (uint32_t)(audac_using_frame[lli_index]->data);
-            dma_lli_pool[lli_index].dst_addr = DMA_ADDR_AUDAC_TDR;
+            dma_lli_pool[lli_index].dst_addr = audac_dma_hd_info.fifo_addr;
 #if (AUDAC_DMA_AUTO_DELE_EN)
             if (queue_waiting_num > CONFIG_SOLN_FBQ_AUD_PCM_REMOTE_NUM / 4) {
                 dma_lli_pool[lli_index].control.bits.TransferSize = audac_using_frame[lli_index]->size / 2 - (queue_waiting_num - CONFIG_SOLN_FBQ_AUD_PCM_REMOTE_NUM / 4);
@@ -302,13 +303,12 @@ static void audac_init(void)
 }
 
 /* audio dac dma init */
-static void audac_dma_init(void)
+static int audac_dma_init(void)
 {
     struct bflb_dma_channel_config_s audac_dma_cfg;
 
     audac_dma_cfg.direction = DMA_MEMORY_TO_PERIPH;
     audac_dma_cfg.src_req = DMA_REQUEST_NONE;
-    audac_dma_cfg.dst_req = DMA_REQUEST_AUDAC_TX;
     audac_dma_cfg.src_addr_inc = DMA_ADDR_INCREMENT_ENABLE;
     audac_dma_cfg.dst_addr_inc = DMA_ADDR_INCREMENT_DISABLE;
     audac_dma_cfg.src_burst_count = DMA_BURST_INCR8;
@@ -316,13 +316,29 @@ static void audac_dma_init(void)
     audac_dma_cfg.src_width = DMA_DATA_WIDTH_16BIT;
     audac_dma_cfg.dst_width = DMA_DATA_WIDTH_16BIT;
 
-    audac_dma_hd = bflb_device_get_by_name(AUDAC_DMA_NUME);
+    if (audac_dma_hd) {
+        return -1;
+    }
+    const dma_mgr_request_t request = { .periph = audac_hd, .event = DMA_MGR_EVENT_TX };
+    int ret = dma_mgr_request(&request, &audac_dma_hd);
+    if (ret == 0) {
+        ret = dma_mgr_get_periph_info(audac_dma_hd, &audac_dma_hd_info);
+        if (ret < 0) {
+            (void)dma_mgr_release(audac_dma_hd);
+            audac_dma_hd = NULL;
+        }
+    }
+    if (ret < 0) {
+        return ret;
+    }
+    audac_dma_cfg.dst_req = audac_dma_hd_info.request_id;
     bflb_dma_channel_init(audac_dma_hd, &audac_dma_cfg);
     bflb_dma_channel_irq_attach(audac_dma_hd, audac_dma_isr, NULL);
 
     for (uint8_t i = 0; i < CONFIG_SOLN_FBQ_AUD_PCM_REMOTE_NUM; i++) {
         dma_lli_pool[i].control.WORD = bflb_dma_feature_control(audac_dma_hd, DMA_CMD_GET_LLI_CONTROL, 0);
     }
+    return 0;
 }
 
 int soln_aud_play_task_init(void)
@@ -334,7 +350,10 @@ int soln_aud_play_task_init(void)
     /* audac init */
     audac_init();
     /* audac init */
-    audac_dma_init();
+    int ret = audac_dma_init();
+    if (ret < 0) {
+        return ret;
+    }
 
     /* audio_play event */
     audio_play_event_group = xEventGroupCreate();
@@ -350,6 +369,9 @@ int soln_aud_play_task_init(void)
     if (fbq_output_open(soln_fbq_aud_pcm_remote(), &remote_pcm_output_audac_id,
                         CONFIG_SOLN_FBQ_AUD_PCM_REMOTE_AUDAC_DEPTH,
                         SOLUTION_FBQ_TYPE_MASK_AUDIO_PCM_LOOPBACK) != FBQ_OK) {
+        vEventGroupDelete(audio_play_event_group);
+        (void)dma_mgr_release(audac_dma_hd);
+        audac_dma_hd = NULL;
         LOG_E("remote PCM AUDAC output subscription create failed\r\n");
         return -1;
     } else {

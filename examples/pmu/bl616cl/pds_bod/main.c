@@ -40,7 +40,6 @@ void pm_irq_callback(uint32_t event)
 
 int main(void)
 {
-    board_init();
     if (app_lowpower_mode_load(PM_LDO13_LDO07_PDSLDO07) != 0) {
         printf("load default power mode failed\r\n");
         while (1) {

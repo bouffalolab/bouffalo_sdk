@@ -45,8 +45,7 @@ config COEX_BOARD_TOPOLOGY_STANDALONE_DUAL_ANT
     bool "Standalone dual antenna (no SPDT)"
     help
       Bluetooth and Wi-Fi use separate antennas. Prepares the BT standalone
-      RF mode; no SPDT GPIO is used. Runtime coexistence additionally needs
-      the MACSW dual-antenna validation build.
+      RF mode; no SPDT GPIO is used. Explicit board approval is required.
 
 config COEX_BOARD_TOPOLOGY_STANDALONE_SINGLE_ANT_SPDT
     bool "Standalone single antenna with SPDT"
@@ -57,16 +56,23 @@ config COEX_BOARD_TOPOLOGY_STANDALONE_SINGLE_ANT_SPDT
 
 endchoice
 
+config COEX_DUAL_ANT_EXPERIMENTAL
+    bool "Allow the experimental dual-antenna recipe on this board"
+    depends on COEX_BOARD_TOPOLOGY_STANDALONE_DUAL_ANT
+    default n
+    help
+      Board integration approval for the hardware-only parallel recipe. This
+      does not change MACSW library contents or certify antenna isolation.
+
 config COEX_BOARD_SPDT_GPIO
     int "SPDT control GPIO"
     depends on COEX_BOARD_TOPOLOGY_STANDALONE_SINGLE_ANT_SPDT
-    range 0 52
-    default 18
+    range -1 52
+    default -1
     help
       BL618DG GPIO (0-52) that controls the antenna SPDT switch for the
-      single-antenna topology. The default matches the SDK's tested
-      single-antenna board; verify it against the schematic and the BSP
-      switch polarity rules before use. Other topologies ignore this value.
+      single-antenna topology. -1 means unspecified and is rejected at build
+      time. Select the actual pin per the schematic and BSP polarity rules.
 
 endif
 

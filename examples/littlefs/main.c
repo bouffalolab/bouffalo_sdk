@@ -70,9 +70,6 @@ SHELL_CMD_EXPORT_ALIAS(cmd_kv_test, kv_test, shell kv test);
 
 int main(void)
 {
-    board_init();
-    bflb_mtd_init();
-
     uart0 = bflb_device_get_by_name("uart0");
     shell_init_with_task(uart0);
 
@@ -101,9 +98,5 @@ int main(void)
 
     // print the boot count
     printf("boot_count: %d\n", boot_count);
-
-    vTaskStartScheduler();
-
-    while (1) {
-    }
+    return 0;
 }

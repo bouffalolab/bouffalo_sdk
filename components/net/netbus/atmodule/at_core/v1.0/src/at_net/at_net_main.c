@@ -478,10 +478,11 @@ static int tcp_client_connect(const ip_addr_t *ipaddr, uint16_t port, uint32_t t
     }
 
     if (timeout) {
-
-        int flag;
-        flag = fcntl(fd, F_GETFL, 0);
-        fcntl(fd, F_SETFL, flag | O_NONBLOCK);
+        int nonblocking = 1;
+        if (ioctlsocket(fd, FIONBIO, &nonblocking) < 0) {
+            res = -AT_SUB_CMD_EXEC_FAIL;
+            goto _fail;
+        }
 #if defined(CFG_IPV6) && CFG_IPV6
         if(IP_IS_V6(ipaddr)) {
             res = connect(fd, (struct sockaddr *)&addr6, sizeof(addr6));
@@ -515,12 +516,15 @@ static int tcp_client_connect(const ip_addr_t *ipaddr, uint16_t port, uint32_t t
         }
 
         socklen_t len = sizeof(res);
-        getsockopt(fd, SOL_SOCKET, SO_ERROR, &res, &len);
-        if (res != 0) {
+        if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &res, &len) < 0 || res != 0) {
             res = -AT_SUB_CMD_EXEC_FAIL;
             goto _fail;
         }
-        fcntl(fd, F_SETFL, flag);
+        nonblocking = 0;
+        if (ioctlsocket(fd, FIONBIO, &nonblocking) < 0) {
+            res = -AT_SUB_CMD_EXEC_FAIL;
+            goto _fail;
+        }
     } else {
 #if defined(CFG_IPV6) && CFG_IPV6
         if(IP_IS_V6(ipaddr)) {

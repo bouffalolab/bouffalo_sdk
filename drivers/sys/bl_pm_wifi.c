@@ -133,6 +133,14 @@ int bl_lp_beacon_interval_update(uint16_t beacon_interval_tu)
 
 int bl_lp_beacon_tim_update(uint8_t *tim, uint8_t mode)
 {
+    if (NULL == tim) {
+        /* Beacon carries no TIM element (e.g. AP occasionally sends a
+         * truncated beacon cut right before the TIM element, FCS valid).
+         * Skip DTIM statistics for this frame; the next valid beacon
+         * refreshes them. Contract aligns with ps_check_beacon(). */
+        return -1;
+    }
+
     uint8_t tim_id = tim[0];
     uint8_t tim_len = tim[1];
     uint8_t dtim_count = tim[2];

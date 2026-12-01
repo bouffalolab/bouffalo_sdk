@@ -177,7 +177,6 @@ static void TestProcessTask(void * pvParameters) {
 
 int main(void)
 {
-    board_init();
     configASSERT((configMAX_PRIORITIES > 4));
 
     /* Init source */
@@ -193,8 +192,5 @@ int main(void)
 
     /* Process Task Create */
     xTaskCreate(TestProcessTask, "TestProc", 512, NULL, configMAX_PRIORITIES - 1, &TestProcess_handle);
-
-    vTaskStartScheduler();
-
-    while (1);
+    return 0;
 }

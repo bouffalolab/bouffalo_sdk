@@ -270,12 +270,10 @@ void fatfs_test_main(void *param)
 
 int main(void)
 {
-    board_init();
-
 #if defined(CONFIG_FREERTOS) && CONFIG_FREERTOS
     xTaskCreate(fatfs_test_main, (char *)"test_task", 1024, NULL, configMAX_PRIORITIES - 2, &test_handle);
-    vTaskStartScheduler();
 #else
     fatfs_test_main(NULL);
 #endif
+    return 0;
 }

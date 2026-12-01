@@ -37,6 +37,7 @@
 #ifndef LWIP_HDR_APPS_SNTP_H
 #define LWIP_HDR_APPS_SNTP_H
 
+#include <stdbool.h>
 #include "lwip/apps/sntp_opts.h"
 #include "lwip/ip_addr.h"
 
@@ -73,7 +74,15 @@ void sntp_servermode_dhcp(int set_servers_from_dhcp);
 #define sntp_servermode_dhcp(x)
 #endif /* SNTP_GET_SERVERS_FROM_DHCP */
 
-int sntp_get_time(uint32_t *seconds, uint32_t *frags);
+void sntp_set_time(uint32_t seconds, uint32_t usec);
+/* Returns -1 while the clock still reports uptime instead of UTC. */
+int sntp_get_time(uint32_t *seconds, uint32_t *usec);
+
+#if defined(CONFIG_ATMODULE_CONFIG_STORAGE) && CONFIG_ATMODULE_CONFIG_STORAGE
+void sntp_restore_clock(void);
+bool sntp_checkpoint_due(void);
+int sntp_checkpoint(bool stopping);
+#endif
 
 int sntp_cli_init(void);
 

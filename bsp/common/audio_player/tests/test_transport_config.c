@@ -5,6 +5,7 @@
 #include "wave_player.h"
 #include "bflb_i2c.h"
 #include "bflb_i2s.h"
+#include "dma_mgr.h"
 #include <assert.h>
 #include <errno.h>
 #include <stdio.h>
@@ -43,6 +44,8 @@ static struct {
     struct bflb_device_s *i2s_dev;
     struct bflb_device_s *dma_ch_tx;
     struct bflb_device_s *dma_ch_rx;
+    dma_mgr_periph_info_t dma_tx_info;
+    dma_mgr_periph_info_t dma_rx_info;
     struct bflb_device_s *audac_dev;
     struct bflb_device_s *auadc_dev;
     struct bflb_dma_channel_lli_pool_s tx_llipool[8];
@@ -337,6 +340,10 @@ static void reset(wave_player_backend_t playback, wave_player_backend_t capture)
     capture_requested = true;
     g_audio.playback_backend = playback;
     g_audio.capture_backend = capture;
+    g_audio.dma_tx_info.fifo_addr = playback == WAVE_PLAYER_BACKEND_I2S_CODEC ?
+                                      DMA_ADDR_I2S_TDR : DMA_ADDR_AUDAC_TDR;
+    g_audio.dma_rx_info.fifo_addr = capture == WAVE_PLAYER_BACKEND_I2S_CODEC ?
+                                      DMA_ADDR_I2S_RDR : DMA_ADDR_AUADC_RDR;
     g_audio.i2s_dev = &devices[0];
     g_audio.dma_ch_tx = &devices[1];
     g_audio.dma_ch_rx = &devices[2];

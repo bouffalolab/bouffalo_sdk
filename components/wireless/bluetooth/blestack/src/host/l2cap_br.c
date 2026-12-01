@@ -1661,16 +1661,7 @@ void bt_l2cap_br_init(void)
 	}
 
 	if (IS_ENABLED(CONFIG_BT_A2DP)) {
-
-		#if defined(CONFIG_BT_A2DP_SOURCE)
-		bt_dev.br.a2dp_role = BT_A2DP_SOURCE_ROLE;
-		#endif
-		#if defined(CONFIG_BT_A2DP_SINK)
-		bt_dev.br.a2dp_role = BT_A2DP_SINK_ROLE;
-		#endif
-		
 		bt_avdtp_init();
-		bt_a2dp_init();
 	}
 
 	if (IS_ENABLED(CONFIG_BT_AVRCP)) {
@@ -1689,10 +1680,6 @@ void bt_l2cap_br_deinit(void)
 
 	if (IS_ENABLED(CONFIG_BT_HFP)) {
 		bt_hfp_hf_deinit();
-	}
-
-	if (IS_ENABLED(CONFIG_BT_A2DP)) {
-		bt_a2dp_deinit();
 	}
 
 	if (IS_ENABLED(CONFIG_BT_AVRCP)) {

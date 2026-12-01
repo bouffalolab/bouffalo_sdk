@@ -123,17 +123,16 @@ void lvgl_main(void *param)
 
 int main(void)
 {
-    board_init();
 
     LOG_I("LVGL V9 case\r\n");
     LOG_I("LVGL VER: %d.%d.%d\r\n", LVGL_VERSION_MAJOR, LVGL_VERSION_MINOR, LVGL_VERSION_PATCH);
 
 #if defined(CONFIG_FREERTOS)
     xTaskCreate(lvgl_main, (char *)"test_task", 2048, NULL, configMAX_PRIORITIES - 2, &lvgl_handle);
-    vTaskStartScheduler();
 #else
     lvgl_main(NULL);
 #endif
+    return 0;
 }
 
 #warning "bsp/common/lcd/lcd.h is deprecated and will be removed in the next major SDK release; migrate to CONFIG_BSP_DISPLAY and the new Display framework."

@@ -13,7 +13,6 @@ uint32_t wakeup_count;
 
 int main(void)
 {
-    board_init();
     HBN_32K_Sel(HBN_32K_RC);
     wakeup_count = HBN_Get_Version();
     printf("wake up count = %u, ", wakeup_count);

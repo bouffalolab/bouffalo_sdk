@@ -6,6 +6,8 @@ COMPONENT_ADD_INCLUDEDIRS += include
 ## not be exported to project level
 COMPONENT_PRIV_INCLUDEDIRS := .
 
+COMPONENT_PRIV_INCLUDEDIRS += ../fhost/include ../include
+
 COMPONENT_SRCS := \
     net_al.c \
     net_al_ext.c \

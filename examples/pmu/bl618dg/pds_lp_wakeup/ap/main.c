@@ -17,7 +17,6 @@ int main(void)
 {
     int ch;
 
-    board_init();
     HBN_Trim_RC32K();
     HBN_32K_Sel(HBN_32K_RC);
 

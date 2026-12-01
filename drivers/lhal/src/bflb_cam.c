@@ -22,6 +22,11 @@ void bflb_cam_init(struct bflb_device_s *dev, const struct bflb_cam_config_s *co
     LHAL_PARAM_ASSERT(IS_CAM_INPUT_SOURCE(config->input_source));
     LHAL_PARAM_ASSERT(IS_CAM_OUTPUT_FORMAT(config->output_format));
     LHAL_PARAM_ASSERT(IS_CAM_ADDR(config->output_bufaddr));
+#if !defined(BL702)
+    LHAL_PARAM_ASSERT(config->dvp_fifo_threshold == 0 ||
+                      (config->dvp_fifo_threshold >= 2 &&
+                       config->dvp_fifo_threshold <= (CAM_FRONT_RG_DVPAS_FIFO_TH_MASK >> CAM_FRONT_RG_DVPAS_FIFO_TH_SHIFT)));
+#endif
 
 #ifdef romapi_bflb_cam_init
     romapi_bflb_cam_init(dev, config);
@@ -97,21 +102,24 @@ void bflb_cam_init(struct bflb_device_s *dev, const struct bflb_cam_config_s *co
     if (config->input_source != CAM_INPUT_SOURCE_CSI) {
 #endif
 
-    regval = bflb_clk_get_peripheral_clock(BFLB_DEVICE_TYPE_CAMERA, 0) / 1000000;
+    threshold = config->dvp_fifo_threshold;
+    if (threshold == 0) {
+        regval = bflb_clk_get_peripheral_clock(BFLB_DEVICE_TYPE_CAMERA, 0) / 1000000;
 
-    if (regval == 0) {
-        regval = 80;
-    }
-    threshold = config->resolution_x - (config->resolution_x * (config->pixel_clock / 1000000) / regval) / 2 + 10;
+        if (regval == 0) {
+            regval = 80;
+        }
+        threshold = config->resolution_x - (config->resolution_x * (config->pixel_clock / 1000000) / regval) / 2 + 10;
 
-    if (threshold > (config->resolution_x - 1)) {
-        threshold = config->resolution_x - 1;
-    }
+        if (threshold > (config->resolution_x - 1)) {
+            threshold = config->resolution_x - 1;
+        }
 
-    if (threshold < 2) {
-        threshold = 2;
-    } else if (threshold > 1024) {
-        threshold = 1024;
+        if (threshold < 2) {
+            threshold = 2;
+        } else if (threshold > 1024) {
+            threshold = 1024;
+        }
     }
 
     regval = getreg32(CAM_FRONT_BASE + CAM_FRONT_CONFIG_OFFSET);

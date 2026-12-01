@@ -30,7 +30,6 @@
 #include <lwip/netdb.h>
 
 #include "bl_fw_api.h"
-#include <fhost_api.h>
 #include "wifi_mgmr_ext.h"
 #include "mm.h"
 #include "wifi_mgmr.h"
@@ -109,11 +108,6 @@ void wifi_start_firmware_task(void *param)
 
     async_register_event_filter(EV_WIFI, wifi_event_handler, NULL);
 
-
-    wifi_task_create();
-
-    LOG_I("Starting fhost ...\r\n");
-    fhost_init();
 #ifdef CONFIG_RPMSG_SERVICE
     int ret = ipc_throughput_init();
     if (ret < 0) {
@@ -142,7 +136,6 @@ void wifi_event_handler(async_input_event_t ev, void *priv)
      switch (code) {
         case CODE_WIFI_ON_INIT_DONE: {
             LOG_I("[APP] [EVT] %s, CODE_WIFI_ON_INIT_DONE\r\n", __func__);
-            wifi_mgmr_task_start();
         } break;
         case CODE_WIFI_ON_MGMR_DONE: {
             LOG_I("[APP] [EVT] %s, CODE_WIFI_ON_MGMR_DONE\r\n", __func__);
@@ -199,14 +192,7 @@ void app_wifi_entry(void *param)
     printf("%s entry.\r\n", __FUNCTION__);
 
     printf("wifi start\r\n");
-    if (0 != rfparam_init(0, NULL, 0)) {
-        LOG_I("PHY RF init failed!\r\n");
-        vTaskDelete(NULL);
-    }
 
-    LOG_I("PHY RF init success!\r\n");
-
-    tcpip_init(NULL, NULL);
 
     xTaskCreate(wifi_start_firmware_task, "wifi init", 1024, NULL, 10, NULL);
 
@@ -220,15 +206,9 @@ void app_wifi_entry(void *param)
 
 int main(void)
 {
-    board_init();
-
     uart1 = bflb_device_get_by_name("uart1");
     shell_init_with_task(uart1);
 
     xTaskCreate(app_wifi_entry, (char *)"init", 2048, NULL, 16, &app_wifi_task);
-
-    vTaskStartScheduler();
-    while (1) {
-        // never here.
-    }
+    return 0;
 }

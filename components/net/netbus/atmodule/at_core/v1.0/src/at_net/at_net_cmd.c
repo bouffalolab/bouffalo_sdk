@@ -38,7 +38,7 @@
 
 extern int at_wifi_sta_ip4_addr_get(uint32_t *ip, uint32_t *mask, uint32_t *gw, uint32_t *dns);
 extern size_t kfree_size(uint32_t heap_id);
-extern void *fhost_iperf_msg_handle_get(void);
+#include "wifi_iperf_status.h"
 extern void shell_exe_cmd(uint8_t *cmd, uint16_t len);
 #if defined(AT_TRANS_ZEROCOPY) && AT_TRANS_ZEROCOPY
 #include "nxspi.h"
@@ -2264,10 +2264,11 @@ static int __attribute__((unused)) at_exe_cmd_ciupdate(int argc, const char **ar
 
 static int at_iperf_redirect(void )
 {
-    if (NULL == fhost_iperf_msg_handle_get()) {
+    enum wifi_iperf_status status = wifi_iperf_status_get();
+    if (status == WIFI_IPERF_IDLE) {
         return 0;
     }
-    return (xTaskGetCurrentTaskHandle() == fhost_iperf_msg_handle_get() || (strcmp(pcTaskGetName(NULL), "RX") == 0));
+    return status == WIFI_IPERF_CURRENT_TASK || strcmp(pcTaskGetName(NULL), "RX") == 0;
 }
 
 static int at_setup_cmd_iperf(int argc, const char **argv)
@@ -2316,7 +2317,7 @@ static int at_setup_cmd_iperf(int argc, const char **argv)
         return AT_RESULT_WITH_SUB_CODE(AT_SUB_NOT_ALLOWED);
     }
 
-    if (fhost_iperf_msg_handle_get() != NULL) {
+    if (wifi_iperf_status_get() != WIFI_IPERF_IDLE) {
         return AT_RESULT_WITH_SUB_CODE(AT_SUB_CMD_PROCESSING);
     }
 

@@ -4,6 +4,10 @@
 #include "rfparam_rftlv.h"
 #include "wl_api.h"
 
+#if defined(BL618DG)
+#include "rfparam_bl618dg_efuse.h"
+#endif
+
 /* Standalone component builds (e.g. the Bluetooth controller library) do not
  * include the SDK-generated autoconfig.h; keep the v2 compatibility entries
  * enabled when the symbol is absent. */
@@ -69,6 +73,17 @@ int32_t rfparam_init(uint32_t base_addr, void *rf_para, uint32_t apply_flag) __a
 #endif /* defined(CONFIG_COMPAT_V2) && CONFIG_COMPAT_V2 */
 
 struct wl_cfg_t *rfparam_cfg_get(void);
+/* Preserve the last successful APP RF configuration across LPFW handoffs. */
+uint8_t rfparam_init_mode_get(void);
+void rfparam_init_mode_set(uint8_t mode);
+
+#if defined(BL618DG)
+/* Replace one group. Values are 3 WLAN 2G anchors, 8 WLAN 5G groups,
+ * or 5 BLE offsets in frequency order, each in -16..15 qdB.
+ * NULL values clear the per-device contribution. */
+void rfparam_bl618dg_apply_poweroffset(struct wl_param_pwrcal_t *pwrcal,
+                                     rfparam_bl618dg_power_type_t type, const int8_t *values);
+#endif
 int32_t rfparam_get_wlan_pwroffset_with_option(uint32_t base_addr, int8_t pwr_offset[14], uint8_t reload);
 int32_t rfparam_get_wlan_pwroffset_lp_with_option(uint32_t base_addr, int8_t pwr_offset[14], uint8_t reload);
 int32_t rfparam_get_bz_pwroffset_with_option(uint32_t base_addr, int8_t pwr_offset[5], uint8_t reload);

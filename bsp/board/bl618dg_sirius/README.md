@@ -6,6 +6,12 @@ when building the AP and NP images.
 This directory provides the board GPIO overlay. Other startup and platform
 support is inherited from the shared BL618DG DK board.
 
+The reference hardware reports `WB_16MB`. `PSRAM_LENGTH` defaults to
+`0x1000000` bytes as the linker region, which applications can override.
+Applications select PSRAM use and their AP/NP budget with `PSRAM_FOR_AP_SIZE`.
+
+The board provides a DVP JPEG capture default through `Kconfig.defconfig`.
+
 ## GPIO mapping
 
 | Function | GPIO assignment |
@@ -17,7 +23,7 @@ support is inherited from the shared BL618DG DK board.
 | ADC keys | 18, ADC0_CH3; `board_adc_gpio_init()` |
 | Touch interrupt | 19; `board_touch_int_gpio_init()` |
 | AuPWM | P 18, N 19; `board_audac_gpio_init()` |
-| DSI backlight enable | 20, active high; call `board_lcd_backlight_gpio_init()` explicitly |
+| DSI backlight enable | 20, active high; controlled by the default DSI display |
 | DSI, two data lanes | DN0 23, DP0 24, DN1 25, DP1 26, CLKN 27, CLKP 28 |
 | I2S | FS 29, DI 30, DO 31, BCLK 32 |
 | WS2812 / optional touch reset / BOOT | 33 |
@@ -34,21 +40,28 @@ untouched and does not force dual-line Flash mode.
 
 ## Shared connections
 
-- `board_dvp_gpio_init()` selects a 24 MHz camera clock on GPIO48.
-  `board_i2s_codec_gpio_init()` selects the I2S reference clock on the same
-  output. `board_i2s_gpio_init()` configures only GPIO29-32 and preserves MCLK.
-  For concurrent camera and codec operation, use the camera's 24 MHz MCLK,
-  call the pin-only I2S helper, and configure the I2S peripheral reference and
-  codec registers in the application. Do not call the codec clock initializer
-  afterward unless the camera also supports the selected MCLK.
-- DVP uses BCLK / 2 for its internal clock and a separate 24 MHz sensor MCLK.
-  Sensor format, FIFO threshold and capture buffers belong to the application.
+- GPIO48 is shared by the GC2145 and JY6316. `board_dvp_gpio_init()` and
+  `board_i2s_codec_gpio_init()` select the I2S reference clock for MCLK:
+  nominally 24.576 MHz for the 48 kHz audio family and 22.5792 MHz for the
+  44.1 kHz family. DVP initialization configures the 48 kHz family and must
+  not run while audio is active: it resets the PLL and overrides any 44.1 kHz
+  family configuration. PLL reconfiguration interrupts the shared clock even
+  when selecting the same rate; stop and reinitialize capture when changing
+  rates.
+  Both initializers route the GC2145 data and synchronization pins to DVP
+  before enabling MCLK. Audio-only applications also need this: leaving the
+  camera pins at their reset mux while the shared clock starts the sensor
+  causes unstable PSRAM code reads on the reference hardware.
+  `board_i2s_gpio_init()` configures only GPIO29-32 and preserves MCLK.
+- DVP uses BCLK / 2 for its internal clock. `Kconfig.defconfig` supplies
+  capture defaults of 1280x720. The GC2145 sensor configuration selects a
+  DVP line-output FIFO threshold of 256 for this resolution.
 - GPIO16 is connected to the RF switch. The GPIO helpers leave it untouched;
   the application must select the RF mode appropriate for the fitted module.
-- The standalone NP console maps UART1 onto the console connector GPIO11/42.
-  AP UART0 and NP UART1 cannot own these pins concurrently. UART1 is also the
-  RS485 peripheral; a multicore application must assign console/RS485 ownership
-  or redirect/disable NP console before enabling RS485.
+- The console connector GPIO11/42 belongs to AP UART0.
+  `board_np_console_gpio_init()` leaves the pin mux untouched.
+  UART1 is the RS485 peripheral on GPIO43/44; applications select the RS485
+  pins explicitly.
 - RS485 and I2C2 use the same GPIO43/44. The I2C2 helper only selects the
   alternate function; it does not disconnect the fitted RS485 circuitry.
 - The SD helpers configure only CMD, CLK and DAT0. The SD-card stack defaults
@@ -57,11 +70,17 @@ untouched and does not force dual-line Flash mode.
   GPIO43/44 and GPIO48 are not SD data pins
   on this revision and are left untouched by SD initialization/deinitialization.
 - GPIO33 is sampled as BOOT during reset and drives the WS2812 chain after
-  startup. R132 is normally unpopulated and R133 pulls the screen reset high.
-  `board_touch_reset_gpio_init()` can control screen reset only when R132 is
-  fitted; that option shares reset with WS2812 and BOOT.
-- GPIO20 backlight control shares Type-B DBI D/C. The backlight helper is
-  explicit and must be used only with a compatible display connection.
+  startup. R132 is normally unpopulated; `board_touch_reset_gpio_init()` can
+  control screen reset only when R132 is fitted, sharing it with WS2812 and
+  BOOT. The default display does not drive a reset GPIO; check the fitted reset
+  circuit and panel power-on reset requirements.
+- The default DSI display controls GPIO20 as an active-high backlight. It shares
+  Type-B DBI D/C, so the GPIO backlight is not selected by default for other
+  display interfaces. `board_lcd_backlight_gpio_init()` remains available for
+  applications that do not use the display framework.
+- Legacy LCD applications include `board_lcd_config.h` for the reset and
+  backlight wiring. Panel selection and framebuffer mode remain application
+  choices; including the header does not initialize the display.
 - GPIO18/19 are shared by AuPWM, ADC keys and touch interrupt. Choose the
   matching resistor population and initialize only the function being used.
 - I2C0 is shared by the camera, touch controller, ICM-42688-P, BMM150 and audio

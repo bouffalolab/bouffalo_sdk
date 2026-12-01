@@ -51,7 +51,6 @@ struct bflb_pwm_v2_channel_config_s ch_cfg[PWM_V2_CH_MAX] = { {
 
 int main(void)
 {
-    board_init();
     board_pwm_gpio_init();
 
     pwm = bflb_device_get_by_name("pwm_v2_0");

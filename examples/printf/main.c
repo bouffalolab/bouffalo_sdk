@@ -620,8 +620,6 @@ static testfunc_t tests[] = {
 
 int main(void)
 {
-    board_init();
-
     for (int i = 0; i < sizeof(tests) / sizeof(testfunc_t); i++) {
         printf("\r\ntest %d begin >>>>>>>>>>>\r\n", i);
         tests[i]();

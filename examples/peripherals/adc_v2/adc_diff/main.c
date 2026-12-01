@@ -23,7 +23,6 @@ void adc_isr(int irq, void *arg)
 
 int main(void)
 {
-    board_init();
     board_adc_gpio_init();
 
     adc = bflb_device_get_by_name(BFLB_NAME_ADC_V2_0);

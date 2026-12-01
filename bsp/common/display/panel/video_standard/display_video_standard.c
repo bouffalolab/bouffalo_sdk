@@ -49,18 +49,18 @@ const display_panel_ops_t display_video_panel_ops = {
  * Standard modules
  *****************************************************************************/
 
-/* 70 Hz: (800+100) x (480+50) x 70 = 33.39 MHz */
+/* 25 MHz / ((800 + 20) x (480 + 37)) = 58.97 Hz */
 static const display_video_mode_t rgb_800x480 = {
     .link = DISPLAY_VLINK_DPI,
     .width = 800,
     .height = 480,
     .hsw = 4,
-    .hbp = 82,
-    .hfp = 14,
+    .hbp = 8,
+    .hfp = 8,
     .vsw = 5,
-    .vbp = 6,
-    .vfp = 39,
-    .clock_hz = 33390000,
+    .vbp = 16,
+    .vfp = 16,
+    .clock_hz = 25000000,
 };
 
 /* 70 Hz: (1024+320) x (600+38) x 70 ≈ 60.02 MHz */

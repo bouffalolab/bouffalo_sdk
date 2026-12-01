@@ -52,8 +52,6 @@ void mjpeg_isr(int irq, void *arg)
 
 int main(void)
 {
-    board_init();
-
     mjpeg = bflb_device_get_by_name("mjpeg");
     config.format = MJPEG_FORMAT_YUV422_YUYV;
     config.quality = MJPEG_QUALITY;

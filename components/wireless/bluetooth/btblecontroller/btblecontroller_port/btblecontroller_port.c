@@ -421,6 +421,11 @@ __attribute__((weak)) void btblecontroller_lp_rx_ppm_update(uint8_t link_id, uin
     numerator = error * 1000000LL;
     numerator += error < 0 ? -(int64_t)(expected_hus / 2U) : (int64_t)(expected_hus / 2U);
     state->ppm = (int32_t)(numerator / (int64_t)expected_hus);
+    if (state->ppm < -LP_FW_BLE_RX_PPM_MAX || state->ppm > LP_FW_BLE_RX_PPM_MAX) {
+        state->valid = 0U;
+        state->ppm = 0;
+        goto baseline;
+    }
     state->valid = 1U;
 
 baseline:
@@ -433,6 +438,8 @@ baseline:
 __attribute__((weak)) bool btblecontroller_lp_rx_ppm_ready(uint8_t link_id, uint16_t interval, uint8_t rate)
 {
     return ble_rx_ppm_enabled && ble_rx_ppm_link_id == link_id && ble_rx_ppm_state.valid != 0U &&
+           ble_rx_ppm_state.ppm >= -LP_FW_BLE_RX_PPM_MAX &&
+           ble_rx_ppm_state.ppm <= LP_FW_BLE_RX_PPM_MAX &&
            ble_rx_ppm_state.interval == interval && ble_rx_ppm_state.rate == rate;
 }
 

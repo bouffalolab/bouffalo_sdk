@@ -20,7 +20,6 @@
 #endif
 #include "tree/tree.h"
 
-
 //#define INVARIANTS
 #define COMPAT_WIFI_MGMR
 
@@ -298,6 +297,7 @@ struct wl80211_global_state {
     unsigned int ap_en          : 1;
     unsigned int ap_hidden_ssid : 1;
     unsigned int monitor_en     : 1;
+    unsigned int ap_stopping    : 1;
 
     /* station settings */
     struct wl80211_connect_params *connect_params, *last_connect_params;
@@ -348,8 +348,8 @@ void wl80211_init(void) __attribute__((deprecated("handled by SYSINIT; will be r
 int wl80211_printf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
 void wl80211_tcpip_input(uint8_t vif_type, void *rxhdr, void *buf, uint32_t frm_len, uint32_t status);
-int wl80211_output_raw(uint8_t vif_type, void *buffer, uint16_t len, unsigned int flags, void (*cb)(void *),
-                       void *opaque);
+int wl80211_output_raw(uint8_t vif_type, void *buffer, uint16_t len, unsigned int flags,
+                       void (*cb)(void *opaque, bool is_success), void *opaque);
 
 /* Input callback registration interface - allows external modules to register receive callback */
 int wl80211_register_input_cb(wl80211_input_cb_t cb, void *prv);

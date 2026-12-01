@@ -1,3 +1,6 @@
+# DMA0/1 serve the NP display; keep the owner identical in both images.
+CONFIG_DMA_MAIN_OWNER =1
+
 
 CONFIG_VSNPRINTF_NANO       =n
 CONFIG_VSNPRINTF_FLOAT      =y
@@ -8,7 +11,6 @@ CONFIG_SCANF_FLOAT_EX       =y
 
 CONFIG_BFLB_LOG                =n
 CONFIG_BFLB_MTD                =y
-CONFIG_PARTITION               =y
 CONFIG_FREERTOS             =y
 CONFIG_SHELL                =y
 #CONFIG_LOG_DISABLE          =n
@@ -28,15 +30,15 @@ CONFIG_MBEDTLS_SHA512_USE_HW =y
 
 CONFIG_WIFI_ENABLE           =y
 ifeq ($(CONFIG_WIFI_ENABLE),y)
-    CONFIG_LWIP =y
-    CONFIG_DHCPD =y
-    CONFIG_FHOST =y
-    CONFIG_WIFI6 =y
+    CONFIG_WIFI=y
     CONFIG_WIFI_IPERF =y
-    CONFIG_RF =y
     CONFIG_RAM_FOR_AP_SIZE = 0x48000
     CONFIG_WRAM_FOR_AP_SIZE = 0x28000
 endif
 
 CONFIG_PSRAM =y
 CONFIG_PSRAM_COPY_CODE      =y
+
+# FreeRTOS kernel settings
+CONFIG_FREERTOS_TLS_POINTERS = 1
+CONFIG_FREERTOS_TLS_DELETE_CALLBACKS = y

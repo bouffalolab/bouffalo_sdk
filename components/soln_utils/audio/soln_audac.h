@@ -3,7 +3,6 @@
 
 #include "fbq_core.h"
 
-#define AUDAC_DMA_NUME           "dma0_ch1"
 #define AUDAC_DMA_AUTO_DELE_EN   (1)
 
 #define AUDAC_TASK_PRIORITY_MAIN (25)

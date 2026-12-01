@@ -62,7 +62,10 @@ void app_bt_init(void)
 
 #if defined(CONFIG_BT_A2DP)
     msp_app_bt_a2dp_register_cb(bt_callback);
-    smtaudio_register_bt_a2dp(0, NULL, 0, 1.0f, 0);
+    int err = smtaudio_register_bt_a2dp(0, NULL, 0, 1.0f, 0);
+    if (err) {
+        printf("Failed to register A2DP Sink: %d\r\n", err);
+    }
 #endif
 
 #if defined(CONFIG_BT_HFP)

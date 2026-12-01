@@ -96,10 +96,6 @@ __start:
     /* start load code to itcm like. */
     call     start_load
 
-#if defined(BFLB_USE_PICOLIBC) && !defined(BFLB_BOOT2)
-    call bflb_picolibc_init_boot_tls
-#endif
-
     call     System_Post_Init
 
     /* BPU cold bringup need time, so enable BPU before enter to main */
@@ -118,7 +114,7 @@ __exit:
 
 #ifndef CPU_NP
 
-cpu_np_start:    
+cpu_np_start:
     /* mtvec: for all exceptions and non-vector mode IRQs */
 #ifdef CONFIG_IRQ_USE_VECTOR
     /* mtvt: for all vector mode IRQs */
@@ -129,10 +125,6 @@ cpu_np_start:
     csrw    mscratch, sp
 
     call SystemInit_NP
-
-#if defined(BFLB_USE_PICOLIBC) && !defined(BFLB_BOOT2)
-    call bflb_picolibc_init_boot_tls
-#endif
 
     call np_board_main
 cpu_np_loop:

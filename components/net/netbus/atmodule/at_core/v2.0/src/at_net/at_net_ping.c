@@ -232,7 +232,15 @@ static void ping_timeout(void *arg)
         log_info("send node_num %d\r\n", env->node_num);
 #endif
     }
+    u32_t requests_count = env->requests_count;
+
     ping_send(env);
+    if (env->requests_count == requests_count) {
+        env->requests_count++;
+        if (env->cb) {
+            env->cb(-1);
+        }
+    }
 
 #if LOG_DISP
     log_info("%s\r\n", ipaddr_ntoa(&env->dest));
@@ -261,7 +269,7 @@ static void ping_free(void *arg)
         env->node_num--;
 
         if (env->cb) {
-            env->cb(env->ping_time);
+            env->cb(-1);
         }
     }
     raw_remove(env->pcb);

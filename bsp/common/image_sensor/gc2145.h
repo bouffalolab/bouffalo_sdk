@@ -974,6 +974,7 @@ static struct image_sensor_config_s gc2145_config = {
 #if (GC2145_SIZE_USE == GC2145_SIZE_1280X720)
     .resolution_x = 1280,
     .resolution_y = 720,
+    .dvp_fifo_threshold = 256,
 #elif (GC2145_SIZE_USE == GC2145_SIZE_1600X1200)
     .resolution_x = 1600,
     .resolution_y = 1200,

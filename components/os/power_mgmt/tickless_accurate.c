@@ -631,6 +631,7 @@ void vApplicationSleep(TickType_t xExpectedIdleTime)
 
     /* copy lpfw */
     lpfw_cfg.lpfw_copy = 1;
+    lpfw_cfg.wifi_rx_buff = export_get_rx_buffer1_addr();
     wake_reason = bl_lp_fw_enter(&lpfw_cfg);
 
     /* !!! Schdule Started !!! */

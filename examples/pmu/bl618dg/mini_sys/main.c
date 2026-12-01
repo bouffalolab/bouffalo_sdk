@@ -123,7 +123,6 @@ int main(void)
 {
     int ch;
     uint64_t target_time_stamp = 0;
-    board_init();
 
     /* clear all NP interrupt */
     GLB_Set_NP2MINI_Interrupt_Clear(BL618DG_IRQ_E907_63_0);

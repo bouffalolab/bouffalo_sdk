@@ -25,8 +25,6 @@ int main(void)
 {
     uint32_t pwd[4] = {0x12345678, 0x22345678, 0x32345678, 0x42345678};
 
-    board_init();
-
     printf("password case:\r\n");
 
     /* Password mode, JTAG can not be connected */

@@ -22,6 +22,7 @@
 #define DISPLAY_SPI_H
 
 #include "bus/display_bus_driver.h"
+#include "dma_mgr.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -45,7 +46,7 @@ struct bflb_dma_channel_lli_pool_s;
  */
 typedef struct {
     const char *dev;                         /**< Controller device name, NULL: "spi0" */
-    const char *dma;                         /**< DMA channel, e.g. "dma0_ch0"; NULL: synchronous only */
+    const char *dma;                         /**< Nonempty: allocate DMA automatically; NULL: synchronous only */
     struct bflb_dma_channel_lli_pool_s *lli; /**< DMA LLI pool, sized for the largest transfer */
     uint16_t lli_count;                      /**< Number of LLI nodes */
     display_pin_t dc;                        /**< Required; "active" means data phase, usually DISPLAY_PIN_HIGH(n) */
@@ -62,7 +63,7 @@ typedef struct {
     display_spi_bus_cfg_t cfg; /**< Configuration */
     struct bflb_device_s *spi; /**< Runtime: controller */
     struct bflb_device_s *dma; /**< Runtime: DMA channel, NULL without DMA */
-    uint32_t tx_fifo_addr;     /**< Runtime: TX FIFO address for DMA */
+    dma_mgr_periph_info_t dma_info;
     uint8_t dma_width;         /**< Runtime: DMA data width currently programmed, 0xFF: none */
     bool exclusive;            /**< Runtime: an endpoint without CS owns the bus */
 } display_spi_bus_t;

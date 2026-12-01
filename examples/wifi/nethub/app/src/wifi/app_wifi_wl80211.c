@@ -15,29 +15,6 @@
 #endif
 
 extern void app_atmodule_init(void);
-static bool wifi_init_done = 0;
-
-/* async event handler */
-static void async_event_handler(void *arg1, uint32_t arg2)
-{
-    vTaskSuspendAll();
-    async_event_loop();
-    xTaskResumeAll();
-}
-
-static void async_event_loop_wake(void)
-{
-    BaseType_t xReturn;
-    TickType_t wait = portMAX_DELAY;
-
-    if (xTimerGetTimerDaemonTaskHandle() == xTaskGetCurrentTaskHandle()) {
-        wait = 0;
-    }
-
-    xReturn = xTimerPendFunctionCall(async_event_handler, (void *)NULL, NULL, wait);
-    configASSERT(xReturn == pdPASS);
-}
-
 static void wifi_event_handler(async_input_event_t ev, void *priv)
 {
     uint32_t code = ev->code;
@@ -48,7 +25,6 @@ static void wifi_event_handler(async_input_event_t ev, void *priv)
         } break;
         case CODE_WIFI_ON_MGMR_DONE: {
             LOG_I("[APP] [EVT] %s, CODE_WIFI_ON_MGMR_DONE\r\n", __func__);
-            wifi_init_done = 1;
         } break;
         case CODE_WIFI_ON_SCAN_DONE: {
             LOG_I("[APP] [EVT] %s, CODE_WIFI_ON_SCAN_DONE\r\n", __func__);
@@ -89,23 +65,7 @@ static void wifi_event_handler(async_input_event_t ev, void *priv)
 }
 void app_wifi_init(void)
 {
-    async_event_init(async_event_loop_wake);
-
     async_register_event_filter(EV_WIFI, wifi_event_handler, NULL);
-    /* Start Wifi_FW */
-    wifi_task_create();
-    vTaskDelay(500);
-
-    wl80211_init();
-
-    //wifi_mgmr_init();
-
-    async_post_event(EV_WIFI, CODE_WIFI_ON_INIT_DONE, 0);
-    async_post_event(EV_WIFI, CODE_WIFI_ON_MGMR_DONE, 0);
-
-    while (!wifi_init_done) {
-        vTaskDelay(500);
-    }
 
 #ifdef CONFIG_ATMODULE
     at_module_init();

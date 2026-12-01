@@ -26,6 +26,7 @@
 
 #include "eloop_rtos.h"
 #include "driver_macsw_priv.h"
+#include "wpa_supplicant_i.h"
 
 
 #if MACSW_WFA
@@ -1183,7 +1184,7 @@ static void wpa_macsw_driver_process_tx_status_event(struct wpa_macsw_driver_dat
 		 * fixed P2P GO VIF; all other management TX statuses keep their
 		 * hardware result.
 		 */
-		#ifdef CONFIG_WIFI_P2P
+		#ifdef CONFIG_MACSW_P2P
 		if (!acknowledged &&
 		    (data.tx_status.stype == WLAN_FC_STYPE_ASSOC_RESP ||
 		     data.tx_status.stype == WLAN_FC_STYPE_REASSOC_RESP) &&
@@ -2364,6 +2365,29 @@ static int wpa_macsw_driver_deauthenticate(void *priv, const u8 *addr, u16 reaso
 	return 0;
 }
 
+/* Derive the result inside the WPA task and attach it to the existing event. */
+static void wpa_macsw_driver_connected(struct wpa_macsw_driver_itf_data *drv)
+{
+    struct wpa_supplicant *wpa_s = drv->ctx;
+    struct fhost_wpa_connected connected = {0};
+
+    memcpy(connected.bssid, wpa_s->bssid, sizeof(connected.bssid));
+#if defined(CONFIG_SAE) && defined(CONFIG_SME)
+    if (wpa_key_mgmt_sae(wpa_s->key_mgmt) && wpa_s->sae_auth_completed &&
+        wpa_s->sme.sae.state == SAE_ACCEPTED) {
+#ifndef CONFIG_SAE_BASIC_ONLY
+        connected.sae_method = wpa_s->sme.sae.h2e ? WIFI_MGMR_SAE_METHOD_H2E :
+                                                  WIFI_MGMR_SAE_METHOD_HNP;
+#else
+        connected.sae_method = WIFI_MGMR_SAE_METHOD_HNP;
+#endif
+    }
+#endif
+    wpa_s->sae_auth_completed = false;
+    fhost_wpa_send_event(FHOST_WPA_CONNECTED, &connected, sizeof(connected),
+                        drv->fhost_vif_idx);
+}
+
 static int wpa_macsw_driver_set_operstate(void *priv, int state, int  old_state, int new_state)
 {
 	struct wpa_macsw_driver_itf_data *drv = priv;
@@ -2372,7 +2396,7 @@ static int wpa_macsw_driver_set_operstate(void *priv, int state, int  old_state,
 		if (state == 1) {
 			drv->status |= MACSW_COMPLETED;
 			drv->next_auth_alg = 0;
-			fhost_wpa_send_event(FHOST_WPA_CONNECTED, NULL, 0, drv->fhost_vif_idx);
+			wpa_macsw_driver_connected(drv);
 		} else if (drv->status & MACSW_COMPLETED) {
 			// set_operstate is called with state = 0 when wpa state machine
 			// enters WPA_ASSOCIATING, WPA_ASSOCIATED or WPA_DISCONNECTED
@@ -2385,7 +2409,7 @@ static int wpa_macsw_driver_set_operstate(void *priv, int state, int  old_state,
 		if (state == 1) {
 			drv->status |= MACSW_COMPLETED;
 			drv->next_auth_alg = 0;
-			fhost_wpa_send_event(FHOST_WPA_CONNECTED, NULL, 0, drv->fhost_vif_idx);
+			wpa_macsw_driver_connected(drv);
 		} else if ( (old_state > WPA_INACTIVE) &&
 					(new_state == WPA_DISCONNECTED)) {
 			// set_operstate is called with state = 0 when wpa state machine
@@ -2498,7 +2522,7 @@ static int wpa_macsw_driver_set_ap(void *priv, struct wpa_driver_ap_params *para
 	if (drv->status & MACSW_AP_STARTED)
 		return wpa_macsw_driver_update_bcn(drv, params);
 
-#ifdef CONFIG_WIFI_P2P
+#ifdef CONFIG_MACSW_P2P
 	if (!p2p && params->ssid && params->ssid_len >= 7 &&
 	    os_memcmp(params->ssid, "DIRECT-", 7) == 0)
 		p2p = 1;

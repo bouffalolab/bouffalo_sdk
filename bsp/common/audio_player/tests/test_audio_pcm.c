@@ -3,6 +3,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "audio_pcm.h"
 #include "wave_player_pcm.h"
+#include "dma_mgr.h"
 #include <math.h>
 #include <FreeRTOS.h>
 #include <assert.h>
@@ -75,6 +76,7 @@ static struct {
     SemaphoreHandle_t sem_wave_rb_space;
     void *dma_ch_tx;
     void *dma_ch_rx;
+    dma_mgr_periph_info_t dma_tx_info;
     uint32_t tx_llipool[8];
     int16_t pcm_ping[WAVE_PLAYER_OUT_SAMPLES * 2];
     int16_t pcm_pong[WAVE_PLAYER_OUT_SAMPLES * 2];
@@ -223,6 +225,7 @@ int wave_player_init(const wave_player_hw_cfg_t *config)
     }
     g_audio.sem_tx_dma_done = (void *)&hardware_tokens[0];
     g_audio.dma_ch_tx = &hardware_tokens[1];
+    g_audio.dma_tx_info.fifo_addr = DMA_ADDR_I2S_TDR;
     g_audio.dma_ch_rx = &hardware_tokens[2];
     g_audio.cap_task = &hardware_tokens[3];
     g_audio.capture_layout = config->capture_layout;
@@ -885,7 +888,7 @@ int main(void)
     assert(audio_pcm_set_mic_volume(72) == 0);
     assert(audio_pcm_set_mic_gain_db(6.0f) == 0);
     wave_player_hw_cfg_t other_hardware = hardware;
-    other_hardware.dma_tx_dev_name = "dma_other";
+    other_hardware.i2s_dev_name = "i2s_other";
     assert(audio_pcm_init(&other_hardware) == -EALREADY);
     assert(init_calls == initialized);
     audio_pcm_caps_t caps;

@@ -38,8 +38,6 @@ static void bflb_data_compare(const uint8_t *expected, uint8_t *input, uint32_t 
 
 int main(void)
 {
-    board_init();
-
     struct bflb_device_s *aes;
 
     for (uint32_t i = 0; i < AES_DATA_LEN; i++) {

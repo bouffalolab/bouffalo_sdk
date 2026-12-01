@@ -62,8 +62,6 @@ void memheap_test(void *param)
 
 int main(void)
 {
-    board_init();
-
     LOG_I("mem heap case\r\n");
 
 #if defined(CONFIG_SHELL)
@@ -82,11 +80,11 @@ int main(void)
 #endif
 
     xTaskCreate(memheap_test, (char *)"memheap_test", 2048, NULL, 2, &heap_test_hd);
-    vTaskStartScheduler();
 
 #else
 
     memheap_test(NULL);
 
 #endif
+    return 0;
 }

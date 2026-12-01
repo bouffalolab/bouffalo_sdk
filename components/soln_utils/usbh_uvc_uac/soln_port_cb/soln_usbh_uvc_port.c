@@ -2,7 +2,7 @@
 #include "bflb_core.h"
 #include "bflb_irq.h"
 #include "bflb_mtimer.h"
-#include "bflb_dma.h"
+#include "dma_mgr.h"
 
 #include "usbh_uvc_stream.h"
 
@@ -344,7 +344,24 @@ void usbh_video_dma_init(void)
     usb_dma_cfg.src_width = DMA_DATA_WIDTH_16BIT;
     usb_dma_cfg.dst_width = DMA_DATA_WIDTH_16BIT;
 
-    dma_usb = bflb_device_get_by_name("dma0_ch2");
+    if (dma_usb) {
+        return;
+    }
+    const dma_mgr_request_t request = {
+        .periph = NULL,
+        .flags = DMA_MGR_FLAG_OPTIONAL_PERFORMANCE,
+        .performance = DMA_MGR_PERF_128B,
+    };
+    int ret = dma_mgr_request(&request, &dma_usb);
+    if (ret < 0) {
+        printf("UVC DMA allocation failed: %d\r\n", ret);
+        return;
+    }
+    dma_mgr_caps_t caps;
+    if (dma_mgr_get_caps(dma_usb, &caps) == 0 && caps.max_burst_bytes < 32) {
+        usb_dma_cfg.src_burst_count = DMA_BURST_INCR8;
+        usb_dma_cfg.dst_burst_count = DMA_BURST_INCR8;
+    }
     bflb_dma_channel_init(dma_usb, &usb_dma_cfg);
 
     for (uint8_t i = 0; i < VIDEO_ISO_PACKETS + 1; i++) {
@@ -436,6 +453,16 @@ void usbh_video_stop(struct usbh_video *video_class)
 #endif
 
     usbh_video_stream_stop();
+    if (dma_usb) {
+        bflb_dma_channel_stop(dma_usb);
+        int ret = dma_mgr_release_timeout(dma_usb, 100000U);
+        if (ret < 0) {
+            printf("DMA release failed: %d\r\n", ret);
+            return;
+        }
+        dma_usb = NULL;
+    }
+
 }
 
 /************************************  ************************************ */

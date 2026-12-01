@@ -45,8 +45,6 @@ int main(void)
     uint32_t raw_vbat;
     struct bflb_adc_result_s vbat_result;
 
-    board_init();
-
     adc = bflb_device_get_by_name(BFLB_NAME_ADC_V3_0);
     printf("adc_v3_0 = 0x%08lX\r\n", adc);
 

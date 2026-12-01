@@ -380,9 +380,8 @@ macro(project name)
 
   if(EXISTS ${LINKER_SCRIPT_IN_PROPERTY})
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${LINKER_SCRIPT_IN_PROPERTY})
-    set(linker_cpp_definitions -DBFLB_USE_PICOLIBC=1)
     execute_process(
-        COMMAND ${CMAKE_C_COMPILER} ${linker_cpp_definitions} -E -P -include ${CMAKE_BINARY_DIR}/generated/autoconfig.h -x assembler-with-cpp ${LINKER_SCRIPT_IN_PROPERTY} -o ${CMAKE_BINARY_DIR}/generated/linker.ld
+        COMMAND ${CMAKE_C_COMPILER} -E -P -include ${CMAKE_BINARY_DIR}/generated/autoconfig.h -x assembler-with-cpp ${LINKER_SCRIPT_IN_PROPERTY} -o ${CMAKE_BINARY_DIR}/generated/linker.ld
         RESULT_VARIABLE linker_cpp_result
     )
     if(NOT linker_cpp_result EQUAL 0)

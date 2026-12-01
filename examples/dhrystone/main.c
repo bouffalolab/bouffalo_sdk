@@ -27,7 +27,6 @@ extern void dhrystone_test();
 
 int main(void)
 {
-    board_init();
 
     dhrystone_test();
 

@@ -1,5 +1,17 @@
 #include "tickless_hook.h"
 
+#ifdef TICKLESS_DEBUG
+#include "task.h"
+
+void tickless_debug_record_next_wake(const List_t *delayed_tasks)
+{
+    if (listLIST_IS_EMPTY(delayed_tasks) == pdFALSE) {
+        TaskHandle_t task = listGET_OWNER_OF_HEAD_ENTRY(delayed_tasks);
+        tickless_debug_who_wake_me(pcTaskGetName(task), listGET_ITEM_VALUE_OF_HEAD_ENTRY(delayed_tasks));
+    }
+}
+#endif
+
 static struct tickless_hooks tickless_hooks;
 
 int tickless_hooks_register(bool (*allow_enter)(void *arg),
@@ -17,6 +29,12 @@ int tickless_hooks_register(bool (*allow_enter)(void *arg),
     tickless_hooks.after_resume_arg = after_resume_arg;
 
     return 0;
+}
+
+void tickless_ble_schedule_register(
+    bool (*get)(uint32_t generation, struct tickless_ble_schedule *schedule))
+{
+    tickless_hooks.ble_schedule = get;
 }
 
 const struct tickless_hooks *tickless_hooks_get(void)

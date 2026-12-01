@@ -14,12 +14,6 @@
 #include "netdev_wifi.h"
 #include "nh_hub.h"
 
-#ifdef CONFIG_WL80211
-#define FHOST_RX_BUF_CNT 20
-#else
-#include "fhost.h"
-#endif
-
 #include <wifi_mgmr.h>
 #include <wifi_mgmr_ext.h>
 

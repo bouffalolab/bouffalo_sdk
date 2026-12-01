@@ -1,10 +1,16 @@
 #ifndef BTBLECONTROLLER_PORT_OS_API_H_
 #define BTBLECONTROLLER_PORT_OS_API_H_
 
+#include <stddef.h>
+#include <stdint.h>
+
 #if defined(CONFIG_FREERTOS)
-#include "FreeRTOS.h"
-#include "queue.h"
-typedef QueueHandle_t btblecontroller_QueueHandle_t;
+typedef void *btblecontroller_QueueHandle_t;
+#if defined(CONFIG_BLE_BEACON_ONLY)
+extern const int btblecontroller_task_tcb_size;
+extern uint32_t *g_bl_ctrl_task_stack;
+extern void *g_bl_ctrl_task_tcb;
+#endif
 #elif defined(CONFIG_OPENHARMONY)
 typedef rtos_queue btblecontroller_QueueHandle_t;
 #elif defined(CONFIG_AOS)

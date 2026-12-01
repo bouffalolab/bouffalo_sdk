@@ -48,7 +48,6 @@ void data_init(void)
 
 int main(void)
 {
-    board_init();
     wo = bflb_device_get_by_name("wo");
     bflb_wo_init(wo, &cfg);
     bflb_wo_pin_init(wo, PIN_USE, WO_MODE_SET_CLR);

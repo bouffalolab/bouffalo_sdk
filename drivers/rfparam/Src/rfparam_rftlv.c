@@ -20,7 +20,7 @@ int rfparam_tlv_valid(uint32_t tlv_addr)
  *        value: point value
  * return : ">0"-success, "<0"-invalid and end, "==0"-invalid and can next
  */
-int rfparam_tlv_get(uint32_t tlv_addr, uint16_t type, uint32_t value_len, void *value)
+static int rfparam_tlv_get_impl(uint32_t tlv_addr, uint16_t type, uint32_t value_len, void *value, int exact)
 {
     uint16_t type_tmp;
     uint16_t length_tmp;
@@ -49,7 +49,8 @@ int rfparam_tlv_get(uint32_t tlv_addr, uint16_t type, uint32_t value_len, void *
             addr_tmp += (RFTLV_SIZE_TL + length_tmp);
             continue;
         }
-        if (length_tmp > value_len) {
+        if (length_tmp > value_len ||
+            (exact && (length_tmp != value_len || length_tmp > RFTLV_SIZE_PARTION - (addr_tmp - tlv_addr) - RFTLV_SIZE_TL))) {
             return 0;
         }
 
@@ -58,5 +59,15 @@ int rfparam_tlv_get(uint32_t tlv_addr, uint16_t type, uint32_t value_len, void *
         return 1;
     }
     return 0;
+}
+
+int rfparam_tlv_get(uint32_t tlv_addr, uint16_t type, uint32_t value_len, void *value)
+{
+    return rfparam_tlv_get_impl(tlv_addr, type, value_len, value, 0);
+}
+
+int rfparam_tlv_get_exact(uint32_t tlv_addr, uint16_t type, uint32_t value_len, void *value)
+{
+    return rfparam_tlv_get_impl(tlv_addr, type, value_len, value, 1);
 }
 

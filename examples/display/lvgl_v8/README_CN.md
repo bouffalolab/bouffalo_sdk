@@ -9,39 +9,41 @@ LVGL v8 演示使用公共 display 框架（`bsp/common/display`）的默认端�
 
 | `DEFCONFIG` | 显示屏 | 支持芯片 / 要求 |
 |---|---|---|
-| `defconfig`（默认） | SPI ILI9341，240x320，RGB565 | 框架支持 `bl616`、`bl616cl`、`bl618dg`、`bl702l` |
-| `defconfig.dbi_st7796` | DBI Type B B8 ST7796，320x480，RGB565 | 仅 `bl616`、`bl616cl`、`bl618dg` |
-| `defconfig.dsi_ek79007` | DSI 2 lane EK79007，1024x600，RGB565 | 仅 `bl618dg` AP（`CPU_ID=ap`）；需要 PSRAM |
+| `defconfig`（默认） | 板级显示：AVE V10 ST7796 DBI、Sirius EK79007 DSI、BL616 DK SPI ILI9341 | DSI 需要 `bl618dg` |
 
-引脚见 `bsp/board/<board>` 中对应的板级实现和所选 defconfig。
+显示屏和引脚默认配置由 `bsp/board/<board>` 中的板级实现提供。
+未提供显示配置的板需根据实际连接的屏幕配置显示参数。
+BL616CL DK 默认外接 SPI ILI9341，CS 使用 GPIO5，D/C 使用 GPIO16。
+多核构建时应按实际硬件设置
+`CONFIG_PSRAM_LENGTH`，并保证 AP/NP 的 RAM 和 PSRAM 分区配置一致。
 
 ## 编译
 
 配置好 SDK 工具链后，在 `examples/display/lvgl_v8` 目录选择一条命令执行。
-其他支持的芯片修改 `CHIP` / `BOARD`；BL618DG 指定 `CPU_ID=ap`。
+其他支持的芯片修改 `CHIP` / `BOARD`。
 
 ```sh
 # 默认 SPI ILI9341
-make CHIP=bl616 BOARD=bl616dk DEFCONFIG=defconfig BUILD_DIR="$PWD/build/spi_ili9341"
+make CHIP=bl616 BOARD=bl616dk
 
-# 可选 DBI ST7796
-make CHIP=bl616 BOARD=bl616dk DEFCONFIG=defconfig.dbi_st7796 BUILD_DIR="$PWD/build/dbi_st7796"
+# AVE V10 板级 ST7796 DBI 显示屏
+make CHIP=bl616cl BOARD=bl616cl_ave_v10
 
-# 可选 DSI EK79007
-make CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap DEFCONFIG=defconfig.dsi_ek79007 BUILD_DIR="$PWD/build/dsi_ek79007"
+# Sirius 板级 DSI EK79007 显示屏
+make CHIP=bl618dg BOARD=bl618dg_sirius
 ```
 
-切换配置、芯片或板时使用独立的绝对 `BUILD_DIR`：已有的 `generated/autoconfig.menuconfig` 优先于 defconfig。
+切换配置、芯片或板时，清理旧构建或使用独立的绝对 `BUILD_DIR`：已有的 `generated/autoconfig.menuconfig` 优先于 defconfig。
 
 ## 烧录
 
 完成编译后，连接烧录串口并进入下载模式；以下烧录默认 SPI BL616 构建，完成后复位开发板。
 
 ```sh
-make flash CHIP=bl616 BOARD=bl616dk DEFCONFIG=defconfig BUILD_DIR="$PWD/build/spi_ili9341" COMX=/dev/ttyACM0
+make flash CHIP=bl616 BOARD=bl616dk COMX=/dev/ttyACM0
 ```
 
-其他配置沿用编译时的 `DEFCONFIG`、`BUILD_DIR`、`CHIP`、`BOARD` 和 `CPU_ID`（如适用），并按实际串口修改 `COMX`。
+其他配置沿用编译时的 `CHIP`、`BOARD` 及其他覆盖参数，并按实际串口修改 `COMX`。
 
 ## 旋转
 

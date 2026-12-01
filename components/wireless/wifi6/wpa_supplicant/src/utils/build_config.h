@@ -112,7 +112,7 @@
 #endif
 #define CONFIG_WPS
 #define EAP_WSC
-#ifdef CONFIG_WIFI_P2P
+#ifdef CONFIG_MACSW_P2P
 #define CONFIG_P2P
 #define CONFIG_WPS
 #define CONFIG_GAS
@@ -123,7 +123,7 @@
 #define EAP_SERVER_WSC
 #define CONFIG_OFFCHANNEL
 #define IEEE8021X_EAPOL
-#endif /* CONFIG_WIFI_P2P */
+#endif /* CONFIG_MACSW_P2P */
 #if MACSW_VHT
 #define CONFIG_IEEE80211AC
 #endif

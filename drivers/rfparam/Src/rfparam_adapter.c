@@ -36,6 +36,7 @@ BFLB_LOG_DEFINE_TAG(RFPARAM, DBG_TAG, true);
 
 // static uint8_t g_rfparam_buf[RFPARAM_WL_API_MEM_SIZE] = {0};
 static struct wl_cfg_t *g_rfparam_cfg = NULL;
+static uint8_t g_rfparam_init_mode = WL_API_MODE_ALL;
 static uint32_t g_tlv_base_addr;
 
 #if defined(BL616CL)
@@ -179,7 +180,16 @@ static int rfparam_dg_read_poweroffset(rfparam_bl618dg_power_type_t type, int8_t
         ret = rfparam_bl618dg_efuse_read_poweroffset(type, value, reload, &slot);
     }
     if (ret == 0) {
-        rfparam_printf("%s %s slot=%u loaded\r\n", *source, rfparam_dg_power_name(type), slot);
+        /* Allow a comma and a signed int8_t value for each entry. */
+        char values[RFPARAM_BL618DG_TRIM_VALUE_COUNT * sizeof(",-128")] = { 0 };
+        size_t used = 0;
+        uint8_t count = rfparam_bl618dg_poweroffset_count(type);
+
+        for (uint8_t i = 0; i < count; i++) {
+            used += snprintf(values + used, sizeof(values) - used, "%s%d", i == 0 ? "" : ",", value[i]);
+        }
+        rfparam_printf("%s %s slot=%u loaded offsets=[%s] qdB\r\n",
+                       *source, rfparam_dg_power_name(type), slot, values);
     } else {
         rfparam_printf("%s %s: %s; storage contribution=0\r\n", *source, rfparam_dg_power_name(type),
                        rfparam_dg_status(ret));
@@ -187,15 +197,9 @@ static int rfparam_dg_read_poweroffset(rfparam_bl618dg_power_type_t type, int8_t
     return ret;
 }
 
-static int rfparam_dg_read_2g(rfparam_bl618dg_power_type_t type, int8_t value[14], uint8_t reload, const char **source)
+static void rfparam_dg_expand_2g(int8_t value[14], const int8_t anchor[3])
 {
-    int8_t anchor[3];
-    int ret = rfparam_dg_read_poweroffset(type, anchor, reload, source);
-
-    if (ret != 0) {
-        return ret;
-    }
-    /* Match MFG APPLY: signed nearest rounding, then clamp to -16..15. */
+    /* Interpolate channels 1–13, then extrapolate channel 14 by 12 MHz. */
     for (int i = 0; i < 14; i++) {
         int base = i < 6 ? 0 : 1;
         int step = (anchor[base + 1] - anchor[base]) * 100 / 6;
@@ -210,7 +214,17 @@ static int rfparam_dg_read_2g(rfparam_bl618dg_power_type_t type, int8_t value[14
         int result = anchor[base] + (num + (num >= 0 ? 50 : -50)) / 100;
         value[i] = result < -16 ? -16 : (result > 15 ? 15 : result);
     }
-    return 0;
+}
+
+static int rfparam_dg_read_2g(rfparam_bl618dg_power_type_t type, int8_t value[14], uint8_t reload, const char **source)
+{
+    int8_t anchor[3];
+    int ret = rfparam_dg_read_poweroffset(type, anchor, reload, source);
+
+    if (ret == 0) {
+        rfparam_dg_expand_2g(value, anchor);
+    }
+    return ret;
 }
 
 static int rfparam_read_hp_poweroffset(int8_t value[14], uint8_t reload, const char **source)
@@ -221,11 +235,6 @@ static int rfparam_read_hp_poweroffset(int8_t value[14], uint8_t reload, const c
 static int rfparam_read_lp_poweroffset(int8_t value[14], uint8_t reload, const char **source)
 {
     return rfparam_dg_read_2g(RFPARAM_DG_WF_2G_LP, value, reload, source);
-}
-
-static int rfparam_read_bz_poweroffset(int8_t value[5], uint8_t reload, const char **source)
-{
-    return rfparam_dg_read_poweroffset(RFPARAM_DG_WFBZ_HP, value, reload, source);
 }
 
 static int rfparam_read_capcode(uint8_t *value, uint8_t reload, const char **source)
@@ -242,34 +251,196 @@ static int rfparam_read_capcode(uint8_t *value, uint8_t reload, const char **sou
     return ret;
 }
 
-static void rfparam_dg_load_extra_poweroffset(uint32_t base_addr, rfparam_bl618dg_power_type_t type, int8_t *value,
-                                              uint8_t count)
-{
-    uint8_t mode[RFTLV_MAXLEN_PWR_MODE] = { 0 };
-    int8_t tmp[8];
-    const char *source;
+/* Signed qdB, in channel order. */
+static int8_t board_wlan_2g_hp[RFTLV_MAXLEN_PWR_OFFSET];
+static int8_t board_wlan_2g_lp[RFTLV_MAXLEN_PWR_OFFSET_LP];
+/* 36–64, 100–144, 149–177, each in steps of 4. */
+static int8_t board_wlan_5g_hp[RFTLV_MAXLEN_PWR_OFFSET_5G];
+static int8_t board_wlan_5g_lp[RFTLV_MAXLEN_PWR_OFFSET_5G];
+/* BLE DTM channels 5, 15, 23, 31, 37. */
+static int8_t board_ble_2g_hp[RFTLV_MAXLEN_BLE_PWR_OFFSET];
+static int8_t board_ble_2g_lp[RFTLV_MAXLEN_BLE_PWR_OFFSET];
+static int8_t board_ble_bt_hp[RFTLV_MAXLEN_BLE_PWR_OFFSET];
+static int8_t board_ble_bt_lp[RFTLV_MAXLEN_BLE_PWR_OFFSET];
 
-    memset(value, 0, count);
-    if (rfparam_tlv_get(base_addr, RFTLV_TYPE_PWR_MODE, sizeof(mode), mode) <= 0) {
-        rfparam_printf("%s: pwr_mode missing; initialized to 0\r\n", rfparam_dg_power_name(type));
-        return;
+#define BOARD_OFFSET(tlv, table) { tlv, sizeof(table), table }
+static const struct {
+    uint16_t tlv_type;
+    uint8_t count;
+    int8_t *values;
+} board_poweroffset[RFPARAM_DG_POWER_TYPE_MAX] = {
+    [RFPARAM_DG_WF_5G_HP] = BOARD_OFFSET(RFTLV_TYPE_PWR_OFFSET_5G, board_wlan_5g_hp),
+    [RFPARAM_DG_WF_5G_LP] = BOARD_OFFSET(RFTLV_TYPE_PWR_OFFSET_5G_LP, board_wlan_5g_lp),
+    [RFPARAM_DG_WF_2G_HP] = BOARD_OFFSET(RFTLV_TYPE_PWR_OFFSET, board_wlan_2g_hp),
+    [RFPARAM_DG_WF_2G_LP] = BOARD_OFFSET(RFTLV_TYPE_PWR_OFFSET_LP, board_wlan_2g_lp),
+    [RFPARAM_DG_WFBZ_HP] = BOARD_OFFSET(RFTLV_TYPE_PWR_OFFSET_ANT_2G, board_ble_2g_hp),
+    [RFPARAM_DG_WFBZ_LP] = BOARD_OFFSET(RFTLV_TYPE_PWR_OFFSET_ANT_2G_LP, board_ble_2g_lp),
+    [RFPARAM_DG_BZ_HP] = BOARD_OFFSET(RFTLV_TYPE_PWR_OFFSET_ANT_BT, board_ble_bt_hp),
+    [RFPARAM_DG_BZ_LP] = BOARD_OFFSET(RFTLV_TYPE_PWR_OFFSET_ANT_BT_LP, board_ble_bt_lp),
+};
+#undef BOARD_OFFSET
+static uint8_t board_poweroffset_scale[RFPARAM_DG_POWER_TYPE_MAX];
+
+/* Design §3.3 residual group index for each 20 MHz PHYRF table entry. */
+static const uint8_t wlan_5g_residual_group[28] = {
+    0, 1, 1, 1, 1, 1, 2, 2,
+    3, 3, 3, 3, 3, 3, 4, 4, 4, 5, 5, 6,
+    6, 6, 6, 6, 7, 7, 7, 7,
+};
+
+#define CHECK_BOARD_TABLE(field, table) \
+    _Static_assert(sizeof(((struct wl_param_pwrcal_t *)0)->field) == sizeof(table), #field " size")
+/* The binary PHY ABI reserves extra WLAN indices in the 2G fields. */
+_Static_assert(sizeof(board_wlan_2g_hp) == 14 && sizeof(board_wlan_2g_lp) == 14,
+               "WLAN 2G board tables must match the 14-channel residual expansion");
+_Static_assert(sizeof(((struct wl_param_pwrcal_t *)0)->channel_pwrcomp_wlan) >= sizeof(board_wlan_2g_hp) &&
+               sizeof(((struct wl_param_pwrcal_t *)0)->channel_lp_pwrcomp_wlan) >= sizeof(board_wlan_2g_lp),
+               "WLAN 2G power table too small");
+_Static_assert(sizeof(((struct wl_param_pwrcal_t *)0)->channel_5g_pwrcomp_wlan) == 8 ||
+               sizeof(((struct wl_param_pwrcal_t *)0)->channel_5g_pwrcomp_wlan) == sizeof(board_wlan_5g_hp),
+               "unsupported WLAN 5G table size");
+CHECK_BOARD_TABLE(channel_5g_lp_pwrcomp_wlan, ((struct wl_param_pwrcal_t *)0)->channel_5g_pwrcomp_wlan);
+_Static_assert(sizeof(wlan_5g_residual_group) == sizeof(board_wlan_5g_hp), "WLAN 5G mapping size");
+CHECK_BOARD_TABLE(channel_pwrcomp_bz, board_ble_2g_hp);
+CHECK_BOARD_TABLE(channel_lp_pwrcomp_bz, board_ble_2g_lp);
+CHECK_BOARD_TABLE(channel_pwrcomp_bz_only, board_ble_bt_hp);
+CHECK_BOARD_TABLE(channel_lp_pwrcomp_bz_only, board_ble_bt_lp);
+#undef CHECK_BOARD_TABLE
+
+static void rfparam_dg_apply_poweroffset(struct wl_param_pwrcal_t *pwrcal,
+                                        rfparam_bl618dg_power_type_t type, const int8_t *values,
+                                        uint8_t storage_scale)
+{
+    static const int8_t zero_offsets[8] = { 0 };
+    int8_t wlan_2g[14];
+    int8_t *table;
+    size_t count;
+    const uint8_t *group = NULL;
+
+    if (values == NULL) {
+        values = zero_offsets;
     }
-    for (unsigned int i = 0; i < sizeof(mode); i++) {
-        /* These fields have no TLV compensation item; F/f does not modify them. */
-        if (mode[i] != 'B' && mode[i] != 'b') {
-            continue;
-        }
-        if (rfparam_dg_read_poweroffset(type, tmp, 1, &source) == 0) {
-            if (mode[i] == 'B') {
-                memcpy(value, tmp, count);
+
+    switch (type) {
+        case RFPARAM_DG_WF_2G_HP:
+        case RFPARAM_DG_WF_2G_LP:
+            table = type == RFPARAM_DG_WF_2G_HP ? pwrcal->channel_pwrcomp_wlan : pwrcal->channel_lp_pwrcomp_wlan;
+            rfparam_dg_expand_2g(wlan_2g, values);
+            values = wlan_2g;
+            count = sizeof(wlan_2g);
+            break;
+        case RFPARAM_DG_WF_5G_HP:
+        case RFPARAM_DG_WF_5G_LP:
+            table = type == RFPARAM_DG_WF_5G_HP ? pwrcal->channel_5g_pwrcomp_wlan : pwrcal->channel_5g_lp_pwrcomp_wlan;
+            /* The legacy binary PHY ABI consumes eight groups directly. */
+            if (sizeof(pwrcal->channel_5g_pwrcomp_wlan) == sizeof(zero_offsets)) {
+                for (size_t i = 0; i < sizeof(zero_offsets); i++) {
+                    table[i] = storage_scale * values[i];
+                }
                 return;
             }
-            for (uint8_t j = 0; j < count; j++) {
-                value[j] += tmp[j];
-            }
+            group = wlan_5g_residual_group;
+            count = sizeof(wlan_5g_residual_group);
+            break;
+        case RFPARAM_DG_WFBZ_HP:
+        case RFPARAM_DG_WFBZ_LP:
+            table = type == RFPARAM_DG_WFBZ_HP ? pwrcal->channel_pwrcomp_bz : pwrcal->channel_lp_pwrcomp_bz;
+            count = sizeof(pwrcal->channel_pwrcomp_bz);
+            break;
+        case RFPARAM_DG_BZ_HP:
+        case RFPARAM_DG_BZ_LP:
+            table = type == RFPARAM_DG_BZ_HP ? pwrcal->channel_pwrcomp_bz_only : pwrcal->channel_lp_pwrcomp_bz_only;
+            count = sizeof(pwrcal->channel_pwrcomp_bz_only);
+            break;
+        default:
+            return;
+    }
+
+    for (size_t i = 0; i < count; i++) {
+        int effective = board_poweroffset_scale[type] * board_poweroffset[type].values[i] +
+                        storage_scale * values[group ? group[i] : i];
+        table[i] = effective < INT8_MIN ? INT8_MIN : (effective > INT8_MAX ? INT8_MAX : effective);
+    }
+}
+
+void rfparam_bl618dg_apply_poweroffset(struct wl_param_pwrcal_t *pwrcal,
+                                     rfparam_bl618dg_power_type_t type, const int8_t *values)
+{
+    rfparam_dg_apply_poweroffset(pwrcal, type, values, 1);
+}
+
+static bool rfparam_dg_load_board_offset(uint32_t base_addr, rfparam_bl618dg_power_type_t type)
+{
+    uint8_t encoded[RFTLV_MAXLEN_PWR_OFFSET_5G];
+    int8_t *board = board_poweroffset[type].values;
+    const size_t count = board_poweroffset[type].count;
+    char label[32];
+
+    snprintf(label, sizeof(label), "tlv %s pwr_offset", rfparam_dg_power_name(type));
+    memset(board, 0, count);
+    if (rfparam_tlv_get_exact(base_addr, board_poweroffset[type].tlv_type, count, encoded) <= 0) {
+        rfparam_printf("%s missing or invalid; using zero\r\n", label);
+        return false;
+    }
+
+    for (size_t i = 0; i < count; i++) {
+        if (encoded[i] > INT8_MAX + 16) {
+            rfparam_printf("%s out of range at entry %u; using zero\r\n", label, (unsigned)(i + 1));
+            return false;
         }
     }
-    rfparam_array_printf((char *)rfparam_dg_power_name(type), value, count, TYPE_INT8);
+    for (size_t i = 0; i < count; i++) {
+        board[i] = (int)encoded[i] - 16;
+    }
+    rfparam_array_printf(label, board, count, TYPE_INT8);
+    return true;
+}
+
+static int rfparam_dg_load_poweroffset(uint32_t base_addr, struct wl_param_pwrcal_t *pwrcal)
+{
+    uint8_t mode[RFTLV_MAXLEN_PWR_MODE + 1] = { 0 };
+
+    memset(board_poweroffset_scale, 0, sizeof(board_poweroffset_scale));
+    if (rfparam_tlv_get(base_addr, RFTLV_TYPE_PWR_MODE, RFTLV_MAXLEN_PWR_MODE, mode) <= 0) {
+        rfparam_printf("pwr_mode missing or invalid\r\n");
+        return RFPARAM_ERR_PWR_MODE_NULL;
+    }
+
+    rfparam_printf("pwr_mode is %s\r\n", (const char *)mode);
+    for (rfparam_bl618dg_power_type_t type = 0; type < RFPARAM_DG_POWER_TYPE_MAX; type++) {
+        int8_t values[RFPARAM_BL618DG_TRIM_VALUE_COUNT] = { 0 };
+        uint8_t storage_scale = 0;
+
+        for (size_t i = 0; mode[i] != '\0'; i++) {
+            if (mode[i] == 'B' || mode[i] == 'b') {
+                int8_t storage[RFPARAM_BL618DG_TRIM_VALUE_COUNT] = { 0 };
+                const char *source;
+
+                if (rfparam_dg_read_poweroffset(type, storage, 1, &source) != 0) {
+                    continue;
+                }
+                memcpy(values, storage, sizeof(values));
+                if (mode[i] == 'B') {
+                    storage_scale = 1;
+                    board_poweroffset_scale[type] = 0;
+                    break;
+                }
+                storage_scale++;
+            } else if (mode[i] == 'F' || mode[i] == 'f') {
+                if (!rfparam_dg_load_board_offset(base_addr, type)) {
+                    continue;
+                }
+                if (mode[i] == 'F') {
+                    storage_scale = 0;
+                    board_poweroffset_scale[type] = 1;
+                    break;
+                }
+                board_poweroffset_scale[type]++;
+            }
+        }
+        rfparam_dg_apply_poweroffset(pwrcal, type, values, storage_scale);
+    }
+    return RFPARAM_SUSS;
 }
 #endif
 
@@ -475,7 +646,10 @@ int32_t rfparam_get_bz_pwroffset_with_option(uint32_t base_addr, int8_t pwr_offs
             /* read pwr offset from efuse */
             case 'B':
             case 'b': {
-#if defined(BL616CL) || defined(BL618DG)
+#if defined(BL618DG)
+                const char *source = "unavailable";
+                int read_ret = rfparam_dg_read_poweroffset(RFPARAM_DG_WFBZ_HP, pwroffset_tmp, reload, &source);
+#elif defined(BL616CL)
                 const char *source = "unavailable";
                 int read_ret = rfparam_read_bz_poweroffset(pwroffset_tmp, reload, &source);
 #else
@@ -503,8 +677,13 @@ int32_t rfparam_get_bz_pwroffset_with_option(uint32_t base_addr, int8_t pwr_offs
             /* read pwr offset from rftlv */
             case 'F':
             case 'f': {
-                if (rfparam_tlv_get(base_addr, RFTLV_TYPE_PWR_OFFSET_BLE, RFTLV_MAXLEN_BLE_PWR_OFFSET, pwroffset_tmp) >
-                    0) {
+#if defined(BL618DG)
+                int read_ret = rfparam_tlv_get_exact(base_addr, RFTLV_TYPE_PWR_OFFSET_ANT_2G,
+                                                    sizeof(pwroffset_tmp), pwroffset_tmp);
+#else
+                int read_ret = rfparam_tlv_get(base_addr, RFTLV_TYPE_PWR_OFFSET_BLE, sizeof(pwroffset_tmp), pwroffset_tmp);
+#endif
+                if (read_ret > 0) {
                     for (int i = 0; i < RFTLV_MAXLEN_BLE_PWR_OFFSET; i++) {
                         pwroffset_tmp[i] -= 16;
                     }
@@ -659,11 +838,12 @@ __attribute__((weak)) int8_t rfparam_load(struct wl_param_t *param)
 #if defined(BL618DG)
     memset(&param->pwrcal, 0, sizeof(param->pwrcal));
     rfparam_printf("power tables initialized to 0 before loading\r\n");
-#endif
-
-    /* 1. get all rf params */
-    /* pwr_offset_mode */
-
+    int ret = rfparam_dg_load_poweroffset(g_tlv_base_addr, &param->pwrcal);
+    if (ret != RFPARAM_SUSS) {
+        return ret;
+    }
+#else
+    /* Load power offsets using the legacy TLV source mode. */
     if (RFPARAM_SUSS ==
         rfparam_get_wlan_pwroffset_with_option(g_tlv_base_addr, param->pwrcal.channel_pwrcomp_wlan, 1)) {
         rfparam_array_printf((char *)"wlan pwr_offset", (void *)param->pwrcal.channel_pwrcomp_wlan,
@@ -690,13 +870,6 @@ __attribute__((weak)) int8_t rfparam_load(struct wl_param_t *param)
         return RFPARAM_ERR_PWR_OFFSET_NULL;
     }
 
-#if defined(BL618DG)
-    rfparam_dg_load_extra_poweroffset(g_tlv_base_addr, RFPARAM_DG_WF_5G_HP, param->pwrcal.channel_5g_pwrcomp_wlan, 8);
-    rfparam_dg_load_extra_poweroffset(g_tlv_base_addr, RFPARAM_DG_WF_5G_LP, param->pwrcal.channel_5g_lp_pwrcomp_wlan,
-                                      8);
-    rfparam_dg_load_extra_poweroffset(g_tlv_base_addr, RFPARAM_DG_WFBZ_LP, param->pwrcal.channel_lp_pwrcomp_bz, 5);
-    rfparam_dg_load_extra_poweroffset(g_tlv_base_addr, RFPARAM_DG_BZ_HP, param->pwrcal.channel_pwrcomp_bz_only, 5);
-    rfparam_dg_load_extra_poweroffset(g_tlv_base_addr, RFPARAM_DG_BZ_LP, param->pwrcal.channel_lp_pwrcomp_bz_only, 5);
 #endif
 
     /* pwr table */
@@ -1010,6 +1183,16 @@ struct wl_cfg_t *rfparam_cfg_get()
 #endif
 }
 
+uint8_t rfparam_init_mode_get(void)
+{
+    return g_rfparam_init_mode;
+}
+
+void rfparam_init_mode_set(uint8_t mode)
+{
+    g_rfparam_init_mode = mode;
+}
+
 uint32_t rfparam_tlv_base_addr_get()
 {
     return g_tlv_base_addr;
@@ -1278,6 +1461,9 @@ int32_t _rfparam_init(uint32_t base_addr, void *rf_para, uint32_t apply_flag)
 #endif
 
     ret = wl_init();
+    if (ret == WL_API_STATUS_OK) {
+        rfparam_init_mode_set(g_rfparam_cfg->mode);
+    }
 
     return ret;
 }

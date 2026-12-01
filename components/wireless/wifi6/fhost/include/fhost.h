@@ -166,15 +166,6 @@ struct fhost_vif_tag
     bool wps_state;
 };
 
-/// Structure used for the inter-task communication
-struct fhost_env_tag
-{
-    /// Table of RTOS network interface structures
-    struct fhost_vif_tag vif[CFG_VIF_MAX];
-    /// Table linking the MAC VIFs to the FHOST VIFs
-    struct fhost_vif_tag *mac2fhost_vif[CFG_VIF_MAX];
-};
-
 /// Generate fhost msg ID from a type and an index
 #define FHOST_MSG_ID(type, idx) ((type << 12) | (idx & 0xfff))
 /// Extract msg Type from msg ID
@@ -212,13 +203,18 @@ union fhost_rc_rate_ctrl_info {
     uint32_t value;
 };
 
-/*
- * GLOBAL VARIABLES
- ****************************************************************************************
- */
-/// FullHost module environment variable
-extern struct fhost_env_tag fhost_env;
-
+/* FHOST task priorities are defined by the OS adapter. */
+extern const int fhost_wifi_priority;
+extern const int fhost_wifi_priority_high;
+extern const int fhost_cntrl_priority;
+extern const int fhost_rx_priority;
+extern const int fhost_tx_priority;
+extern const int fhost_wpa_priority;
+extern const int fhost_ipc_priority;
+extern const int fhost_iperf_priority;
+extern const int fhost_connect_priority;
+extern const int fhost_tg_priority;
+extern const int fhost_ping_priority;
 
 void fhost_wakeup(void);
 
@@ -363,7 +359,7 @@ int fhost_print(rtos_task_handle handle, const char *fmt, ...);
  * @return IP packet checksum
  ****************************************************************************************
  */
-uint16_t fhost_ip_chksum(const void *dataptr, int len);
+uint16_t wifi_lwip_ip_chksum(const void *dataptr, int len);
 
 /**
  ****************************************************************************************

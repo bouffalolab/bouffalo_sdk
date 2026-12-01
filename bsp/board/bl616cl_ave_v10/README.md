@@ -1,8 +1,13 @@
 # BL616CL AVE V10 board
 
-Build examples with `CHIP=bl616cl BOARD=bl616cl_ave_v10`.
+The board provides a DVP JPEG capture default through `Kconfig.defconfig`.
+
+Build with `CHIP=bl616cl BOARD=bl616cl_ave_v10`.
 This board reuses `bl616cldk/board.c`; its board-specific pin functions are in
 `board_gpio_overlay.c`.
+
+`PSRAM_LENGTH` defaults to `0x400000` bytes (4 MiB) as the linker region.
+Applications select PSRAM use and can override this region size.
 
 ## Audio defaults
 
@@ -34,10 +39,9 @@ GPIO functions and does not move the external switches.
 | 30       | DAT6       | RXD0          |
 | 31       | DAT7       | RX_DV         |
 
-For a camera test, set H1 `STATUS_SW` to the **DVP** connection, then run a
-normal camera example such as `cam_int`. For an Ethernet test, set H1 to the
-**RMII** connection, then run `emac_basic`. The GPIO initialization functions
-print reminders, but they cannot confirm H1's physical position. If a sensor
+Set H1 `STATUS_SW` to **DVP** for the camera connector or **RMII** for the
+Ethernet PHY. The GPIO initialization functions cannot read or change H1's
+physical position. If a sensor
 is detected over I2C but no frames arrive, or if Ethernet has no link or PHY
 response, check H1 and the peripheral cabling before changing software.
 
@@ -47,7 +51,7 @@ for the shared DVP/RMII pins.
 
 ## Display connector
 
-The Display API uses the 8080 x8 bus on U10.:
+The Display API uses the 8080 x8 bus on U10.
 
 | Signal | GPIO           |
 | ------ | -------------- |
@@ -61,7 +65,6 @@ master clock; the display pin functions leave both untouched. Software CS
 leaves GPIO0 available to the display framework; the separate hardware-CS
 function muxes it to DBI when explicitly selected.
 
-The default reference module is ST7796, 320x480 RGB565, matching the SDK DBI
-example. It is a configurable reference profile, not detection of an attached
-panel. Select the actual module through `DISPLAY_DEFAULT_MODULE` if it differs.
+The default display profile is ST7796, 320x480 RGB565. It does not detect the
+attached panel. Select the actual module through `DISPLAY_DEFAULT_MODULE` if it differs.
 The connector supplies no dedicated reset/backlight GPIO defaults.

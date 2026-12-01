@@ -14,7 +14,7 @@
 #include "at_through.h"
 
 #if defined(CONFIG_ATMODULE_BASE) && CONFIG_ATMODULE_BASE
-#include "at_base_config.h"
+#include "at_base_sysmsgfilter.h"
 #endif
 
 #include <at_main.h>
@@ -34,6 +34,11 @@ static netbus_uart_config_t uart_config = {
     .flow_control =0,
 };
 static netbus_uart_ctx_t at_uart;
+
+int at_port_is_uart1(void)
+{
+    return strcmp(uart_config.name, "uart1") == 0;
+}
 
 int at_port_uart_config_set(int port, int baudrate, int tx_pin, int rx_pin)
 {

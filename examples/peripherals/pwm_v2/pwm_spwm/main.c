@@ -149,7 +149,6 @@ void peri_pwm_init(void)
 
 int main(void)
 {
-    board_init();
     global_data_init();
     for (uint32_t i = 0; i <= PWM_MATH_SIN_TAB_CNT; i++) {
         if (i % 16 == 0) {

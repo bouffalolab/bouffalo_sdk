@@ -36,7 +36,6 @@ void uart_isr(int irq, void *arg)
 
 int main(void)
 {
-    board_init();
     board_uartx_gpio_init();
 
     uartx = bflb_device_get_by_name(DEFAULT_TEST_UART);

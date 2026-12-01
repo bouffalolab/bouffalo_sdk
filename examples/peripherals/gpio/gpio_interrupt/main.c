@@ -43,7 +43,6 @@ int gpio_int_test(int argc, char **argv)
 int main(void)
 {
     int ch;
-    board_init();
 
     gpio = bflb_device_get_by_name("gpio");
     uart0 = bflb_device_get_by_name("uart0");

@@ -1774,6 +1774,74 @@ int ap_switch_channel(struct wpa_supplicant *wpa_s,
 
 
 #ifdef CONFIG_CTRL_IFACE
+#ifdef CONFIG_MACSW
+static struct hostapd_data * wpas_edca_ap(struct wpa_supplicant *wpa_s)
+{
+	struct hostapd_iface *iface = wpa_s->ap_iface;
+
+	if (!iface || iface->state != HAPD_IFACE_ENABLED || !iface->num_bss ||
+	    !iface->bss[0]->conf->wmm_enabled || !iface->bss[0]->beacon_wmm_valid)
+		return NULL;
+	return iface->bss[0];
+}
+
+int wpas_ap_edca_set(struct wpa_supplicant *wpa_s, const char *cmd)
+{
+	struct hostapd_data *hapd = wpas_edca_ap(wpa_s);
+	struct wmm_ac_parameter records[WMM_AC_NUM];
+	struct hostapd_wmm_ac_params *params, old[WMM_AC_NUM], prev[WMM_AC_NUM];
+	int ac, count;
+
+	if (!hapd || os_strlen(cmd) != 2 * sizeof(records) ||
+	    hexstr2bin(cmd, (u8 *) records, sizeof(records)))
+		return -1;
+
+	for (ac = 0; ac < WMM_AC_NUM; ac++) {
+		const struct wmm_ac_parameter *r = &records[ac];
+
+		if ((r->aci_aifsn >> WMM_AC_ACI_SHIFT) != ac ||
+		    (r->aci_aifsn & WMM_AC_AIFSN_MASK) < 2 ||
+		    (r->cw & WMM_AC_ECWMIN_MASK) > (r->cw >> WMM_AC_ECWMAX_SHIFT))
+			return -1;
+	}
+
+	params = hapd->iface->conf->wmm_ac_params;
+	os_memcpy(old, params, sizeof(old));
+	count = hapd->parameter_set_count;
+	os_memcpy(prev, hapd->iface->prev_wmm, sizeof(prev));
+
+	for (ac = 0; ac < WMM_AC_NUM; ac++) {
+		const struct wmm_ac_parameter *r = &records[ac];
+
+		params[ac].aifs = r->aci_aifsn & WMM_AC_AIFSN_MASK;
+		params[ac].admission_control_mandatory = !!(r->aci_aifsn & WMM_AC_ACM);
+		params[ac].cwmin = r->cw & WMM_AC_ECWMIN_MASK;
+		params[ac].cwmax = r->cw >> WMM_AC_ECWMAX_SHIFT;
+		params[ac].txop_limit = le_to_host16(r->txop_limit);
+	}
+	if (ieee802_11_set_beacon(hapd)) {
+		/* Generating the WMM IE can advance the count before driver failure. */
+		os_memcpy(params, old, sizeof(old));
+		hapd->parameter_set_count = count;
+		os_memcpy(hapd->iface->prev_wmm, prev, sizeof(prev));
+		return -1;
+	}
+	os_memcpy(wpa_s->conf->wmm_ac_params, params, sizeof(old));
+	return 0;
+}
+
+int wpas_ap_edca_get(struct wpa_supplicant *wpa_s,
+		     char *reply, size_t len)
+{
+	struct hostapd_data *hapd = wpas_edca_ap(wpa_s);
+
+	if (!hapd)
+		return -1;
+	return wpa_snprintf_hex(reply, len, (const u8 *) hapd->beacon_wmm_ac,
+				sizeof(hapd->beacon_wmm_ac));
+}
+#endif /* CONFIG_MACSW */
+
 int ap_ctrl_iface_chanswitch(struct wpa_supplicant *wpa_s, const char *pos)
 {
 	struct csa_settings settings;

@@ -174,7 +174,6 @@ void lp_ipc_init()
 int main(void)
 {
     int ch;
-    board_init();
 #if IPC_GPIO_MEASURE_ENABLE
     ipc_measure_gpio_init();
 #endif

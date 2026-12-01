@@ -303,7 +303,6 @@ void emac_test(void)
 
 int main(void)
 {
-    board_init();
     /* emac gpio init */
     board_emac_rmii_gpio_init(CONFIG_EMAC0_RMII_ID);
     board_emac_mdio_gpio_init(CONFIG_EMAC0_MDIO_ID);

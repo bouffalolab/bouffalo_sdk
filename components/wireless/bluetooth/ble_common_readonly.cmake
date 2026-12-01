@@ -1353,7 +1353,15 @@ endif()
 
 # Apply controller-library values after Kconfig values in the generated header.
 if(BLE_CONTROLLER_CONFIG_HEADER AND EXISTS "${CMAKE_BINARY_DIR}/generated/autoconfig.h")
-  file(APPEND "${CMAKE_BINARY_DIR}/generated/autoconfig.h" "\n${BLE_CONTROLLER_CONFIG_HEADER}")
+  file(READ "${CMAKE_BINARY_DIR}/generated/autoconfig.h" _ble_config_content)
+  set(_ble_config_suffix "\n${BLE_CONTROLLER_CONFIG_HEADER}")
+  string(LENGTH "${_ble_config_content}" _ble_config_length)
+  string(LENGTH "${_ble_config_suffix}" _ble_suffix_length)
+  string(FIND "${_ble_config_content}" "${_ble_config_suffix}" _ble_suffix_offset REVERSE)
+  math(EXPR _ble_expected_offset "${_ble_config_length} - ${_ble_suffix_length}")
+  if(_ble_suffix_offset LESS 0 OR NOT _ble_suffix_offset EQUAL _ble_expected_offset)
+    file(APPEND "${CMAKE_BINARY_DIR}/generated/autoconfig.h" "${_ble_config_suffix}")
+  endif()
 endif()
 
 # Pass EM_SIZE to linker script

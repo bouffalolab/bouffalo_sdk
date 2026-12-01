@@ -135,8 +135,6 @@ int main(void)
     struct bflb_ecdh_s ecdh_handle;
     uint32_t time1, time2;
 
-    board_init();
-
     printf("ECDH Case\r\n");
 
     for (int type_id = 0; type_id < 2; type_id++) {

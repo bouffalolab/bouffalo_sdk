@@ -206,7 +206,6 @@ SECTIONS
         __ram_data_end__ = .;
     } > ram_memory
 
-#ifdef BFLB_USE_PICOLIBC
     ram_tdata : ALIGN_WITH_INPUT
     {
         *(.tdata .tdata.* .gnu.linkonce.td.*)
@@ -243,9 +242,6 @@ SECTIONS
     } > ram_memory
 
     __psram_load_addr = (__ram_load_addr + SIZEOF(RAM_DATA) + SIZEOF(ram_tdata));
-#else
-    __psram_load_addr = (__ram_load_addr + SIZEOF (RAM_DATA));
-#endif
 
     .psram_data_region : AT (__psram_load_addr)
     {

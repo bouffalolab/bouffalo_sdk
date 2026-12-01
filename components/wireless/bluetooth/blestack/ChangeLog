@@ -1,4 +1,14 @@
 # Changes
+## 2026-11-30
+1. [A2DP] Add the a2dp_role CLI command to select Source or Sink at runtime. Disable and re-enable Bluetooth to select a different role.
+2. [A2DP] Default the L2CAP TX MTU to 672 bytes whenever A2DP is enabled.
+
+## 2026-11-25
+1. [HOGP] Add BLE HID support for keyboard, mouse, and media controls.
+
+## 2026-11-24
+1. [blestack] Persist BLE bond removal across reboots while preserving other bonded devices.
+
 ## 2026-11-17
 1. [ble_tp_cli] Improve receive-side throughput reporting in Kbps with warm-up exclusion, corrected averages, final summaries on stop or disconnection, totals beyond 4 GiB, printf compatibility, startup protection, and consistent code style.
 

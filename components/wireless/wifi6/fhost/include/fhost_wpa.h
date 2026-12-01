@@ -13,6 +13,17 @@
 
 #include "fhost.h"
 
+/* Payload for FHOST_WPA_CONNECTED. Consumed synchronously by send_event();
+ * callbacks must copy it if they need to retain it. sae_method uses
+ * WIFI_MGMR_SAE_METHOD_* values; zero means no fresh SAE authentication. */
+struct fhost_wpa_connected {
+    uint8_t bssid[6];
+    uint8_t sae_method;
+};
+
+/* Read the method saved with the current connected event, without a WPA query. */
+uint8_t fhost_wpa_sae_method_get(int vif_idx, const uint8_t *bssid);
+
 #include "eloop.h"
 #include "eloop_rtos.h"
 /**
@@ -47,8 +58,8 @@ enum fhost_wpa_event {
     /**
      * Per interface event
      * - desc: Connection to an Access Point is completed
-     * - data_type: None
-     * - data_value: None
+     * - data_type: struct fhost_wpa_connected (optional)
+     * - data_value: BSSID and actual SAE method; NULL if unavailable
      */
     FHOST_WPA_CONNECTED,
     /**

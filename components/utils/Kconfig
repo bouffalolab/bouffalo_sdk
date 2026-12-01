@@ -4,6 +4,8 @@
 
 menu "Utilities"
 
+source "$BL_SDK_BASE/components/utils/dma_mgr/Kconfig"
+
 config BFLB_LOG
     bool "Bouffalo log backend"
     default n
@@ -65,6 +67,7 @@ config PARTITION
 
 config BFLB_MTD
     bool "Bouffalo MTD"
+    select PARTITION
     default n
     help
       Build the flash memory technology device layer.

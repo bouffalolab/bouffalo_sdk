@@ -47,7 +47,6 @@ static void bflb_data_compare(const uint8_t *expected, uint8_t *input, uint32_t 
 
 int main(void)
 {
-    board_init();
     uint32_t ret;
     uint32_t data_store_addr;
     struct bflb_device_s *aes;

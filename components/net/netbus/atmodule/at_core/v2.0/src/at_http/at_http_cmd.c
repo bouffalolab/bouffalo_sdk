@@ -9,8 +9,15 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdint.h>
 #include <string.h>
 #include <stdbool.h>
+#include <ctype.h>
+#include <errno.h>
+#include <limits.h>
+#include <strings.h>
+#include "http/parser.h"
+#include "lwip/tcpip.h"
 #include "at_main.h"
 #include "at_core.h"
 #include "at_http_cmd.h"
@@ -25,6 +32,9 @@
 #define AT_HTTPC_HANDLE_MAX (3)
 #define AT_HTTPC_DEFAULT_TIMEOUT (5000)
 #define AT_HTTPC_RECVBUF_SIZE_DEFAULT (15*1024)
+#define AT_HTTP_BUFFER_DEFAULT        2048
+#define AT_HTTP_BUFFER_MAX            10240
+#define AT_HTTP_URL_MAX               8192
 
 //#define AT_HTTPC_RECVBUF_CNT_MAX (2 * MAC_RXQ_DEPTH)
 #define AT_HTTPC_RECVBUF_CNT_MAX (DEFAULT_TCP_RECVMBOX_SIZE)
@@ -32,6 +42,10 @@
 #define AT_MSG_PEEK 0x01
 #define AT_HTTPC_RECV_MODE_ACTIVE  0
 #define AT_HTTPC_RECV_MODE_PASSIVE 1
+
+#define AT_HTTPS_CERT_NAMESPACE       "https_cert"
+#define AT_HTTPS_KEY_NAMESPACE        "https_key"
+#define AT_HTTPS_CA_NAMESPACE         "https_ca"
 
 #define AT_HTTP_EVT_HEAD(s)      (g_https_cfg.recv_mode == AT_HTTPC_RECV_MODE_PASSIVE)?s"\r\n":s","
 #define AT_HTTP_LOCK(lock)       xSemaphoreTake(lock, portMAX_DELAY)
@@ -52,6 +66,7 @@ struct at_http_ctx {
     uint8_t https_auth_type;
     uint8_t recv_mode;
     uint8_t linkid;
+    bool use_indexed_auth;
     char ca_file[32];
     char cert_file[32];
     char key_file[32];
@@ -64,12 +79,20 @@ struct at_http_ctx {
 
 struct at_https_global_config {
     uint8_t recv_mode;
+    uint8_t https_auth_type;
     uint32_t recvbuf_size;
+    int pki_number;
+    int ca_number;
 };
 
 static struct at_http_ctx g_httpc_handle[AT_HTTPC_HANDLE_MAX];
 
 static struct at_https_global_config g_https_cfg = {0};
+static char *g_http_url;
+static httpc_header_t *g_http_headers;
+#if LWIP_ALTCP_TLS && LWIP_ALTCP_TLS_MBEDTLS
+static char *g_http_sni;
+#endif
 
 static const char *at_resp_string[] = {
     "",
@@ -330,6 +353,53 @@ static err_t cb_httpc_headers_done_fn(httpc_state_t *connection, void *arg, stru
     return ERR_OK;
 }
 
+#if LWIP_ALTCP_TLS && LWIP_ALTCP_TLS_MBEDTLS
+static int at_httpc_configure_tls(httpc_connection_t *settings, const struct at_http_ctx *ctx)
+{
+    bool indexed = !ctx || ctx->use_indexed_auth;
+    uint8_t scheme = indexed ? g_https_cfg.https_auth_type : ctx->https_auth_type;
+    bool client_auth = (scheme & AT_HTTPS_CLIENT_AUTH) != 0;
+    char *ca = NULL, *cert = NULL, *key = NULL;
+    int ca_len = 0, cert_len = 0, key_len = 0;
+    int ret = AT_RESULT_WITH_SUB_CODE(AT_SUB_NOT_ALLOWED);
+
+    if (client_auth) {
+        int load_ret = indexed ?
+                           at_net_ssl_load_mfg(AT_HTTPS_CERT_NAMESPACE, g_https_cfg.pki_number, &cert, &cert_len) :
+                           at_load_file(ctx->cert_file, &cert, &cert_len);
+        if (load_ret != 0 || cert_len == 0) {
+            goto out;
+        }
+    }
+    if (scheme & AT_HTTPS_SERVER_AUTH) {
+        int load_ret = indexed ? at_net_ssl_load_mfg(AT_HTTPS_CA_NAMESPACE, g_https_cfg.ca_number, &ca, &ca_len) :
+                                 at_load_file(ctx->ca_file, &ca, &ca_len);
+        if (load_ret != 0 || ca_len == 0) {
+            goto out;
+        }
+    }
+    if (client_auth) {
+        int load_ret = indexed ? at_net_ssl_load_mfg(AT_HTTPS_KEY_NAMESPACE, g_https_cfg.pki_number, &key, &key_len) :
+                                 at_net_ssl_load_file_decrypt(ctx->key_file, &key, &key_len);
+        if (load_ret != 0 || key_len == 0) {
+            goto out;
+        }
+        settings->tls_config = altcp_tls_create_config_client_2wayauth(
+            (const uint8_t *)ca, ca_len, (const uint8_t *)key, key_len, NULL, 0, (const uint8_t *)cert, cert_len);
+    } else {
+        settings->tls_config = altcp_tls_create_config_client((const uint8_t *)ca, ca_len);
+    }
+    settings->sni = g_http_sni;
+    ret = settings->tls_config ? AT_RESULT_CODE_OK : AT_RESULT_WITH_SUB_CODE(AT_SUB_NO_RESOURCE);
+
+out:
+    at_free(cert);
+    at_free(ca);
+    at_free(key);
+    return ret;
+}
+#endif
+
 static int at_httpc_request(struct at_http_ctx *ctx, 
                             const char *url_buf,
                             httpc_result_fn result_fn, 
@@ -357,6 +427,7 @@ static int at_httpc_request(struct at_http_ctx *ctx,
 #endif
     ctx->settings.result_fn = result_fn;
     ctx->settings.headers_done_fn = headers_done_fn;
+    ctx->settings.global_headers = g_http_headers;
 
     ctx->http_tcp_wnd = 0;
     if (0 == strncmp(url_buf, "http://", 7)) {
@@ -365,89 +436,12 @@ static int at_httpc_request(struct at_http_ctx *ctx,
     } else if (0 == strncmp(url_buf, "https://", 8)) {
         port = 443;
         url = url_buf + 8;
-#if LWIP_ALTCP_TLS && LWIP_ALTCP_TLS_MBEDTLS 
-        char *ca_buf = NULL, *cert_buf = NULL, *privkey_buf = NULL;
-        int ca_len, cert_len, privkey_len;
-
-        if (ctx->https_auth_type == AT_HTTPS_NOT_AUTH) {
-
-            ctx->settings.tls_config = altcp_tls_create_config_client(NULL, 0);
-            if (ctx->settings.tls_config == NULL) {
-                free_ctx(ctx);
-                return AT_RESULT_WITH_SUB_CODE(AT_SUB_NO_RESOURCE);
-            }
-
-        } else if (ctx->https_auth_type == AT_HTTPS_CLIENT_AUTH) {
-
-            if (at_load_file(ctx->cert_file, (char **)&cert_buf, (int *)&cert_len) != 0 ||
-                at_net_ssl_load_file_decrypt(ctx->key_file, &privkey_buf, &privkey_len) != 0 ||
-                cert_buf == NULL || cert_len == 0 ||
-                privkey_buf == NULL || privkey_len == 0) {
-                at_free(cert_buf);
-                at_free(privkey_buf);
-                free_ctx(ctx);
-                return AT_RESULT_WITH_SUB_CODE(AT_SUB_NOT_ALLOWED);
-            }
-
-            ctx->settings.tls_config = altcp_tls_create_config_client_2wayauth(NULL, 0,
-                                                                               (const uint8_t *)privkey_buf, privkey_len,
-                                                                               NULL, 0,
-                                                                               (const uint8_t *)cert_buf, cert_len);
-            if (ctx->settings.tls_config == NULL) {
-                at_free(cert_buf);
-                at_free(privkey_buf);
-                free_ctx(ctx);
-                return AT_RESULT_WITH_SUB_CODE(AT_SUB_NO_RESOURCE);
-            }
-
-            at_free(cert_buf);
-            at_free(privkey_buf);
-        } else if (ctx->https_auth_type == AT_HTTPS_SERVER_AUTH) {
-
-            if (at_load_file(ctx->ca_file, (char **)&ca_buf, (int *)&ca_len) != 0 || ca_buf == NULL || ca_len == 0) {
-                at_free(ca_buf);
-                free_ctx(ctx);
-                return AT_RESULT_WITH_SUB_CODE(AT_SUB_NOT_ALLOWED);
-            }
-            ctx->settings.tls_config = altcp_tls_create_config_client((const uint8_t *)ca_buf, ca_len);
-            if (ctx->settings.tls_config == NULL) {
-                at_free(ca_buf);
-                free_ctx(ctx);
-                return AT_RESULT_WITH_SUB_CODE(AT_SUB_NO_RESOURCE);
-            }
-            at_free(ca_buf);
-
-        } else if (ctx->https_auth_type == AT_HTTPS_BOTH_AUTH) {
-
-            if (at_load_file(ctx->cert_file, (char **)&cert_buf, (int *)&cert_len) != 0 ||
-                at_load_file(ctx->ca_file, (char **)&ca_buf, (int *)&ca_len) != 0 ||
-                at_net_ssl_load_file_decrypt(ctx->key_file, &privkey_buf, &privkey_len) != 0 ||
-                cert_buf == NULL || cert_len == 0 ||
-                privkey_buf == NULL || privkey_len == 0 ||
-                ca_buf == NULL || ca_len == 0) {
-                at_free(cert_buf);
-                at_free(privkey_buf);
-                at_free(ca_buf);
-                free_ctx(ctx);
-                return AT_RESULT_WITH_SUB_CODE(AT_SUB_NOT_ALLOWED);
-            }
-
-            ctx->settings.tls_config = altcp_tls_create_config_client_2wayauth((const uint8_t *)ca_buf, ca_len,
-                                                                               (const uint8_t *)privkey_buf, privkey_len,
-                                                                               NULL, 0,
-                                                                               (const uint8_t *)cert_buf, cert_len);
-            if (ctx->settings.tls_config == NULL) {
-                at_free(cert_buf);
-                at_free(privkey_buf);
-                at_free(ca_buf);
-                free_ctx(ctx);
-                return AT_RESULT_WITH_SUB_CODE(AT_SUB_NO_RESOURCE);
-            }
-            at_free(cert_buf);
-            at_free(privkey_buf);
-            at_free(ca_buf);
+#if LWIP_ALTCP_TLS && LWIP_ALTCP_TLS_MBEDTLS
+        ret = at_httpc_configure_tls(&ctx->settings, ctx);
+        if (ret != AT_RESULT_CODE_OK) {
+            free_ctx(ctx);
+            return ret;
         }
-
 #endif
     } else {
         free_ctx(ctx);
@@ -513,6 +507,240 @@ static int at_httpc_request(struct at_http_ctx *ctx,
     return AT_RESULT_CODE_OK;
 }
 
+static bool at_http_arg_number(const char *arg, int *number)
+{
+    char *end;
+    int base = arg[0] == '0' && (arg[1] == 'x' || arg[1] == 'X') ? 16 : 10;
+
+    if ((*arg < '0' || *arg > '9') && *arg != '-') {
+        return false;
+    }
+    errno = 0;
+    long value = strtol(arg, &end, base);
+    if (errno != 0 || end == arg || *end != '\0' || value < 0 || value > INT_MAX) {
+        return false;
+    }
+    *number = (int)value;
+    return true;
+}
+
+static bool at_http_read_payload(void *data, int length)
+{
+    uint8_t *bytes = data;
+
+    at_response_result(AT_RESULT_CODE_OK);
+    AT_CMD_RESPONSE(AT_CMD_MSG_WAIT_DATA);
+    for (int received = 0; received < length;) {
+        int count = AT_CMD_DATA_RECV(bytes + received, length - received);
+        if (count <= 0) {
+            return false;
+        }
+        received += count;
+    }
+    return true;
+}
+
+static void at_http_clear_headers(httpc_header_t **headers)
+{
+    while (*headers) {
+        httpc_header_t *entry = *headers;
+        *headers = entry->next;
+        at_free(entry);
+    }
+}
+
+static int at_http_add_header(httpc_header_t **headers, httpc_header_t *entry, bool case_sensitive)
+{
+    char *separator = strchr(entry->name, ':');
+    if (!separator || separator == entry->name || strpbrk(entry->name, "\r\n")) {
+        return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
+    }
+    for (char *p = entry->name; p < separator; p++) {
+        if (!isalnum((unsigned char)*p) && !strchr("!#$%&'*+-.^_`|~", *p)) {
+            return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
+        }
+    }
+    *separator = '\0';
+    entry->value = separator + 1;
+
+    httpc_header_t **match = headers;
+    while (*match) {
+        int cmp = case_sensitive ? strcmp((*match)->name, entry->name) : strcasecmp((*match)->name, entry->name);
+        if (cmp == 0) {
+            break;
+        }
+        match = &(*match)->next;
+    }
+    if (*match) {
+        httpc_header_t *old = *match;
+        entry->next = old->next;
+        *match = entry;
+        at_free(old);
+    } else {
+        entry->next = *headers;
+        *headers = entry;
+    }
+    return AT_RESULT_CODE_OK;
+}
+
+static int at_http_parse_headers(int count, const char **argv, httpc_header_t **headers)
+{
+    for (int i = 0; i < count; i++) {
+        size_t length = strlen(argv[i]) + 1;
+        httpc_header_t *entry = at_malloc(sizeof(*entry) + length);
+        if (!entry) {
+            return AT_RESULT_WITH_SUB_CODE(AT_SUB_NO_MEMORY);
+        }
+        int ret = AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
+        if (at_arg_get_string(argv[i], entry->name, length)) {
+            ret = at_http_add_header(headers, entry, false);
+        }
+        if (ret != AT_RESULT_CODE_OK) {
+            at_free(entry);
+            return ret;
+        }
+    }
+    return AT_RESULT_CODE_OK;
+}
+
+static int at_setup_cmd_httpchead(int argc, const char **argv)
+{
+    int length;
+    if (!at_http_arg_number(argv[0], &length) || length >= UINT16_MAX) {
+        return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
+    }
+    if (length == 0) {
+        at_http_clear_headers(&g_http_headers);
+        return AT_RESULT_CODE_OK;
+    }
+
+    httpc_header_t *entry = at_malloc(sizeof(*entry) + (size_t)length + 1);
+    if (!entry) {
+        return AT_RESULT_WITH_SUB_CODE(AT_SUB_NO_MEMORY);
+    }
+    int ret = AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
+    if (at_http_read_payload(entry->name, length) && !memchr(entry->name, '\0', length)) {
+        entry->name[length] = '\0';
+        ret = at_http_add_header(&g_http_headers, entry, true);
+    }
+    if (ret != AT_RESULT_CODE_OK) {
+        at_free(entry);
+    }
+    return ret;
+}
+
+static int at_query_cmd_httpchead(int argc, const char **argv)
+{
+    int index = 0;
+    for (const httpc_header_t *header = g_http_headers; header; header = header->next) {
+        at_response_string("+HTTPCHEAD:%d,\"%s:%s\"\r\n", index++, header->name, header->value);
+    }
+    return AT_RESULT_CODE_OK;
+}
+
+static int at_http_set_global_url(const char *arg)
+{
+    int length;
+    if (!at_http_arg_number(arg, &length) || (length && (length < 8 || length > AT_HTTP_URL_MAX))) {
+        return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
+    }
+    char *url = NULL;
+    if (length) {
+        url = at_malloc(length + 1);
+        if (!url) {
+            return AT_RESULT_WITH_SUB_CODE(AT_SUB_NO_MEMORY);
+        }
+        if (!at_http_read_payload(url, length) || memchr(url, '\0', length) || memchr(url, '\r', length) ||
+            memchr(url, '\n', length)) {
+            at_free(url);
+            return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
+        }
+        url[length] = '\0';
+    }
+    at_free(g_http_url);
+    g_http_url = url;
+    if (length) {
+        at_response_string("\r\nSET OK\r\n");
+        return AT_RESULT_CODE_IGNORE;
+    }
+    return AT_RESULT_CODE_OK;
+}
+
+#if LWIP_ALTCP_TLS && LWIP_ALTCP_TLS_MBEDTLS
+static int at_setup_cmd_httpcsni(int argc, const char **argv)
+{
+    char sni[AT_CMD_MAX_LEN];
+    AT_CMD_PARSE_STRING(0, sni, sizeof(sni));
+    char *next = NULL;
+    if (sni[0]) {
+        size_t length = strlen(sni) + 1;
+        next = at_malloc(length);
+        if (!next) {
+            return AT_RESULT_WITH_SUB_CODE(AT_SUB_NO_MEMORY);
+        }
+        memcpy(next, sni, length);
+    }
+    at_free(g_http_sni);
+    g_http_sni = next;
+    return AT_RESULT_CODE_OK;
+}
+
+static int at_query_cmd_httpcsni(int argc, const char **argv)
+{
+    if (g_http_sni) {
+        at_response_string("+HTTPCSNI:\"%s\"\r\n", g_http_sni);
+    }
+    return AT_RESULT_CODE_OK;
+}
+
+static int at_setup_cmd_httpcfg(int argc, const char **argv)
+{
+    static const uint8_t schemes[] = { AT_HTTPS_NOT_AUTH, AT_HTTPS_CLIENT_AUTH, AT_HTTPS_SERVER_AUTH,
+                                       AT_HTTPS_BOTH_AUTH };
+    int args[3] = { 0 };
+
+    for (int i = 0; i < argc; i++) {
+        if (!at_http_arg_number(argv[i], &args[i])) {
+            return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
+        }
+    }
+
+    int auth_mode = args[0];
+    int pki_number = args[1];
+    int ca_number = args[2];
+    if (auth_mode > AT_HTTPS_BOTH_AUTH) {
+        return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
+    }
+    if (argc != (auth_mode == 0 ? 1 : 3)) {
+        return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_NUM_MISMATCH);
+    }
+
+    uint8_t scheme = schemes[auth_mode];
+    if (scheme & AT_HTTPS_CLIENT_AUTH) {
+        if (at_net_ssl_load_mfg(AT_HTTPS_CERT_NAMESPACE, pki_number, NULL, NULL) != 0) {
+            at_response_string("NO CERT FOUND\r\n");
+            return AT_RESULT_CODE_ERROR;
+        }
+        if (at_net_ssl_load_mfg(AT_HTTPS_KEY_NAMESPACE, pki_number, NULL, NULL) != 0) {
+            at_response_string("NO PRVT_KEY FOUND\r\n");
+            return AT_RESULT_CODE_ERROR;
+        }
+    }
+    if ((scheme & AT_HTTPS_SERVER_AUTH) && at_net_ssl_load_mfg(AT_HTTPS_CA_NAMESPACE, ca_number, NULL, NULL) != 0) {
+        at_response_string("NO CA FOUND\r\n");
+        return AT_RESULT_CODE_ERROR;
+    }
+
+    g_https_cfg.https_auth_type = scheme;
+    g_https_cfg.pki_number = pki_number;
+    g_https_cfg.ca_number = ca_number;
+    for (int i = 0; i < AT_HTTPC_HANDLE_MAX; i++) {
+        g_httpc_handle[i].use_indexed_auth = true;
+    }
+    return AT_RESULT_CODE_OK;
+}
+#endif
+
 static int at_setup_cmd_httpsslcfg(int argc, const char **argv)
 {
     int linkid, scheme;
@@ -560,6 +788,7 @@ static int at_setup_cmd_httpsslcfg(int argc, const char **argv)
         return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
     }
     ctx->https_auth_type = scheme;
+    ctx->use_indexed_auth = false;
 
     strlcpy(ctx->cert_file, cert_file, sizeof(ctx->cert_file));
     strlcpy(ctx->key_file, key_file, sizeof(ctx->key_file));
@@ -586,8 +815,404 @@ static int at_query_cmd_httpsslcfg(int argc, const char **argv)
     return AT_RESULT_CODE_OK;
 }
 
+struct at_http_request {
+    httpc_connection_t settings;
+    struct http_parser parser;
+    SemaphoreHandle_t done;
+    const char *prefix;
+    const char *host;
+    const char *path;
+    uint16_t port;
+    uint16_t rx_size;
+    httpc_result_t result;
+    bool size_only;
+    bool complete;
+    bool header_value;
+    char *header;
+    size_t header_len;
+    size_t header_capacity;
+};
+
+static int at_http_write_fragment(const char *prefix, const char *data, size_t length)
+{
+    char *output = at_malloc(length + 40);
+    if (!output) {
+        return -1;
+    }
+    int offset = snprintf(output, 40, "%s:%zu,", prefix, length);
+    memcpy(output + offset, data, length);
+    memcpy(output + offset + length, "\r\n", 2);
+    int size = offset + length + 2;
+    int written = at_write_data_without_filter((uint8_t *)output, size);
+    at_free(output);
+    return written == size ? 0 : -1;
+}
+
+static int at_http_response_header_append(struct at_http_request *req, const char *data, size_t length)
+{
+    if (length == 0) {
+        return 0;
+    }
+    size_t size = req->header_len + length;
+    if (size > req->header_capacity) {
+        size_t capacity = size + req->header_capacity;
+        char *header = realloc(req->header, capacity);
+        if (!header) {
+            return -1;
+        }
+        req->header = header;
+        req->header_capacity = capacity;
+    }
+    memcpy(req->header + req->header_len, data, length);
+    req->header_len = size;
+    return 0;
+}
+
+static int at_http_response_header_field(struct http_parser *parser, const char *data, size_t length)
+{
+    struct at_http_request *req = parser->data;
+    if (parser->status_code < 200) {
+        return 0;
+    }
+    if (req->header_value) {
+        if (at_http_write_fragment(req->prefix, req->header, req->header_len) != 0) {
+            return -1;
+        }
+        req->header_value = false;
+        req->header_len = 0;
+    }
+    return at_http_response_header_append(req, data, length);
+}
+
+static int at_http_response_header_value(struct http_parser *parser, const char *data, size_t length)
+{
+    struct at_http_request *req = parser->data;
+    if (parser->status_code < 200) {
+        return 0;
+    }
+    if (!req->header_value) {
+        if (at_http_response_header_append(req, ": ", 2) != 0) {
+            return -1;
+        }
+        req->header_value = true;
+    }
+    return at_http_response_header_append(req, data, length);
+}
+
+static int at_http_response_headers_complete(struct http_parser *parser)
+{
+    struct at_http_request *req = parser->data;
+    if (parser->status_code < 200) {
+        return parser->status_code == 101 ? -1 : 1;
+    }
+    if (req->size_only) {
+        uint64_t size =
+            ((parser->flags & F_CHUNKED) || parser->content_length == UINT64_MAX) ? 0 : parser->content_length;
+        at_response_string("+HTTPGETSIZE:%llu\r\n", (unsigned long long)size);
+        return 1;
+    }
+    if (req->settings.req_type == REQ_TYPE_HEAD) {
+        if (req->header_len && at_http_write_fragment(req->prefix, req->header, req->header_len) != 0) {
+            return -1;
+        }
+        return 1;
+    }
+    return 0;
+}
+
+static int at_http_response_body(struct http_parser *parser, const char *data, size_t length)
+{
+    struct at_http_request *req = parser->data;
+    return at_http_write_fragment(req->prefix, data, length);
+}
+
+static int at_http_response_complete(struct http_parser *parser)
+{
+    struct at_http_request *req = parser->data;
+    if (parser->status_code >= 200) {
+        req->complete = true;
+        http_parser_pause(parser, 1);
+    }
+    return 0;
+}
+
+static int at_http_receive_response(void *arg, const char *data, size_t length)
+{
+    static const struct http_parser_settings response = {
+        .on_headers_complete = at_http_response_headers_complete,
+        .on_body = at_http_response_body,
+        .on_message_complete = at_http_response_complete,
+    };
+    static const struct http_parser_settings head = {
+        .on_header_field = at_http_response_header_field,
+        .on_header_value = at_http_response_header_value,
+        .on_headers_complete = at_http_response_headers_complete,
+        .on_message_complete = at_http_response_complete,
+    };
+    struct at_http_request *req = arg;
+    const struct http_parser_settings *settings = req->settings.req_type == REQ_TYPE_HEAD ? &head : &response;
+
+    do {
+        size_t count = LWIP_MIN(length, req->rx_size);
+        size_t parsed = http_parser_execute(&req->parser, settings, data, count);
+        if (req->complete) {
+            return 1;
+        }
+        if (parsed != count || HTTP_PARSER_ERRNO(&req->parser) != HPE_OK) {
+            return -1;
+        }
+        if (count == 0) {
+            break;
+        }
+        data += count;
+        length -= count;
+    } while (length);
+    return 0;
+}
+
+static void at_http_request_done(void *arg, httpc_result_t result, u32_t received, u32_t status, err_t err)
+{
+    struct at_http_request *req = arg;
+    req->result = result;
+    xSemaphoreGive(req->done);
+}
+
+static void at_http_start_request(void *arg)
+{
+    struct at_http_request *req = arg;
+    err_t err = at_httpc_get_file_dns(req->host, req->port, req->path, &req->settings, NULL, req, NULL);
+    if (err != ERR_OK) {
+        req->result = HTTPC_RESULT_ERR_CONNECT;
+        xSemaphoreGive(req->done);
+    }
+}
+
+static int at_http_run_request(struct at_http_request *req, const char *url, const char *explicit_path,
+                               int upload_length)
+{
+    struct http_parser_url parsed;
+    size_t length = url ? strlen(url) : 0;
+    bool https = length >= 8 && strncasecmp(url, "https://", 8) == 0;
+    if (!length || length > AT_HTTP_URL_MAX || (!https && strncasecmp(url, "http://", 7) != 0) ||
+        http_parser_parse_url(url, length, 0, &parsed) != 0 || !(parsed.field_set & (1 << UF_HOST)) ||
+        (parsed.field_set & (1 << UF_USERINFO))) {
+        return AT_RESULT_WITH_SUB_CODE(AT_SUB_OP_ADDR_ERROR);
+    }
+    req->port = parsed.field_set & (1 << UF_PORT) ? parsed.port : (https ? 443 : 80);
+    size_t host_len = parsed.field_data[UF_HOST].len;
+    size_t end = strcspn(url, "#");
+    bool has_path = parsed.field_set & (1 << UF_PATH);
+    size_t begin = has_path ? parsed.field_data[UF_PATH].off :
+                              (parsed.field_set & (1 << UF_QUERY) ? parsed.field_data[UF_QUERY].off - 1 : end);
+    size_t path_len = end - begin;
+    if (req->port == 0 || host_len >= DNS_MAX_NAME_LENGTH) {
+        return AT_RESULT_WITH_SUB_CODE(AT_SUB_OP_ADDR_ERROR);
+    }
+    char *address = at_malloc(host_len + 1 + (explicit_path ? 0 : path_len + 2));
+    if (!address) {
+        return AT_RESULT_WITH_SUB_CODE(AT_SUB_NO_MEMORY);
+    }
+    memcpy(address, url + parsed.field_data[UF_HOST].off, host_len);
+    address[host_len] = '\0';
+    req->host = address;
+    req->path = explicit_path;
+    if (!explicit_path) {
+        char *path = address + host_len + 1;
+        req->path = path;
+        if (!has_path) {
+            *path++ = '/';
+        }
+        memcpy(path, url + begin, path_len);
+        path[path_len] = '\0';
+    }
+
+    int ret = AT_RESULT_WITH_SUB_CODE(AT_SUB_NOT_ALLOWED);
+    uint8_t *upload = NULL;
+    bool prompted = false;
+    if (https) {
+#if LWIP_ALTCP_TLS && LWIP_ALTCP_TLS_MBEDTLS
+        ret = at_httpc_configure_tls(&req->settings, NULL);
+        if (ret != AT_RESULT_CODE_OK)
+#endif
+        {
+            goto out;
+        }
+    }
+
+    req->done = xSemaphoreCreateBinary();
+    if (!req->done) {
+        ret = AT_RESULT_WITH_SUB_CODE(AT_SUB_NO_MEMORY);
+        goto out;
+    }
+    if (upload_length >= 0) {
+        upload = at_malloc(upload_length ? (size_t)upload_length : 1);
+        if (!upload) {
+            ret = AT_RESULT_WITH_SUB_CODE(AT_SUB_NO_MEMORY);
+            goto out;
+        }
+        prompted = true;
+        if (!at_http_read_payload(upload, upload_length)) {
+            ret = AT_RESULT_CODE_ERROR;
+            goto out;
+        }
+        req->settings.data = upload;
+        req->settings.data_len = upload_length;
+    }
+    req->settings.result_fn = at_http_request_done;
+    req->settings.raw_recv_fn = at_http_receive_response;
+    req->settings.global_headers = g_http_headers;
+    http_parser_init(&req->parser, HTTP_RESPONSE);
+    req->parser.data = req;
+
+    if (tcpip_callback(at_http_start_request, req) == ERR_OK) {
+        xSemaphoreTake(req->done, portMAX_DELAY);
+        if (req->result != HTTPC_RESULT_OK) {
+            at_cmd_syslog(AT_CMD_ERROR_CMD_EXEC_FAIL(AT_HTTP_ERROR_BASE));
+            ret = prompted ? AT_RESULT_CODE_SEND_FAIL : AT_RESULT_CODE_ERROR;
+        } else if (!req->size_only && req->parser.status_code >= 400) {
+            at_cmd_syslog(AT_CMD_ERROR_CMD_EXEC_FAIL(AT_HTTP_ERROR_BASE + req->parser.status_code));
+            ret = AT_RESULT_CODE_ERROR;
+        } else {
+            ret = prompted ? AT_RESULT_CODE_SEND_OK : AT_RESULT_CODE_OK;
+        }
+    } else {
+        ret = prompted ? AT_RESULT_CODE_SEND_FAIL : AT_RESULT_WITH_SUB_CODE(AT_SUB_NO_RESOURCE);
+    }
+
+out:
+    if (req->done) {
+        vSemaphoreDelete(req->done);
+    }
+#if LWIP_ALTCP_TLS && LWIP_ALTCP_TLS_MBEDTLS
+    if (req->settings.tls_config) {
+        altcp_tls_free_config(req->settings.tls_config);
+    }
+#endif
+    free(req->header);
+    at_free(address);
+    at_free(upload);
+    return ret;
+}
+
+static int at_http_setup_get(int argc, const char **argv, bool size_only)
+{
+    char url[AT_CMD_MAX_LEN] = { 0 };
+    int options[3] = { AT_HTTP_BUFFER_DEFAULT, AT_HTTP_BUFFER_DEFAULT, AT_HTTPC_DEFAULT_TIMEOUT };
+    if (argv[0][0] && !at_arg_get_string(argv[0], url, sizeof(url))) {
+        return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
+    }
+    for (int i = 1; i < argc; i++) {
+        int limit = i == 3 ? 180000 : AT_HTTP_BUFFER_MAX;
+        if (argv[i][0] && (!at_http_arg_number(argv[i], &options[i - 1]) || options[i - 1] > limit)) {
+            return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
+        }
+    }
+    struct at_http_request req = {
+        .settings = {
+            .req_type = REQ_TYPE_GET,
+            .content_type = UINT8_MAX,
+            .timeout = options[2] ? options[2] : AT_HTTPC_DEFAULT_TIMEOUT,
+            .tx_size = options[0] ? options[0] : AT_HTTP_BUFFER_DEFAULT,
+        },
+        .rx_size = options[1] ? options[1] : AT_HTTP_BUFFER_DEFAULT,
+        .size_only = size_only,
+        .prefix = "+HTTPCGET",
+    };
+    return at_http_run_request(&req, url[0] ? url : g_http_url, NULL, -1);
+}
+
+static int at_http_setup_upload(int argc, const char **argv, int method)
+{
+    char url[AT_CMD_MAX_LEN] = { 0 };
+    int length, count = 0;
+    if ((argv[0][0] && !at_arg_get_string(argv[0], url, sizeof(url))) || !at_http_arg_number(argv[1], &length) ||
+        (argc > 2 && argv[2][0] && !at_http_arg_number(argv[2], &count)) || count != (argc > 2 ? argc - 3 : 0)) {
+        return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
+    }
+    struct at_http_request req = {
+        .settings = {
+            .req_type = method,
+            .content_type = CONTENT_TYPE_WWW,
+            .timeout = AT_HTTPC_DEFAULT_TIMEOUT,
+            .tx_size = AT_HTTP_BUFFER_DEFAULT,
+        },
+        .rx_size = AT_HTTP_BUFFER_DEFAULT,
+        .prefix = method == REQ_TYPE_POST ? "+HTTPCPOST" : "+HTTPCPUT",
+    };
+    httpc_header_t *headers = NULL;
+    int ret = at_http_parse_headers(count, count ? argv + 3 : argv, &headers);
+    if (ret == AT_RESULT_CODE_OK) {
+        req.settings.headers = headers;
+        ret = at_http_run_request(&req, url[0] ? url : g_http_url, NULL, length);
+    }
+    at_http_clear_headers(&headers);
+    return ret;
+}
+
+static int at_http_setup_client(int argc, const char **argv)
+{
+    int method, content_type = UINT8_MAX, transport;
+    char url[AT_CMD_MAX_LEN] = { 0 }, host[AT_CMD_MAX_LEN] = { 0 }, path[AT_CMD_MAX_LEN] = { 0 };
+    char data[AT_CMD_MAX_LEN];
+
+    if (!at_http_arg_number(argv[0], &method) || method < REQ_TYPE_HEAD || method > REQ_TYPE_DELETE ||
+        (argv[1][0] && (!at_http_arg_number(argv[1], &content_type) || content_type > CONTENT_TYPE_TEXT)) ||
+        !at_http_arg_number(argv[5], &transport) || transport < 1 || transport > 2 ||
+        (argv[2][0] && !at_arg_get_string(argv[2], url, sizeof(url))) ||
+        (argv[3][0] && !at_arg_get_string(argv[3], host, sizeof(host))) ||
+        (argv[4][0] && !at_arg_get_string(argv[4], path, sizeof(path)))) {
+        return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
+    }
+    const char *target = url[0] ? url : g_http_url;
+    const char *explicit_path = NULL;
+    if (!url[0] && (host[0] || path[0])) {
+        if (!host[0] || !path[0] || strpbrk(host, "/?#") || strpbrk(path, " \t\r\n\f\v")) {
+            return AT_RESULT_WITH_SUB_CODE(AT_SUB_OP_ADDR_ERROR);
+        }
+        int size = snprintf(url, sizeof(url), "%s://%s", transport == 2 ? "https" : "http", host);
+        if (size < 0 || size >= sizeof(url)) {
+            return AT_RESULT_WITH_SUB_CODE(AT_SUB_OP_ADDR_ERROR);
+        }
+        target = url;
+        explicit_path = path;
+    }
+    int first_header = 6;
+    if (method == REQ_TYPE_POST) {
+        if (argc == 6 || !at_arg_get_string(argv[6], data, sizeof(data))) {
+            return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
+        }
+        first_header++;
+        if (content_type == UINT8_MAX) {
+            content_type = CONTENT_TYPE_WWW;
+        }
+    }
+    struct at_http_request req = {
+        .settings = {
+            .req_type = method,
+            .content_type = content_type,
+            .timeout = AT_HTTPC_DEFAULT_TIMEOUT,
+            .tx_size = AT_HTTP_BUFFER_DEFAULT,
+            .data = method == REQ_TYPE_POST ? (uint8_t *)data : NULL,
+            .data_len = method == REQ_TYPE_POST ? strlen(data) : 0,
+        },
+        .rx_size = AT_HTTP_BUFFER_DEFAULT,
+        .prefix = "+HTTPCLIENT",
+    };
+    httpc_header_t *headers = NULL;
+    int ret = at_http_parse_headers(argc - first_header, argv + first_header, &headers);
+    if (ret == AT_RESULT_CODE_OK) {
+        req.settings.headers = headers;
+        ret = at_http_run_request(&req, target, explicit_path, -1);
+    }
+    at_http_clear_headers(&headers);
+    return ret;
+}
+
 static int at_setup_cmd_httpclient(int argc, const char **argv)
 {
+    if (argc >= 6) {
+        return at_http_setup_client(argc, argv);
+    }
     int opt, content_type, linkid;
     struct at_http_ctx *ctx = NULL;
     uint8_t data_valid __attribute__((unused)) = 0;
@@ -668,6 +1293,12 @@ static err_t cb_httpgetsize_recv_fn(void *arg, struct altcp_pcb *conn, struct pb
 
 static int at_setup_cmd_httpgetsize(int argc, const char **argv)
 {
+    if (!argv[0][0] || argv[0][0] == '"') {
+        return at_http_setup_get(argc, argv, true);
+    }
+    if (argc < 2 || argc > 3) {
+        return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_NUM_MISMATCH);
+    }
     int linkid, timeout, timeout_valild = 0;
     struct at_http_ctx *ctx = NULL;
     char url_buf[256];
@@ -722,6 +1353,12 @@ static int at_setup_cmd_httpgetsize(int argc, const char **argv)
 
 static int at_setup_cmd_httpcget(int argc, const char **argv)
 {
+    if (!argv[0][0] || argv[0][0] == '"') {
+        return at_http_setup_get(argc, argv, false);
+    }
+    if (argc < 2 || argc > 3) {
+        return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_NUM_MISMATCH);
+    }
     int linkid, timeout, timeout_valild = 0;
     struct at_http_ctx *ctx = NULL;
     char url_buf[256];
@@ -776,6 +1413,12 @@ static int at_setup_cmd_httpcget(int argc, const char **argv)
 
 static int at_setup_cmd_httpcpost(int argc, const char **argv)
 {
+    if (!argv[0][0] || argv[0][0] == '"') {
+        return at_http_setup_upload(argc, argv, REQ_TYPE_POST);
+    }
+    if (argc != 3) {
+        return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_NUM_MISMATCH);
+    }
     int ret, err, linkid;
     int len, recv_num = 0;
     struct at_http_ctx *ctx = NULL;
@@ -843,6 +1486,12 @@ static int at_setup_cmd_httpcpost(int argc, const char **argv)
 
 static int at_setup_cmd_httpcput(int argc, const char **argv)
 {
+    if (!argv[0][0] || argv[0][0] == '"') {
+        return at_http_setup_upload(argc, argv, REQ_TYPE_PUT);
+    }
+    if (argc != 4) {
+        return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_NUM_MISMATCH);
+    }
     int ret, err, linkid;
     int len, content_type, recv_num = 0;
     struct at_http_ctx *ctx = NULL;
@@ -914,6 +1563,9 @@ static int at_setup_cmd_httpcput(int argc, const char **argv)
 
 static int at_setup_cmd_httpcurlcfg(int argc, const char **argv)
 {
+    if (argc == 1) {
+        return at_http_set_global_url(argv[0]);
+    }
     int linkid;
     int len, recv_num = 0;
     struct at_http_ctx *ctx = NULL;
@@ -966,6 +1618,12 @@ static int at_setup_cmd_httpcurlcfg(int argc, const char **argv)
 
 static int at_query_cmd_httpcurlcfg(int argc, const char **argv)
 {
+    if (argc == 0) {
+        if (g_http_url) {
+            at_response_string("+HTTPURLCFG:%zu,%s\r\n", strlen(g_http_url), g_http_url);
+        }
+        return AT_RESULT_CODE_OK;
+    }
     int linkid;
     struct at_http_ctx *ctx = NULL;
     AT_CMD_PARSE_NUMBER(0, &linkid);
@@ -1119,18 +1777,23 @@ static int at_query_cmd_httprecvlen(int argc, const char **argv)
 }
 
 static const at_cmd_struct at_http_cmd[] = {
-    {"+HTTPRECVDATA", NULL, at_setup_cmd_httprecvdata, NULL, 2, 2},
-    {"+HTTPRECVMODE", at_query_cmd_httprecvmode, at_setup_cmd_httprecvmode, NULL, 1, 1},
-    {"+HTTPRECVBUF", at_query_cmd_httprecvbuf, at_setup_cmd_httprecvbuf, NULL, 1, 1},
-    {"+HTTPRECVLEN", at_query_cmd_httprecvlen, NULL, NULL, 1, 1},
-    {"+HTTPCLIENT", NULL, at_setup_cmd_httpclient, NULL, 4, 5},
-    {"+HTTPGETSIZE", NULL, at_setup_cmd_httpgetsize, NULL, 2, 3},
-    {"+HTTPCGET", NULL, at_setup_cmd_httpcget, NULL, 2, 3},
-    {"+HTTPCPOST", NULL, at_setup_cmd_httpcpost, NULL, 3, 3},
-    {"+HTTPCPUT", NULL, at_setup_cmd_httpcput, NULL, 4, 4},
-    {"+HTTPURLCFG", at_query_cmd_httpcurlcfg, at_setup_cmd_httpcurlcfg, NULL, 1, 2},
-    {"+HTTPSSLCFG", at_query_cmd_httpsslcfg, at_setup_cmd_httpsslcfg, NULL, 2, 5},
-    {NULL, NULL, NULL, NULL, 0, 0},
+    { "+HTTPRECVDATA", NULL, at_setup_cmd_httprecvdata, NULL, 2, 2 },
+    { "+HTTPRECVMODE", at_query_cmd_httprecvmode, at_setup_cmd_httprecvmode, NULL, 1, 1 },
+    { "+HTTPRECVBUF", at_query_cmd_httprecvbuf, at_setup_cmd_httprecvbuf, NULL, 1, 1 },
+    { "+HTTPRECVLEN", at_query_cmd_httprecvlen, NULL, NULL, 1, 1 },
+    { "+HTTPCLIENT", NULL, at_setup_cmd_httpclient, NULL, 4, AT_CMD_MAX_PARA - 1 },
+    { "+HTTPGETSIZE", NULL, at_setup_cmd_httpgetsize, NULL, 1, 4 },
+    { "+HTTPCGET", NULL, at_setup_cmd_httpcget, NULL, 1, 4 },
+    { "+HTTPCPOST", NULL, at_setup_cmd_httpcpost, NULL, 2, AT_CMD_MAX_PARA - 1 },
+    { "+HTTPCPUT", NULL, at_setup_cmd_httpcput, NULL, 2, AT_CMD_MAX_PARA - 1 },
+    { "+HTTPCHEAD", at_query_cmd_httpchead, at_setup_cmd_httpchead, NULL, 1, 1 },
+    { "+HTTPURLCFG", at_query_cmd_httpcurlcfg, at_setup_cmd_httpcurlcfg, NULL, 1, 2 },
+#if LWIP_ALTCP_TLS && LWIP_ALTCP_TLS_MBEDTLS
+    { "+HTTPCFG", NULL, at_setup_cmd_httpcfg, NULL, 1, 3 },
+    { "+HTTPCSNI", at_query_cmd_httpcsni, at_setup_cmd_httpcsni, NULL, 1, 1 },
+#endif
+    { "+HTTPSSLCFG", at_query_cmd_httpsslcfg, at_setup_cmd_httpsslcfg, NULL, 2, 5 },
+    { NULL, NULL, NULL, NULL, 0, 0 },
 };
 
 bool at_http_cmd_regist(void)

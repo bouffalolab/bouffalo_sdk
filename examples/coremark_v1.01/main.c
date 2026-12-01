@@ -5,8 +5,6 @@ extern void core_mark();
 
 int main(void)
 {
-    board_init();
-
     core_mark();
 
     while (1) {

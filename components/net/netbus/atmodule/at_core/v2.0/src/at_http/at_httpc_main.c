@@ -58,6 +58,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
+
+#if LWIP_ALTCP_TLS && LWIP_ALTCP_TLS_MBEDTLS
+#include "mbedtls/ssl.h"
+#endif
 
 #if LWIP_TCP && LWIP_CALLBACK_API
 
@@ -179,6 +184,11 @@ typedef struct _httpc_state
   u16_t remote_port;
   int timeout_ticks;
   struct pbuf *request;
+  u16_t request_offset;
+  size_t body_offset;
+  u8_t closing;
+  httpc_result_t close_result;
+  err_t close_err;
   struct pbuf *rx_hdrs;
   u16_t rx_http_version;
   u16_t rx_status;
@@ -222,7 +232,9 @@ httpc_free_state(httpc_state_t* req)
     altcp_arg(tpcb, NULL);
     altcp_recv(tpcb, NULL);
     altcp_err(tpcb, NULL);
-    //altcp_poll(tpcb, NULL, 0);
+    if (tpcb->poll) {
+      altcp_poll(tpcb, NULL, 0);
+    }
     altcp_sent(tpcb, NULL);
     r = altcp_close(tpcb);
     if (r != ERR_OK) {
@@ -239,6 +251,13 @@ httpc_close(httpc_state_t* req, httpc_result_t result, u32_t server_response, er
 {
   if (req != NULL) {
     if (req->conn_settings != NULL) {
+      if (req->conn_settings->raw_recv_fn) {
+        httpc_result_fn done = req->conn_settings->result_fn;
+        void *arg = req->callback_arg;
+        err_t close_err = httpc_free_state(req);
+        done(arg, result, 0, server_response, err);
+        return close_err;
+      }
       if (req->conn_settings->result_fn != NULL) {
         req->conn_settings->result_fn(req->callback_arg, result, req->rx_content_len, server_response, err);
       }
@@ -246,6 +265,16 @@ httpc_close(httpc_state_t* req, httpc_result_t result, u32_t server_response, er
     return httpc_free_state(req);
   }
   return ERR_OK;
+}
+
+static err_t httpc_finish_later(httpc_state_t *req, httpc_result_t result, err_t err)
+{
+    req->closing = 1;
+    req->close_result = result;
+    req->close_err = err;
+    sys_untimeout(httpc_tcp_poll, req);
+    sys_timeout(0, httpc_tcp_poll, req);
+    return ERR_OK;
 }
 
 /** Parse http header response line 1 */
@@ -321,12 +350,48 @@ http_wait_headers(struct pbuf *p, u32_t *content_length, u16_t *total_header_len
   return ERR_VAL;
 }
 
+static err_t httpc_tcp_recv_raw(httpc_state_t *req, struct altcp_pcb *pcb, struct pbuf *p)
+{
+    httpc_raw_recv_fn receive = req->conn_settings->raw_recv_fn;
+    int result = 0;
+
+    if (p == NULL) {
+        if (req->closing) {
+            return ERR_OK;
+        }
+        result = receive(req->callback_arg, NULL, 0);
+        return httpc_finish_later(req, result > 0 ? HTTPC_RESULT_OK : HTTPC_RESULT_ERR_CLOSED, ERR_OK);
+    }
+
+    if (!req->closing) {
+        for (struct pbuf *part = p; part && result == 0; part = part->next) {
+            if (part->len) {
+                result = receive(req->callback_arg, part->payload, part->len);
+            }
+        }
+    }
+    altcp_recved(pcb, p->tot_len);
+    pbuf_free(p);
+    if (result != 0) {
+        return httpc_finish_later(req, result > 0 ? HTTPC_RESULT_OK : HTTPC_RESULT_ERR_UNKNOWN, ERR_OK);
+    }
+    if (!req->closing) {
+        sys_untimeout(httpc_tcp_poll, req);
+        sys_timeout(req->timeout_ticks, httpc_tcp_poll, req);
+    }
+    return ERR_OK;
+}
+
 /** http client tcp recv callback */
 static err_t
 httpc_tcp_recv(void *arg, struct altcp_pcb *pcb, struct pbuf *p, err_t r)
 {
   httpc_state_t* req = (httpc_state_t*)arg;
   LWIP_UNUSED_ARG(r);
+
+  if (req->conn_settings->raw_recv_fn) {
+    return httpc_tcp_recv_raw(req, pcb, p);
+  }
 
   if (p == NULL) {
     httpc_result_t result;
@@ -405,9 +470,14 @@ httpc_tcp_err(void *arg, err_t err)
 {
   httpc_state_t* req = (httpc_state_t*)arg;
   if (req != NULL) {
-    /* pcb has already been deallocated */
     req->pcb = NULL;
-    httpc_close(req, HTTPC_RESULT_ERR_CLOSED, 0, err);
+    if (req->conn_settings->raw_recv_fn) {
+      if (!req->closing) {
+        httpc_finish_later(req, HTTPC_RESULT_ERR_CLOSED, err);
+      }
+    } else {
+      httpc_close(req, HTTPC_RESULT_ERR_CLOSED, 0, err);
+    }
   }
 }
 
@@ -418,19 +488,81 @@ httpc_tcp_poll(void *arg)
   /* implement timeout */
   httpc_state_t* req = (httpc_state_t*)arg;
   if (req != NULL) {
-      httpc_close(req, HTTPC_RESULT_ERR_TIMEOUT, 0, ERR_OK);
+    httpc_close(req, req->closing ? req->close_result : HTTPC_RESULT_ERR_TIMEOUT, 0, req->close_err);
   }
+}
+
+static err_t httpc_send_pending(httpc_state_t *req)
+{
+    const httpc_connection_t *settings = req->conn_settings;
+    u16_t limit = settings->tx_size;
+    int progress = 0;
+#if LWIP_ALTCP_TLS && LWIP_ALTCP_TLS_MBEDTLS
+    if (settings->tls_config) {
+        int record_limit = mbedtls_ssl_get_max_out_record_payload(altcp_tls_context(req->pcb));
+        if (record_limit > 0 && record_limit < limit) {
+            limit = (u16_t)record_limit;
+        }
+    }
+#endif
+    while (req->request || req->body_offset < settings->data_len) {
+        const uint8_t *data;
+        size_t remaining;
+
+        if (req->request) {
+            data = (const uint8_t *)req->request->payload + req->request_offset;
+            remaining = req->request->len - 1 - req->request_offset;
+        } else {
+            data = settings->data + req->body_offset;
+            remaining = settings->data_len - req->body_offset;
+        }
+        u16_t len = LWIP_MIN(remaining, LWIP_MIN(limit, altcp_sndbuf(req->pcb)));
+        if (len == 0) {
+            break;
+        }
+        err_t err = altcp_write(req->pcb, data, len, TCP_WRITE_FLAG_COPY);
+        if (err == ERR_MEM) {
+            break;
+        }
+        if (err != ERR_OK) {
+            return httpc_finish_later(req, HTTPC_RESULT_ERR_CONNECT, err);
+        }
+        progress = 1;
+        if (req->request) {
+            req->request_offset += len;
+            if (req->request_offset == req->request->len - 1) {
+                pbuf_free(req->request);
+                req->request = NULL;
+            }
+        } else {
+            req->body_offset += len;
+        }
+    }
+    if (progress) {
+        sys_untimeout(httpc_tcp_poll, req);
+        sys_timeout(req->timeout_ticks, httpc_tcp_poll, req);
+    }
+    altcp_output(req->pcb);
+    return ERR_OK;
 }
 
 /** http client tcp sent callback */
 static err_t
 httpc_tcp_sent(void *arg, struct altcp_pcb *pcb, u16_t len)
 {
-  /* nothing to do here for now */
-  LWIP_UNUSED_ARG(arg);
+  httpc_state_t *req = arg;
   LWIP_UNUSED_ARG(pcb);
   LWIP_UNUSED_ARG(len);
+  if (!req->closing && req->conn_settings->raw_recv_fn &&
+      (req->request || req->body_offset < req->conn_settings->data_len)) {
+    return httpc_send_pending(req);
+  }
   return ERR_OK;
+}
+
+static err_t httpc_tcp_retry(void *arg, struct altcp_pcb *pcb)
+{
+    return httpc_tcp_sent(arg, pcb, 0);
 }
 
 /** http client tcp connected callback */
@@ -440,7 +572,13 @@ httpc_tcp_connected(void *arg, struct altcp_pcb *pcb, err_t err)
   err_t r;
   httpc_state_t* req = (httpc_state_t*)arg;
   LWIP_UNUSED_ARG(pcb);
-  LWIP_UNUSED_ARG(err);
+
+  if (req->conn_settings->raw_recv_fn) {
+    if (err != ERR_OK) {
+      return httpc_finish_later(req, HTTPC_RESULT_ERR_CONNECT, err);
+    }
+    return httpc_send_pending(req);
+  }
 
   /* send request; last char is zero termination */
   r = altcp_write(req->pcb, req->request->payload, req->request->len - 1, TCP_WRITE_FLAG_COPY);
@@ -470,6 +608,9 @@ httpc_get_internal_addr(httpc_state_t* req, const ip_addr_t *ipaddr)
 
   err = altcp_connect(req->pcb, &req->remote_addr, req->remote_port, httpc_tcp_connected);
   if (err == ERR_OK) {
+    if (req->conn_settings->raw_recv_fn) {
+      sys_timeout(req->timeout_ticks, httpc_tcp_poll, req);
+    }
     return ERR_OK;
   }
   LWIP_DEBUGF(HTTPC_DEBUG_WARN_STATE, ("tcp_connect failed: %d\n", (int)err));
@@ -527,10 +668,107 @@ httpc_get_internal_dns(httpc_state_t* req, const char* server_name)
   return err;
 }
 
+static const httpc_header_t *httpc_find_header(const httpc_header_t *headers, const char *name)
+{
+    for (; headers; headers = headers->next) {
+        if (strcasecmp(headers->name, name) == 0) {
+            return headers;
+        }
+    }
+    return NULL;
+}
+
+static int httpc_format_headers(const httpc_connection_t *settings, const char *host, int port, const char *uri,
+                                char *buffer, size_t size)
+{
+    static const char *const methods[] = { "", "HEAD", "GET", "POST", "PUT", "DELETE" };
+    const httpc_header_t *global = settings->global_headers;
+    const httpc_header_t *local = settings->headers;
+    int body = settings->req_type == REQ_TYPE_POST || settings->req_type == REQ_TYPE_PUT;
+    size_t body_len = settings->raw_recv_fn ? settings->data_len : (body ? strlen((const char *)settings->data) : 0);
+    size_t total = 0;
+    int default_port = 80;
+#if LWIP_ALTCP_TLS && LWIP_ALTCP_TLS_MBEDTLS
+    if (settings->tls_config) {
+        default_port = 443;
+    }
+#endif
+
+#define HTTP_APPEND(...)                                                                            \
+    do {                                                                                            \
+        int len = snprintf(buffer ? buffer + total : NULL, buffer ? size - total : 0, __VA_ARGS__); \
+        if (len < 0 || (buffer && (size_t)len >= size - total) || total + len > 0xFFFE) {           \
+            return -1;                                                                              \
+        }                                                                                           \
+        total += len;                                                                               \
+    } while (0)
+
+    HTTP_APPEND("%s %s HTTP/1.1\r\n", methods[settings->req_type], uri);
+    if (!httpc_find_header(global, "Host") && !httpc_find_header(local, "Host")) {
+        int ipv6 = strchr(host, ':') != NULL;
+        HTTP_APPEND("Host: %s%s%s", ipv6 ? "[" : "", host, ipv6 ? "]" : "");
+        if (port != default_port) {
+            HTTP_APPEND(":%d", port);
+        }
+        HTTP_APPEND("\r\n");
+    }
+    if (!httpc_find_header(global, "User-Agent") && !httpc_find_header(local, "User-Agent")) {
+        HTTP_APPEND("User-Agent: %s\r\n", HTTPC_CLIENT_AGENT);
+    }
+    if (!httpc_find_header(global, "Accept") && !httpc_find_header(local, "Accept")) {
+        HTTP_APPEND("Accept: */*\r\n");
+    }
+    if (!httpc_find_header(global, "Connection") && !httpc_find_header(local, "Connection")) {
+        HTTP_APPEND("Connection: Close\r\n");
+    }
+    if ((body || settings->raw_recv_fn) && !httpc_find_header(global, "Content-Type") &&
+        !httpc_find_header(local, "Content-Type") && settings->content_type <= CONTENT_TYPE_TEXT) {
+        HTTP_APPEND("Content-Type: %s\r\n", HTTPC_CONT_TYPE(settings->content_type));
+    }
+    if (body) {
+        HTTP_APPEND("Content-Length: %zu\r\n", body_len);
+    }
+    const httpc_header_t *lists[] = { local, global };
+    for (size_t i = 0; i < LWIP_ARRAYSIZE(lists); i++) {
+        for (const httpc_header_t *header = lists[i]; header; header = header->next) {
+            if (!strcasecmp(header->name, "Content-Length") || !strcasecmp(header->name, "Transfer-Encoding") ||
+                (i == 0 && httpc_find_header(global, header->name))) {
+                continue;
+            }
+            const char *name = header->name;
+            const httpc_header_t *value = header;
+            if (i == 1) {
+                if (httpc_find_header(global, name) != header) {
+                    continue;
+                }
+                const httpc_header_t *match = httpc_find_header(local, name);
+                if (match) {
+                    name = match->name;
+                }
+                for (match = header->next; match; match = match->next) {
+                    if (strcasecmp(match->name, name) == 0) {
+                        value = match;
+                    }
+                }
+            }
+            HTTP_APPEND("%s: %s\r\n", name, value->value + strspn(value->value, " \t"));
+        }
+    }
+    HTTP_APPEND("\r\n");
+    if (body && !settings->raw_recv_fn) {
+        HTTP_APPEND("%s", settings->data);
+    }
+#undef HTTP_APPEND
+    return (int)total;
+}
+
 static int
 httpc_create_request_string(const httpc_connection_t *settings, const char* server_name, int server_port, const char* uri,
                             int use_host, char *buffer, size_t buffer_size)
 {
+  if (!settings->use_proxy && use_host && (settings->raw_recv_fn || settings->global_headers)) {
+    return httpc_format_headers(settings, server_name, server_port, uri, buffer, buffer_size);
+  }
   if (settings->use_proxy) {
     LWIP_ASSERT("server_name != NULL", server_name != NULL);
     if (server_port != HTTP_DEFAULT_PORT) {
@@ -614,6 +852,10 @@ httpc_init_connection_common(httpc_state_t **connection, const httpc_connection_
 #if LWIP_ALTCP_TLS && LWIP_ALTCP_TLS_MBEDTLS
   if (settings->tls_config) {
     req->pcb = altcp_tls_new(settings->tls_config, IPADDR_TYPE_ANY);
+    if (req->pcb && settings->sni && mbedtls_ssl_set_hostname(altcp_tls_context(req->pcb), settings->sni) != 0) {
+      httpc_free_state(req);
+      return ERR_VAL;
+    }
   } else 
 #endif
   {
@@ -627,8 +869,11 @@ httpc_init_connection_common(httpc_state_t **connection, const httpc_connection_
   altcp_arg(req->pcb, req);
   altcp_recv(req->pcb, httpc_tcp_recv);
   altcp_err(req->pcb, httpc_tcp_err);
-  sys_timeout(req->timeout_ticks, httpc_tcp_poll, req);
-  //altcp_poll(req->pcb, httpc_tcp_poll, HTTPC_POLL_INTERVAL);
+  if (!settings->raw_recv_fn) {
+    sys_timeout(req->timeout_ticks, httpc_tcp_poll, req);
+  } else {
+    altcp_poll(req->pcb, httpc_tcp_retry, HTTPC_POLL_INTERVAL);
+  }
   altcp_sent(req->pcb, httpc_tcp_sent);
 
   /* set up request buffer */
@@ -740,7 +985,9 @@ at_httpc_get_file_dns(const char* server_name, u16_t port, const char* uri, cons
   err_t err;
   httpc_state_t* req;
 
-  LWIP_ERROR("invalid parameters", (server_name != NULL) && (uri != NULL) && (recv_fn != NULL), return ERR_ARG;);
+  LWIP_ERROR("invalid parameters",
+             (server_name != NULL) && (uri != NULL) && (recv_fn != NULL || settings->raw_recv_fn != NULL),
+             return ERR_ARG;);
 
   err = httpc_init_connection(&req, settings, server_name, port, uri, recv_fn, callback_arg);
   if (err != ERR_OK) {

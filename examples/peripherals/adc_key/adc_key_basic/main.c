@@ -139,8 +139,6 @@ void vAssertCalled(void)
 
 int main(void)
 {
-    board_init();
-
     printf("adc_key_basic demo using %s\r\n", DEMO_DRIVER_NAME);
     printf("item0: key gpio=%u channel=%u period=%u ms\r\n",
            (unsigned)DEMO_KEY_GPIO_PIN,
@@ -172,8 +170,6 @@ int main(void)
 
 #if defined(CONFIG_FREERTOS)
     printf("adckey FreeRTOS mode started\r\n");
-    vTaskStartScheduler();
-    while (1) {}
 #else
     printf("adckey baremetal poll mode started\r\n");
     while (1) {
@@ -181,4 +177,5 @@ int main(void)
         bflb_mtimer_delay_ms(1);
     }
 #endif
+    return 0;
 }

@@ -257,7 +257,6 @@ int main(void)
     int ch;
 
     PDS_Disable_ALL_GPIO_Keep();
-    board_init();
     app_lowpower_mode_load(PM_LDO13_LDO07_PDSLDO07);
     HBN_32K_Sel(HBN_32K_RC);
 

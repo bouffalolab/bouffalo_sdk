@@ -34,11 +34,11 @@
 
 #include "macsw.h"
 
-#include "rtos_def.h"
+#include <stdint.h>
 #include "arch/sys_arch.h"
-#include "fhost.h"
 
-extern uint16_t fhost_ip_chksum(const void *dataptr, int len);
+extern uint16_t wifi_lwip_ip_chksum(const void *dataptr, int len);
+extern const int fhost_tcpip_priority;
 extern sys_mutex_t lock_tcpip_core;
 extern int sys_is_inside_interrupt(void);
 extern int sys_mutex_is_locked(sys_mutex_t *mutex);
@@ -73,7 +73,7 @@ extern int sys_current_is_tcpip(void);
 #define LWIP_BROADCAST_PING           1
 
 #define TCPIP_MBOX_SIZE               64
-#define TCPIP_THREAD_STACKSIZE        FHOST_TCPIP_STACK_SIZE
+#define TCPIP_THREAD_STACKSIZE        1024
 #define TCPIP_THREAD_PRIO             fhost_tcpip_priority
 
 #define DEFAULT_THREAD_STACKSIZE      1024
@@ -88,7 +88,7 @@ extern int sys_current_is_tcpip(void);
 #define LWIP_LOOPBACK_MAX_PBUFS       0
 
 #define LWIP_CHKSUM_ALGORITHM         3
-#define LWIP_CHKSUM                   fhost_ip_chksum
+#define LWIP_CHKSUM                   wifi_lwip_ip_chksum
 #define LWIP_TCPIP_CORE_LOCKING_INPUT 1
 
 #define PBUF_LINK_ENCAPSULATION_HLEN  388

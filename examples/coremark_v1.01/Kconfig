@@ -1,4 +1,16 @@
 mainmenu "SDK Configuration"
 
-source "$BL_SDK_BASE/Kconfig"
+config COREMARK_BL618DG_AP_PERFORMANCE
+    bool "Use the BL618DG AP CoreMark performance profile"
+    depends on CHIP = "bl618dg" && CPU_MODEL = "b0" && CPU_ID = "ap"
+    depends on !CUSTOM_LINKSCRIPT && !PSRAM_COPY_CODE && !PSRAM_XIP
+    default y
+    help
+      Apply Nuclei 900 compiler tuning and run CoreMark code and read-only
+      data from cached on-chip RAM. Report the score with fractional seconds.
 
+# Set the example default before the SDK and board defaults.
+config GCC_OPTIMISE_LEVEL
+    default "-O3" if COREMARK_BL618DG_AP_PERFORMANCE
+
+source "$BL_SDK_BASE/Kconfig"

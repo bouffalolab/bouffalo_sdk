@@ -247,7 +247,6 @@ static void test_case5(struct bflb_device_s *dev) {
 /* main */
 int main(void)
 {
-    board_init();
     
     printf("CKS normal case:\r\n");
 

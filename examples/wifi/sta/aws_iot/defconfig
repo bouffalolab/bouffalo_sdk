@@ -1,3 +1,0 @@
--include $(BL_SDK_BASE)/examples/wifi/defconfig
-
-CONFIG_MQTT          =y

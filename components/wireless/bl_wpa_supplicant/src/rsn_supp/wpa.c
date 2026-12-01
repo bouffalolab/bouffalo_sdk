@@ -176,10 +176,10 @@ static inline int wpa_sm_get_bssid(struct wpa_sm *sm, u8 *bssid)
     return 0;
 }
 
-static void wpa_tx_cb_(void *cb_arg, bool tx_ok)
+static void wpa_tx_cb_(void *cb_arg, enum bl_tx_result result)
 {
-    if (tx_ok) {
-        eapol_txcb(NULL);
+    if (result == BL_TX_COMPLETED_UNACKED || result == BL_TX_ACKED) {
+        eapol_txcb(result == BL_TX_ACKED);
     }
 }
 
@@ -2427,7 +2427,7 @@ int wpa_michael_mic_failure(u16 isunicast)
    eapol tx callback function to make sure new key
     install after 4-way handoff
 */
-void eapol_txcb(void *eb)
+void eapol_txcb(bool tx_ok)
 {
     struct wpa_sm *sm = &gWpaSm;
     u8 isdeauth = 0;  //no_zero value is the reason for deauth
@@ -2440,6 +2440,8 @@ void eapol_txcb(void *eb)
         case WPA_FIRST_HALF_4WAY_HANDSHAKE:
             break;
         case WPA_LAST_HALF_4WAY_HANDSHAKE:
+            if (!tx_ok)
+                break;
             if (sm->txcb_flags & WPA_4_4_HANDSHAKE_BIT) {
                 sm->txcb_flags &= ~WPA_4_4_HANDSHAKE_BIT;
                 isdeauth = wpa_supplicant_send_4_of_4_txcallback(sm);

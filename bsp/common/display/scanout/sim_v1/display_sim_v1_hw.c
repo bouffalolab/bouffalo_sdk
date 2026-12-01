@@ -9,7 +9,7 @@
  */
 #include "scanout/sim_v1/display_sim_v1_hw.h"
 #include "display_os.h"
-#include "bflb_dma.h"
+#include "dma_mgr.h"
 #include "bflb_gpio.h"
 #include "bflb_l1c.h"
 #include "hardware/dma_reg.h"
@@ -116,8 +116,8 @@ static void sim_v1_dma_irq(void *arg)
 
 int display_sim_v1_hw_init(display_sim_v1_scanout_t *sim)
 {
-    sim->dma = bflb_device_get_by_name(sim->cfg.dma);
-    return sim->dma ? 0 : -ENODEV;
+    const dma_mgr_request_t request = { 0 };
+    return dma_mgr_request(&request, &sim->dma);
 }
 
 int display_sim_v1_hw_open(display_sim_v1_scanout_t *sim, const display_video_mode_t *mode, uint16_t frame_rate)

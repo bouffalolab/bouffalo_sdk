@@ -36,6 +36,9 @@
 
 #include "wifi_mgmr_ext.h"
 #include "wifi_mgmr_coex.h"
+#if defined(BL616) || defined(BL616CL) || defined(BL618DG)
+#include "board_rf.h"
+#endif
 
 #include "bflb_irq.h"
 #include "bflb_uart.h"
@@ -79,7 +82,6 @@
 
 #define DBG_TAG "MAIN"
 #include "log.h"
-#include "fhost_api.h"
 #include "wifi_mgmr.h"
 #include "mm.h"
 
@@ -114,7 +116,6 @@ void wifi_event_handler(async_input_event_t ev, void *priv)
     switch (code) {
         case CODE_WIFI_ON_INIT_DONE: {
             LOG_I("[APP] [EVT] %s, CODE_WIFI_ON_INIT_DONE\r\n", __func__);
-            wifi_mgmr_task_start();
         } break;
         case CODE_WIFI_ON_MGMR_DONE: {
             LOG_I("[APP] [EVT] %s, CODE_WIFI_ON_MGMR_DONE\r\n", __func__);
@@ -169,10 +170,6 @@ void wifi_start_firmware_task(void *param)
 
     async_register_event_filter(EV_WIFI, wifi_event_handler, NULL);
 
-    wifi_task_create();
-
-    LOG_I("Starting fhost ...\r\n");
-    fhost_init();
 
     vTaskDelete(NULL);
 }
@@ -230,16 +227,9 @@ void bt_enable_cb(int err)
 void wifi_bt_create_task(void *param)
 {
     if (rfparam_cfg_get()) {
-        tcpip_init(NULL, NULL);
-
         LOG_I("Starting wifi ...\r\n");
 
         async_register_event_filter(EV_WIFI, wifi_event_handler, NULL);
-
-        wifi_task_create();
-
-        LOG_I("Starting fhost ...\r\n");
-        fhost_init();
 
         LOG_I("Starting bluetooth ...\r\n");
         #if defined(BL602)
@@ -262,23 +252,10 @@ void wifi_bt_create_task(void *param)
 
 int main(void)
 {
-    board_init();
-
     uart0 = bflb_device_get_by_name("uart0");
     shell_init_with_task(uart0);
 
-    #if defined(CONFIG_BT_SETTINGS)
-    bflb_mtd_init();
-    /* ble stack need lfs_kv */
-    lfs_kv_init();
-    #endif
-
-#if defined (BL616) || defined (BL616CL)
-    if (0 != rfparam_init(0, NULL, 0)) {
-        LOG_I("PHY RF init failed!\r\n");
-        return 0;
-    }
-#elif defined (BL618DG)
+#if defined(BL618DG)
 #if defined(CONFIG_COEX)
     LOG_I("Coex board topology and RF mode are fixed by CONFIG_COEX_BOARD_*; RF is ready.\r\n");
 #else
@@ -286,11 +263,7 @@ int main(void)
 #endif
 #endif
     LOG_I("Run wifi_bt_init to start the Bluetooth stack; Wi-Fi is initialized by SYSINIT.\r\n");
-
-    vTaskStartScheduler();
-
-    while (1) {
-    }
+    return 0;
 }
 
 int cmd_wifi_bt_create_task(int argc, char **argv)
@@ -408,7 +381,7 @@ int cmd_wifi_coex_debug_rfparam_init(int argc, char **argv)
         return -1;
     }
 
-    if (0 != rfparam_init(0, NULL, 0)) {
+    if (0 != board_rf_ctl(BRD_CTL_RF_INIT_BZ)) {
         LOG_I("PHY RF init failed!\r\n");
         return -1;
     }

@@ -85,7 +85,6 @@ int main(void)
 {
     int ch;
 
-    board_init();
     board_uartx_gpio_init();
 
     uart0 = bflb_device_get_by_name("uart0");

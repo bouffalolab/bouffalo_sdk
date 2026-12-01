@@ -84,8 +84,6 @@ void vAssertCalled(void)
 
 int main(void)
 {
-    board_init();
-
     struct bflb_device_s *uart0 = bflb_device_get_by_name("uart0");
     if (uart0 != NULL) {
         shell_init_with_task(uart0);
@@ -95,8 +93,6 @@ int main(void)
 
     /* Capture from builtin AUADC, play back through builtin AUDAC/AUPWM. */
     wave_player_hw_cfg_t audio_hw_cfg = {
-        .dma_tx_dev_name = "dma0_ch0",
-        .dma_rx_dev_name = "dma0_ch1",
         .audac_dev_name = "audac",
         .auadc_dev_name = "auadc",
         .playback_backend = WAVE_PLAYER_BACKEND_BL_CODEC,
@@ -119,7 +115,5 @@ int main(void)
     }
 
     printf("audio_dac_adc ready: builtin auadc capture + builtin audac playback\r\n");
-    vTaskStartScheduler();
-
-    while (1) {}
+    return 0;
 }

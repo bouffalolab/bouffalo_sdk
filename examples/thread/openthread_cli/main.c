@@ -150,8 +150,6 @@ int main(void)
     bl_sys_rstinfo_init();
 #endif
 
-    board_init();
-
     uart0 = bflb_device_get_by_name("uart0");
 #if CONFIG_SHELL
     shell_init_with_task(uart0);
@@ -159,24 +157,10 @@ int main(void)
     ot_uart_init(uart0);
 #endif
 
-    bflb_mtd_init();
-
     configASSERT((configMAX_PRIORITIES > 4));
 
-#if defined(BL616)
-    if (0 != rfparam_init(0, NULL, 0)) {
-        printf("PHY RF init failed!\r\n");
-        return 0;
-    }
-#endif
-
     xTaskCreate(prvInitTask, "init", 1024, NULL, 15, NULL);
-
-    puts("[OS] Starting OS Scheduler...\r\n");
-    vTaskStartScheduler();
-
-    while (1) {
-    }
+    return 0;
 }
 
 #if CONFIG_LMAC154_DBG

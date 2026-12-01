@@ -194,11 +194,8 @@ void cpp_condvar_test_task(void *)
 
 extern "C" int main(void)
 {
-    board_init();
     xTaskCreate(cpp_condvar_test_task, "cpp_cv_test", 2048, NULL,
                 tskIDLE_PRIORITY + 1, NULL);
-    vTaskStartScheduler();
-    for (;;) {
-    }
+    return 0;
 }
 #endif

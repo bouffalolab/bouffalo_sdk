@@ -378,8 +378,6 @@ void sdio3_test(void)
 
 int main(void)
 {
-    board_init();
-
     board_sdio_gpio_init();
 
     LOG_I("sdio3 test case\r\n");

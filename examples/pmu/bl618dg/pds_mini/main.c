@@ -14,8 +14,6 @@ int main(void)
     uint32_t tmpVal = 0;
     uint32_t num = 0;
 
-    board_init();
-
     /* enable RC32M to mini sys */
     *((volatile uint32_t *)0x20000000) |= (1 << 9);
     HBN_32K_Sel(HBN_32K_RC);

@@ -33,9 +33,6 @@ extern int wifi_mgmr_rf_pwr_off(void);
 extern int wifi_mgmr_rf_pwr_on(void);
 extern int wifi_sta_disconnect(void);
 #include "wifi_mgmr.h"
-#if defined(CONFIG_FHOST) && (CONFIG_FHOST)
-#include "fhost.h"
-#endif
 #include "at_main.h"
 #include "at_core.h"
 #include "at_port.h"
@@ -407,13 +404,16 @@ int at_wifi_mgmr_sniffer_disable(at_wifi_mgmr_sniffer_item_t *sniffer_item)
 
 int at_wifi_mgmr_state_get(void)
 {
-    int state = fhost_get_vif_state(MGMR_VIF_STA);
+    int state = wifi_mgmr_sta_state_get_ext();
 
-    if (state == FHOST_STA_CONNECTED) {
+    switch (state) {
+    case WIFI_MGMR_STA_CONNECTED:
+    case WIFI_MGMR_STA_CONNECTED_SCANNING:
         return AT_WIFI_STATE_STA_CONNECTED;
-    } else if (state == FHOST_STA_DISCONNECTED) {
+    case WIFI_MGMR_STA_DISCONNECTED:
         return AT_WIFI_STATE_STA_DISCONNECTED;
+    default:
+        return -1;
     }
-    return -1;
 }
 #endif

@@ -1,5 +1,6 @@
 #ifndef __WIFI_MGMR_EXT_H__
 #define __WIFI_MGMR_EXT_H__
+#include <stdbool.h>
 #include <lwip/netif.h>
 #include <wifi_hosal.h>
 #include <bl60x_fw_api.h>
@@ -7,6 +8,9 @@
 #if defined(__cplusplus)
 extern "C" {
 #endif
+
+/* True once the SDK has received the manager initialization-complete event. */
+bool wifi_mgmr_is_ready(void);
 
 /* WiFi event */
 #define  EV_WIFI                  0x0002

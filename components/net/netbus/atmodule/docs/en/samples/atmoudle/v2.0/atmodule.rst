@@ -72,13 +72,13 @@ AT will report important state changes or messages in the system.
 - **+CW:DISCONNECTED**: Wi-Fi station interface has disconnected from an AP
 - **+CW:STA_CONNECTED <sta_mac>**: A station has connected to the Wi-Fi softAP interface of AT (<sta_mac>: MAC address)
 - **+CW:STA_DISCONNECTED <sta_mac>**: A station has disconnected from the Wi-Fi softAP interface of AT (<sta_mac>: MAC address)
-- **+CWLAP:<ecn>,<ssid>,<rssi>,<mac>,<channel>,<freq_offset>,<freqcal_val>,<pairwise_cipher>,<group_cipher>,<bgn>,<wps>**: Wi-Fi scan beacon information of nearby access points
+- **+CWLAP:(<ecn>,<"ssid">,<rssi>,<"mac">,<channel>,<freq_offset>,<freqcal_val>,<pairwise_cipher>,<group_cipher>,<wifi_protocol>,<wps>)**: Wi-Fi scan result for an access point
 - **+CW:SCAN_DONE**: Wi-Fi scan completed
-- **+CWSTATE:<state>,"<ssid>"**: Wi-Fi state change (<state>: 0=idle, 1=connecting, 2=connected, 3=disconnected, 4=error; <ssid>: SSID string)
+- **+CWSTATE:<state>,"<ssid>"**: Response to the `AT+CWSTATE`_ query.
 - **+CWJAP:"<ssid>","<bssid>",<channel>,<rssi>,<authmode>**: Wi-Fi join AP result (<ssid>: SSID, <bssid>: MAC, <channel>, <rssi>, <authmode>)
 - **+CWRECONNCFG:<interval>,<repeat>**: Wi-Fi reconnect configuration (<interval>: seconds, <repeat>: count)
-- **+CWLAPOPT:<show_hidden>,<max>,<min>,<sort>,<filter>**: Wi-Fi scan options
-- **+CWSAP:"<ssid>","********",<channel>,<authmode>,<maxconn>,<hidden>**: SoftAP configuration (password is masked for security)
+- **+CWLAPOPT:<sort_enable>,<print_mask>,<rssi_filter>,<authmode_mask>,<max_count>**: Wi-Fi scan options
+- **+CWSAP:"<ssid>","<pwd>",<channel>,<authmode>,<maxconn>,<hidden>**: SoftAP configuration
 - **+CWLIF:<ip>,<mac>**: List of stations connected to the SoftAP
 - **+CWDHCP:<state>**: DHCP state
 - **+CWDHCPS:<lease_time>,<start_ip>,<stop_ip>**: DHCP server configuration
@@ -90,39 +90,36 @@ AT will report important state changes or messages in the system.
 - **+CWAPPROTO:<proto>**: SoftAP protocol
 - **+CWSTAPROTO:<proto>**: Station protocol
 - **+CWHOSTNAME:<hostname>**: Host name
-- **+CWCOUNTRY:<policy>,"<country>"**: Country configuration
+- **+CWCOUNTRY:<policy>,"<country>",<start_channel>,<total_channel_count>**: Country configuration
 - **+CWEVT:<enable>**: Wi-Fi event enable
 - **+CWANTENABLE:<dyn>,<stat>,<pin>**: Antenna configuration
 - **+CWANT:<ant>**: Current antenna
 - **+CWANTNUM:<num>**: Antenna count
 - **+CWNETMODE:<mode>**: Network mode
-- **+CIP[:<conn_id>],CONNECTED**: A network connection of which ID is <conn_id> is established (ID=0 by default)
-- **+CIP[:<conn_id>],DISCONNECTED**: A network connection of which ID is <conn_id> ends (ID=0 by default)
-- **+LINK_CONN:<status_type>,<link_id>,<ip_type>,<terminal_type>,<remote_ip>,<remote_port>,<local_port>**: Detailed connection info for TCP/UDP/SSL
-- **+CIPSTATUS:<link_id>,"<type>","<remote_ip>",<remote_port>,<local_port>,<terminal_type>**: Connection status
-- **+CIPSTART:<link_id>,"<type>","<remote_ip>",<remote_port>,<local_port>,<terminal_type>**: Start connection
-- **+CIPERROR:<link_id>,<error_code>**: Network connection error
-- **+CIPRECV:<link_id>,<length>**: Data received in passive mode
-- **+CIPSEND:<link_id>,<length>**: Data sent in passive mode
-- **+CIPSENDL:<sent_length>,<recv_length>**: Data send progress in passthrough mode
-- **+CIPSENDLCFG:<report_size>,<transmit_size>**: Passthrough send config
+- **CONNECT / <link_id>,CONNECT**: A network connection has been established. Single-connection mode reports ``CONNECT``; multiple-connection mode reports ``<link_id>,CONNECT``.
+- **CLOSED / <link_id>,CLOSED**: A network connection has closed. Single-connection mode reports ``CLOSED``; multiple-connection mode reports ``<link_id>,CLOSED``.
+- **+LINK_CONN:<status_type>,<link_id>,"<type>",<terminal_type>,"<remote_ip>",<remote_port>,<local_port>**: Detailed connection info for TCP/UDP/SSL
+- **+CIPSTATE:<link_id>,"<type>","<remote_ip>",<remote_port>,<local_port>,<terminal_type>**: Connection status
+- **+ERRNO:<errno>**: Socket error from AT+CIPSTART or AT+CIPSERVER when AT+SYSLOG=1 and a socket error code is available
+- **+CIPSENDL:<sent_length>,<recv_length>**: Send progress in normal transmission mode
+- **+CIPSENDLCFG:<report_size>,<transmit_size>**: AT+CIPSENDL configuration
 - **+CIPDINFO:<true|false>**: Data info mode
 - **+CIPEVT:<enable>**: Network event enable
 - **+CIPMUX:<mode>**: Multiplex mode
 - **+CIPRECVMODE:<mode>**: Passive receive mode
-- **+CIPRECVBUF:<size>**: Passive receive buffer size
-- **+CIPRECVLEN:<link_id>,<size>**: Passive receive data length
-- **+CIPSERVER:<enable>,<port>,"<type>",<ca_enable>,<keepalive>**: Server config
+- **+CIPRECVBUF:<size>**: Socket receive buffer size
+- **+CIPRECVLEN:<data_len>**: Readable data length. Multiple-connection mode returns five comma-separated fields followed by a comma.
+- **+CIPSERVER:<enable>,<port>,"<type>",<ca_enable>,<netif>**: Server config
 - **+CIPSERVERMAXCONN:<maxconn>**: Maximum server connections
-- **+CIPSSLCSNI[:<link_id>],<sni>**: SSL SNI configuration
-- **+CIPSSLCPSK[:<link_id>],"<psk>","<hint>"**: SSL PSK configuration
+- **+CIPSSLCSNI:<link_id>,"<sni>"**: SSL SNI configuration
+- **+CIPSSLCPSK:<link_id>,"<psk>","<hint>"**: SSL client PSK configuration
 - **+CIPSTO:<timeout>**: Server timeout
 - **+CIPSNTPCFG:<enable>,<timezone>,"<server1>","<server2>","<server3>"**: SNTP configuration
 - **+CIPSNTPTIME:<time>**: SNTP time
 - **+CIPSNTPINTV:<interval>**: SNTP interval
 - **+CIPRECONNINTV:<interval>**: Reconnect interval
 - **+MDNS:<data_len>,...**: mDNS query result
-- **+PING:<time>ms|TIMEOUT**: Ping result
+- **+PING:<time>|TIMEOUT**: Ping result. Time is reported in milliseconds.
 - **+GET_CLOCK:<source>**: Clock source
 - **+TWT:ACTIVE:<s>,<t>,<e>,<n>,<m>,<type>**: TWT active information
 - **+TWT:INACTIVE**: TWT inactive
@@ -140,10 +137,13 @@ AT will report important state changes or messages in the system.
 - **+FS:LIST**: File list
 - **+GMACSLOT[0-2]:<mac>**: MAC slot information
 - **+VBAT:<vbat_mv>**: Battery voltage
-- **+IPD [<link_id>,]<length>[,"<remote_ip>",<remote_port>][,<data>]**: Data received from the network. Format depends on AT+CIPMUX, AT+CIPRECVTYPE, AT+CIPDINFO (see note below)
-- **+MQTT:CONNECTED,<linkid>**: MQTT has connected to Brokers
-- **+MQTT:DISCONNECTED,<linkid>**: MQTT has been disconnected from Brokers
-- **+MQTT:SUBRECV,<linkid>,<topic_length>,<data_length>,"<topic>",<data>**: MQTT message received on subscribed topic
+- **+IPD,[<link_id>,]<length>[,"<remote_ip>",<remote_port>][:<data>]**: Data received from the network. Format depends on AT+CIPMUX, AT+CIPRECVTYPE, AT+CIPDINFO (see note below)
+- **+MQTTCONNECTED:<LinkID>,<scheme>,<"host">,<"port">,<"path">,<reconnect>**: MQTT connection established
+- **+MQTTDISCONNECTED:<LinkID>**: MQTT connection closed
+- **+MQTTSUBRECV:<LinkID>,<"topic">,<data_length>,<data>**: MQTT message received on a subscribed topic
+- **+WS_CONNECTED:<link_id>**: WebSocket connection established
+- **+WS_DISCONNECTED:<link_id>**: WebSocket connection closed
+- **+WS_DATA:<link_id>,...**: WebSocket data received in the format set by `AT+WSDATAFMT`_
 - **+MQTTUSERCFG:<linkid>,<scheme>,"<client_id>","<username>","<password>","<lwt_topic>","<lwt_msg>","<lwt_qos>"**: MQTT user config
 - **+MQTTCLIENTID:<linkid>,"<client_id>"**: MQTT client ID
 - **+MQTTUSERNAME:<linkid>,"<username>"**: MQTT username
@@ -162,10 +162,10 @@ AT will report important state changes or messages in the system.
 - **+HTTPRECVLEN:<linkid>,<size>**: HTTP receive length
 - **Data in passthrough mode**: In passthrough mode, data has been received from the network or Bluetooth
 - **SEND CANCELLED**: Cancel sending data in Wi-Fi normal transmission mode
-- **+BLE:CONNECTED:<idx>,"<addr>",<conn_role>**: A Bluetooth LE connection established (<idx>: connection index, <conn_role>: connection role (0: master, 1: slave), <addr>: MAC address)
-- **+BLE:DISCONNECTED:<idx>,"<addr>",<conn_role>**: A Bluetooth LE connection ends
-- **+BLE:CONNPARAM:<idx>,<interval>,<latency>,<timeout>,<min_ce>,<max_ce>**: Bluetooth LE connection parameters update
-- **+BLE:SCAN:<addr>,<rssi>,<adv_data>,<scan_rsp_data>,<addr_type>**: Bluetooth LE scan information of nearby devices
+- **+BLECONN:<idx>,"<addr>"**: A Bluetooth LE connection established
+- **+BLEDISCONN:<idx>,"<addr>"**: A Bluetooth LE connection ends
+- **+BLE:CONNPARAM:<idx>,<min_interval>,<max_interval>,<cur_interval>,<latency>,<timeout>**: Bluetooth LE connection parameters update
+- **+BLESCAN:"<addr>",<rssi>,<adv_data>,<scan_rsp_data>,<addr_type>**: Bluetooth LE scan information of nearby devices
 - **+BLE:DATALENUPDATED:<idx>,<tx_octets>,<tx_time>,<rx_octets>,<rx_time>**: Bluetooth LE data length updated
 - **+BLE:PASSKEYDISPLAY:<passkey>**: Bluetooth pairing passkey display
 - **+BLE:PASSKEYCONFIRM:<addr>PASSKEY:<passkey>**: Bluetooth pairing passkey confirm (<addr>: MAC address, <passkey>: 6-digit passkey)
@@ -202,13 +202,16 @@ AT will report important state changes or messages in the system.
 
 .. note::
 
-   - Format: ``id``, ``<length>``, ``<data>``
+   - In normal transmission mode, active receive without AT+CIPDINFO reports
+     ``+IPD,<length>:<data>`` in single-connection mode or
+     ``+IPD,<link_id>,<length>:<data>`` in multiple-connection mode.
 
-   - If ``AT+CIPMUX=0``, ``AT+CIPRECVTYPE=0``, and ``AT+CIPDINFO=1``, the output format is:
-     ``+IPD:<length>,"<remote_ip>",<remote_port>,<data>``
+   - With AT+CIPDINFO=1, active receive reports
+     ``+IPD,<length>,"<remote_ip>",<remote_port>:<data>`` or
+     ``+IPD,<link_id>,<length>,"<remote_ip>",<remote_port>:<data>``.
+     TCP and SSL frames carry up to 2920 payload bytes. Each UDP datagram is reported in one frame with up to 5760 payload bytes. Larger datagrams are discarded in full. The socket receive buffer and transport interface may impose lower limits. There is no extra line ending after the payload.
 
-   - If ``AT+CIPMUX=1``, ``AT+CIPRECVTYPE=<link_id>,0``, and ``AT+CIPDINFO=1``, the output format is:
-     ``+IPD:<link_id>,<length>,"<remote_ip>",<remote_port>,<data>``
+   - Passive receive reports ``+IPD,<length>`` or ``+IPD,<link_id>,<length>`` followed by CR-LF. A link reports the next notification after the data is read.
 
    - Field descriptions:
 
@@ -709,6 +712,8 @@ Set command
      - Enable Wi-Fi Modem-sleep. The selected power-saving setting is applied when the Station connects or reconnects.
    * - 2
      - Enable tickless low-power operation, allowing Light-sleep while the system is idle. Requires ``CONFIG_USE_LPAPP=y``. Configure GPIO wakeup with ``AT+SLEEPWKCFG``.
+   * - 3
+     - Listen interval Modem-sleep. Currently unsupported.
 
 **Example**
 
@@ -1765,6 +1770,7 @@ Factory parameters take effect as follows:
 - ``module_name`` is read when ``AT+GMR`` is executed. Changes take effect on the next query. If the read fails or the type does not match, the board name specified at build time is used.
 - UART parameters are loaded at startup. Saved ``UART_DEF`` parameters take precedence. When no parameters are saved, the factory baud rate is used; a failed factory read uses 2000000. The configured baud rate must be greater than 0. A failed read of the port, TX pin or RX pin uses -1 for that parameter. Port -1 causes initialization to fail; TX/RX -1 leaves the corresponding pin unconfigured.
 - The country code and channel range are loaded at startup with a fixed policy (``country_policy=1``). Missing or invalid settings use WW with automatic policy (``country_policy=0``). ``AT+CWCOUNTRY`` changes the current configuration without saving it to flash; a restart reloads the factory configuration.
+- On Wi-Fi 6 devices using FHOST, a recognized factory country code is sufficient. The SDK supplies its 2.4 GHz range and its 5 GHz channel list on dual-band devices. A new code requires valid factory channel parameters to register a 2.4 GHz profile.
 - ``sys_store`` is loaded at startup. A failed read uses 1. ``AT+SYSSTORE`` changes the current storage mode; a restart reloads the factory value.
 
 ``AT+RESTORE`` clears saved runtime settings and preserves data in the ``user_kv`` partition. Flashing ``user_kv.bin`` again overwrites the partition data.
@@ -1804,7 +1810,7 @@ Certificates, private keys and BLE GATT attribute definitions can be stored in t
      - ``ble_data``
      - ``cfg0``, ``cfg1``, ``cfg2``, etc.
 
-Certificates and private keys use binary type (8). BLE GATT attribute definitions use string type (7), with each ``cfgN`` storing one definition. This version supports storing, reading and deleting the data. Protocol connections and BLE services do not currently support loading these values from this partition.
+Certificates and private keys use binary type (8). Use ``AT+CIPSSLCCONF``, ``AT+HTTPCFG``, ``AT+MQTTUSERCFG``, and ``AT+WSCFG`` to select certificate indices for SSL clients, HTTPS, MQTT, and WSS, respectively. BLE GATT attribute definitions use string type (7), with one definition per ``cfgN``.
 
 **Preset data**
 
@@ -2589,7 +2595,7 @@ Set command
 
 ::
 
-    AT+FS=<type>,<operation>,<filename>[,<offset>][,<length>]
+    AT+FS=<type>,<operation>[,<filename>][,<offset>,<length>]
 
 **Response**
 
@@ -2601,20 +2607,24 @@ Set command
 
 **Parameters**
 
-- **<type>**: only LittleFS is currently supported.
+- **<type>** must match the filesystem selected at build time in Kconfig.
+  The default selection is LittleFS. If the filesystem is unmounted, run
+  ``AT+FSMOUNT=1`` before issuing file commands.
 
-    - 0: LittleFS
+    - 0: FatFs, which requires a partition named ``fatfs``.
+    - 1: LittleFS.
 
 - **<operation>**:
 
     - 0: delete file.
-    - 1: create file.
-    - 2: write file.
-    - 3: read file.
-    - 4: query the size of the file.
-    - 5: list files in a specific directory. Only root directory is currently supported.
+    - 1: write file.
+    - 2: read file.
+    - 3: query the size of the file.
+    - 4: list files in the root directory.
+    - 5: calculate the file's MD5 hash.
+    - 6: query free and total space.
 
-- **<filename>**: the filename that needs to be operated on.
+- **<filename>**: file or directory name required by operations 0 through 5.
 
 - **<offset>**: apply to writing and reading operations only.
 
@@ -2625,12 +2635,9 @@ Set command
 ::
 
     // Query the list of files in the current directory '.'
-    AT+FS=0,5,"."
+    AT+FS=1,4,"."
 
     // Response
-    +FS:LIST
-    .
-    ..
     ca_1.crt
     ca_1.key
     ca_2.crt
@@ -2645,6 +2652,12 @@ Set command
     server_2.key
 
     OK
+
+
+AT+FSMOUNT
+----------
+Use ``AT+FSMOUNT=<mount>`` to mount (``1``) or unmount (``0``) the
+filesystem selected at build time in Kconfig.
 
 
 AT+GMAC
@@ -3000,6 +3013,8 @@ Wi-Fi AT commands
     +======================+===================================================================+
     | `AT+WIFISP`_         | Query/set enable/disable WLAN radio                               |
     +----------------------+-------------------------------------------------------------------+
+    | `AT+CWINIT`_         | Query/set Wi-Fi driver initialization state (unsupported)         |
+    +----------------------+-------------------------------------------------------------------+
     | `AT+CWMODE`_         | Set Wi-Fi mode                                                    |
     +----------------------+-------------------------------------------------------------------+
     | `AT+CWNETMODE`_      | Query device to work in NCP/RCP mode.                             |
@@ -3054,6 +3069,10 @@ Wi-Fi AT commands
     +----------------------+-------------------------------------------------------------------+
     | `AT+CWAPPROTO`_      | Query/set the 802.11 b/g/n/ax protocol standard of SoftAP mode    |
     +----------------------+-------------------------------------------------------------------+
+    | `AT+CWBANDWIDTH`_    | Query/set the SoftAP bandwidth                                    |
+    +----------------------+-------------------------------------------------------------------+
+    | `AT+CWCONFIG`_       | Query/set Wi-Fi inactivity time and listen interval               |
+    +----------------------+-------------------------------------------------------------------+
     | `AT+WPS`_            | Enable the WPS function                                           |
     +----------------------+-------------------------------------------------------------------+
     | `AT+CWANTENABLE`_    | Enable/disable antenna diversity function                         |
@@ -3065,10 +3084,6 @@ Wi-Fi AT commands
     | `AT+CWCOEXDUTY`_     | Set WiFi/BLE coexistence duty cycle (WiFi active time in ms)      |
     +----------------------+-------------------------------------------------------------------+
     | `AT+CWCOEXEN`_       | Enable/Disable WiFi/BLE coexistence mode                          |
-    +----------------------+-------------------------------------------------------------------+
-    | `AT+CSIDMASTART`_    | Start CSI DMA capture on one buffer                               |
-    +----------------------+-------------------------------------------------------------------+
-    | `AT+CSIDMASTOP`_     | Stop CSI DMA capture and release resources                        |
     +----------------------+-------------------------------------------------------------------+
 
 Wi-Fi AT command description
@@ -3128,6 +3143,11 @@ Enable/disable WLAN radio.
 
    -  0: Disable WLAN radio.
    -  1: Enable WLAN radio.
+
+
+AT+CWINIT
+---------
+The current firmware does not support querying or setting Wi-Fi driver initialization through AT commands.
 
 
 AT+CWMODE
@@ -3265,7 +3285,7 @@ Query the Wi-Fi state and Wi-Fi information of devices.
 
  .. code::
 
-    +CWSTATE:<state>,<"ssid">,<mode>,<auth>
+    +CWSTATE:<state>,<"ssid">
 
     OK
 
@@ -3273,41 +3293,17 @@ Query the Wi-Fi state and Wi-Fi information of devices.
 
 -  **<state>**: current Wi-Fi state.
 
-   -  0: station has not started any Wi-Fi connection.
+   -  0: station is idle with no target AP configured.
    -  1: station has connected to an AP, but doesn't get an IPv4 address yet.
    -  2: station has connected to an AP, and got an IPv4 address.
    -  3: station is in Wi-Fi connecting or reconnecting state.
-   -  4: station is in Wi-Fi disconnected state.
+   -  4: station has a target AP configured and is disconnected.
 
--  **<\"ssid\">**: the SSID of the target AP.
-
--  **<mode>**: Wi-Fi protocol mode (bitmask value).
-
-   -  A bitmask indicating supported 802.11 protocols:
-      -  Bit 0 (0x01): 802.11b
-      -  Bit 1 (0x02): 802.11g
-      -  Bit 2 (0x04): 802.11n (2.4GHz)
-      -  Bit 3 (0x08): 802.11ax (Wi-Fi 6, 2.4GHz)
-   -  Example: 7 (0x07) indicates support for 802.11b/g/n.
-   -  Default: 0 (no protocols or unknown).
-
--  **<auth>**: Authentication/Encryption type (ECN value).
-
-   -  0: OPEN (no encryption)
-   -  1: WEP
-   -  2: WPA-PSK
-   -  3: WPA2-PSK
-   -  4: WPA/WPA2-PSK
-   -  5: WPA Enterprise
-   -  6: WPA3-SAE
-   -  7: WPA2-PSK/WPA3-SAE
-   -  8: Unknown
-   -  Default: 0 (OPEN) when not connected.
+-  **<\"ssid\">**: the configured target AP SSID. It can be returned while disconnected and is empty if no target AP is configured.
 
 .. note::
 
    - When station isn't connected to an AP, it's recommended to use this command to query Wi-Fi information; after station is connected to an AP, it's recommended to use AT+CWJAP to query Wi-Fi information.
-   - The <mode> and <auth> parameters are derived from the connection or configuration; they may default to 0 in disconnected states or if unavailable.
 
 AT+CWJAP
 ----------------
@@ -3332,7 +3328,7 @@ Query the AP to which the station is already connected.
 
  .. code::
 
-    +CWJAP:<ssid>,<bssid>,<channel>,<rssi>,<wep_en>
+    +CWJAP:<ssid>,<bssid>,<channel>,<rssi>,<pci_en>,<reconn_interval>,<listen_interval>,<scan_mode>,<pmf>
 
     OK
 
@@ -3347,13 +3343,12 @@ Connect a station to a targeted AP.
 
 ::
 
-    AT+CWJAP=[<ssid>],[<pwd>][,<bssid>][,<wep_en>][,<reserve>][,<reserve>][,<reserve>][,<pmf>]
+    AT+CWJAP=[<"ssid">],[<"pwd">][,<"bssid">][,<authmode>][,<reconn_interval>][,<listen_interval>][,<scan_mode>][,<jap_timeout>][,<pmf>]
 
 .. note::
 
-    -  Among these parameters, 'ssid' and 'pwd' are mandatory inputs, while others are optional.
-    -  For non-open WiFi (with password), the credentials will be stored in a 5-slot encrypted cache.
-       If the cache is full, connection will fail. You can use ``AT+CWCRED?`` to query stored credentials.
+    -  Omit both SSID and password to reuse the previous credentials, for example ``AT+CWJAP=,``. The command returns ERROR if no previous SSID is available.
+    -  A supplied SSID must contain 1 to 32 bytes. To connect to an open network, supply the SSID and omit the password or set it to ``""``.
 
 **Response**
 
@@ -3361,22 +3356,10 @@ Connect a station to a targeted AP.
 
  .. code::
 
-    +CW:CONNECTED
-    +CW:GOTIP
+    WIFI CONNECTED
+    WIFI GOT IP
 
     OK
-
-or
-
-.. container:: screenoutput
-
- .. code::
-
-    +CW:CONNECTING
-
-    OK
-
-    +CW:ERROR,<reason_code>
 
 or
 
@@ -3406,8 +3389,8 @@ Connect a station to a targeted AP with last Wi-Fi configuration.
 
  .. code::
 
-    +CW:CONNECTED
-    +CW:GOTIP
+    WIFI CONNECTED
+    WIFI GOT IP
 
     OK
 
@@ -3430,15 +3413,15 @@ or
 -  **<bssid>**: the MAC address of the target AP. It can't be omitted when multiple APs have the same SSID.
 -  **<channel>**: channel.
 -  **<rssi>**: signal strength.
--  **<wep_en>**: Is the connected AP using WEP encryption?
-
-   -  0: Not WEP encryption.
-   -  1: It's WEP encryption.
--  **<pmf>**: Protected Management Frames. Default: 1.
-
-   -  0 means disable PMF.
-   -  bit 0: PMF capable, advertises support for protected management frame. Device will prefer to connect in PMF mode if other device also advertises PMF capability.
-   -  bit 1: PMF required, advertises that protected management frame is required. Device will not associate to non-PMF capable devices.
+-  **<pci_en>**: The query reports 1 when the configured minimum security is WPA or higher. Otherwise it reports 0.
+-  **<authmode>** sets the minimum authentication mode. The accepted range is 0 to 16. The default is 0 (automatic selection from the credentials).
+   WiFi6 FHOST applies 0, 1 or 2 (WPA), 3 (WPA2), and 6 (WPA3). WiFi4 applies 0, 1, and 2. wl80211 applies 0.
+   If the device cannot use a value within this range, the command returns ``+CWJAP:4`` followed by ``ERROR``.
+-  **<reconn_interval>**: Reconnect interval in seconds, from 0 to 7200. It defaults to 1 when omitted from the setup command. Use 0 to disable retries. The retry count is shared with AT+CWRECONNCFG.
+-  **<listen_interval>**: Listen interval in AP beacon periods. AT accepts 1 to 100 and defaults to 3. The WiFi6 FHOST driver supports 1 to 20.
+-  **<scan_mode>**: Use 0 for fast scanning (default) or 1 to scan all channels. WiFi4 and standard FHOST connections apply this setting. wl80211 and FHOST connections with static antenna diversity follow their driver scanning policies.
+-  **<jap_timeout>** sets the maximum wait for IPv4 from 3 to 600 seconds. The setup command defaults to 15 seconds when this parameter is omitted.
+-  **<pmf>**: Use 0 to disable Protected Management Frames, 1 to indicate support (default), or 2 or 3 to require them. The query reports 3 when PMF is required.
 
 -  **<error code>**: (for reference only)
 
@@ -3448,43 +3431,14 @@ or
    -  4: connection failed.
    -  others: unknown error occurred.
 
--  **<reason_code>**:
-
-   - 1: Failure to allocate memory for transmitting an authentication frame.
-   - 2: Authentication process failed.
-   - 3: The authentication algorithm wasn't accepted or failed.
-   - 4: Failure to allocate memory for transmitting an association frame.
-   - 5: Association process with the access point failed.
-   - 6: Deauthentication by the access point occurred when not connected.
-   - 7: Deauthentication by the access point occurred while connected.
-   - 8: A timeout occurred during the 4-way handshake, likely due to PSK (Pre-Shared Key) issues.
-   - 9: Failed to transmit a deauthentication frame during the 4-way handshake.
-   - 10: Failed to allocate memory for a deauthentication frame during the 4-way handshake.
-   - 11: Timeout waiting for authentication or association response.
-   - 12: No BSSID or channel found during the scan process.
-   - 13: Failed to create a channel context when attempting to join a network.
-   - 14: Failure to join a network.
-   - 15: Failed to add a station (STA) to the network.
-   - 16: Beacon loss occurred, potentially leading to disconnection.
-   - 17: The network security settings don't match.
-   - 18: An error occurred due to an incorrect WEP key length.
-   - 19: User-initiated disconnection with deauthentication.
-   - 20: User-initiated disconnection without sending a deauthentication frame.
-   - 21: Disconnection occurred because the firmware failed to send a power-save null frame.
-   - 22: Traffic loss was detected.
-   - 23: Switching to a new channel failed.
-   - 24: Confirmation of authentication or association response failed.
-   - 25: Reassociation process is starting.
-
 .. note::
 
-    -  The configuration changes will be saved in the easyflash area if AT+SYSSTORE=1.
+    -  With AT+SYSSTORE=1, the setup command saves the STA configuration and reconnect interval before connecting. The credential cache is updated after association succeeds.
     -  This command requires Station mode to be enabled.
-    -  The parameter ``<reconn_interval>`` of this command is the same as ``<interval_second>`` of the command AT + CWRECONNCFG . Therefore, if you omit ``<reconn_interval>`` when running this command, the interval between Wi-Fi reconnections will use the default value 1.
-    -  If the ``<ssid>`` and ``<password>`` parameter are omitted, AT will use the last configuration.
-    -  Execute command has the same maximum timeout to Setup command. The default value is 15 seconds, but you can change it by setting the parameter ``<jap_timeout>``.
+    -  OK is returned after IPv4 is ready. Use AT+CIPSTA? to query addresses.
+    -  The execute command returns OK immediately when IPv4 is ready. Otherwise, it connects using the last configuration and its ``<jap_timeout>``.
+    -  A driver failure event can trigger a retry within the remaining command timeout. The driver reason determines the connection error code. A timeout without a specific cause returns 1. Other unclassified failures return 4.
     -  The password is encrypted using AES-128-CBC with eFuse hardware key before storage.
-    -  The encrypted configuration will be saved to auto-connection storage if AT+SYSSTORE=1.
     -  The password is only decrypted in memory when needed for actual connection and immediately cleared after use.
 
 **Example**
@@ -3541,7 +3495,7 @@ Set the configuration of Wi-Fi reconnect.
 
 ::
 
-    AT+CWRECONNCFG=<interval_second>,<repeat_count>
+    AT+CWRECONNCFG=<interval_second>,<repeat_count>[,<reconnect_now>]
 
 **Response**
 
@@ -3563,6 +3517,11 @@ Set the configuration of Wi-Fi reconnect.
    -  0: The station will always try to reconnect to AP.
    -  [1,1000]: The station will attempt to reconnect to AP for the specified times.
 
+-  **<reconnect_now>** controls whether applying the settings starts reconnecting. A station already associated with an AP keeps its current connection while waiting for an IPv4 address.
+
+   -  ``0`` applies the settings without starting a reconnect. This is the default.
+   -  ``1`` starts reconnecting when the station is disconnected and has an AP configuration. The station makes an initial connection attempt after the configured interval. ``<repeat_count>`` applies to subsequent retries. ``<interval_second>`` must be greater than 0.
+
 **Example**
 
 ::
@@ -3573,14 +3532,28 @@ Set the configuration of Wi-Fi reconnect.
     // The station won't reconnect to AP when disconnected.
     AT+CWRECONNCFG=0,0
 
+    // Make an initial connection attempt, then retry up to 50 times at 2-second intervals.
+    AT+CWRECONNCFG=2,50,1
+
 .. note::
 
+    -  ``AT+SYSSTORE=1`` saves the interval and count. ``<reconnect_now>`` applies only to the current command.
     -  The parameter ``<interval_second>`` of this command is the same as the parameter ``[<reconn_interval>]`` of the command AT+CWJAP.
     -  This command works for passive disconnection from APs, Wi-Fi mode switch, and Wi-Fi auto connect after power on.
 
 AT+CWLAPOPT
 -----------
 Function:  Set the configuration for the command AT+CWLAP.
+
+Query command
+^^^^^^^^^^^^^
+
+::
+
+    AT+CWLAPOPT?
+
+    +CWLAPOPT:<sort_enable>,<print_mask>,<rssi_filter>,<authmode_mask>,<max_count>
+    OK
 
 Set command
 ^^^^^^^^^^^
@@ -3589,7 +3562,7 @@ Set command
 
 ::
 
-    AT+CWLAPOPT=<sort_enable>,<print mask>[,<rssi filter>][,<authmode mask>][,<max_count>]
+    AT+CWLAPOPT=[<sort_enable>][,<print_mask>][,<rssi_filter>][,<authmode_mask>][,<max_count>]
 
 **Response**
 
@@ -3609,8 +3582,8 @@ or
 
 **Parameters**
 
--  **<sort_enable>**: Enable/disable sorting scan results by RSSI (default sorting).
--  **<print mask>**: determine whether the following parameters are shown in the result of AT+CWLAP. Default: 0x7FF. If you set them to 1, it means showing the corresponding parameters; if you set them as 0, it means NOT showing the corresponding parameters.
+-  **<sort_enable>** is reserved and accepts ``0`` (default) or ``1``. Scan results are always sorted in descending RSSI order.
+-  **<print_mask>** selects the output fields. It accepts values from ``0`` to ``0x7FF`` (default). A mask of ``0`` prints ``+CWLAP:()`` for each matching AP.
 
    -  bit 0: determine whether <ecn> will be shown.
    -  bit 1: determine whether <ssid> will be shown.
@@ -3621,30 +3594,25 @@ or
    -  bit 6: determine whether <freqcal_val> will be shown.
    -  bit 7: determine whether <pairwise_cipher> will be shown.
    -  bit 8: determine whether <group_cipher> will be shown.
-   -  bit 9: determine whether <bgn> will be shown.
+   -  bit 9: determine whether <wifi_protocol> will be shown.
    -  bit 10: determine whether <wps> will be shown.
 
--  **[<rssi filter>]**: determine whether the result of the command AT+CWLAP will be filtered according to ``rssi filter``. In other words, the result of the command will **NOT** show the APs whose signal strength is below ``rssi filter``. Unit: dBm. Default: –100. Range: [–100,40].
--  **[<authmode mask>]**: determine whether APs with the following authmodes are shown in the result of AT+CWLAP. Default: 0xFFFF. If you set ``bit x`` to 1, the APs with the corresponding authmode will be shown. If you set ``bit x`` to 0, the APs with the corresponding authmode won't be shown;
+-  **<rssi_filter>** is the minimum RSSI for a matching AP, in dBm. It accepts values from ``-100`` (default) to ``40``.
+-  **<authmode_mask>** filters APs by authentication mode. Bits 0 through 15 correspond to the matching ``<ecn>`` values in the ``AT+CWLAP`` response. The input range is ``0`` through ``0xFFFF``. The power-on default is ``0xFFFF``.
 
-   -  bit 0: determine whether APs with ``OPEN`` authmode will be shown.
-   -  bit 1: determine whether APs with ``WEP`` authmode will be shown.
-   -  bit 2: determine whether APs with ``WPA_PSK`` authmode will be shown.
-   -  bit 3: determine whether APs with ``WPA2_PSK`` authmode will be shown.
-   -  bit 4: determine whether APs with ``WPA_WPA2_PSK`` authmode will be shown.
-   -  bit 5: determine whether APs with ``WPA2_ENTERPRISE`` authmode will be shown.
-   -  bit 6: determine whether APs with ``WPA3_PSK`` authmode will be shown.
-   -  bit 7: determine whether AP with ``WPA2_WPA3_PSK`` authmode will be shown.
+   -  Omitting the fourth field sets the mask to ``0x3FFFF``.
+   -  An empty fourth field keeps the current mask when a fifth field is present. An empty final fourth field returns ``ERROR``.
 
--  **[<max_count>]**: The maximum number of Wi-Fi networks scanned is 50 by default, meaning the CWLAP command response can include up to 50 scanned results. Range: (0,50].
+-  **<max_count>** limits the number of results to a value from ``1`` to ``50``. Leaving the field out keeps its current value. The power-on value is ``50``.
+
+Integer parameters accept decimal or ``0x`` hexadecimal. Empty or omitted first, second and third fields use their defaults. ``AT+CWLAPOPT=`` is equivalent to omitting all parameters. Scan options return to their defaults after a restart.
 
 **Example**
 
 ::
 
-    // The first parameter is 1, meaning that the result of the command AT+CWLAP will be ordered according to RSSI;
-    // The second parameter is 31, namely 0x1F, meaning that the corresponding bits of <print mask> are set to 1. All parameters will be shown in the results of AT+CWLAP.
-    AT+CWLAPOPT=1,31
+    // Show the first five fields using the default scan order.
+    AT+CWLAPOPT=,0x1F
     AT+CWLAP
 
     // Just show the AP which authmode is OPEN
@@ -3666,7 +3634,7 @@ Query the APs with specified parameters, such as the SSID, MAC address, or chann
 
 ::
 
-    AT+CWLAP=[<scan_type>,<ssid>,<mac>,<channel>,<scan_time_min>,<scan_time_max>]
+    AT+CWLAP=[<"ssid">][,<"mac">][,<channel>][,<scan_type>][,<scan_time_min>][,<scan_time_max>][,<2ghz_channel_bitmap>][,<5ghz_channel_bitmap>]
 
 Execute command
 ^^^^^^^^^^^^^^^
@@ -3687,7 +3655,7 @@ List all available APs.
 
  .. code::
 
-    +CWLAP:<ecn>,<ssid>,<rssi>,<mac>,<channel>,<freq_offset>,<freqcal_val>,<pairwise_cipher>,<group_cipher>,<bgn>,<wps>
+    +CWLAP:(<ecn>,<"ssid">,<rssi>,<"mac">,<channel>,<freq_offset>,<freqcal_val>,<pairwise_cipher>,<group_cipher>,<wifi_protocol>,<wps>)
 
     OK
 
@@ -3700,9 +3668,17 @@ List all available APs.
    -  2: WPA_PSK
    -  3: WPA2_PSK
    -  4: WPA_WPA2_PSK
-   -  5: WPAx_ENTERPRISE
+   -  5: WPA2_ENTERPRISE
    -  6: WPA3_PSK
    -  7: WPA2_WPA3_PSK
+   -  8: WAPI_PSK
+   -  9: OWE
+   -  10: WPA3_ENT_192
+   -  11: WPA3_EXT_PSK
+   -  12: WPA3_EXT_PSK_MIXED_MODE
+   -  13: DPP
+   -  14: WPA3_ENTERPRISE
+   -  15: WPA2_WPA3_ENTERPRISE
 
 -  **<scan_type>**: Wi-Fi scan type:
 
@@ -3712,11 +3688,13 @@ List all available APs.
 -  **<ssid>**: string parameter showing SSID of the AP.
 -  **<rssi>**: signal strength.
 -  **<mac>**: string parameter showing MAC address of the AP.
--  **<channel>**: channel.
--  **<scan_time_min>**: the minimum active scan time per channel. Unit: millisecond. Range [0,1500]. If the scan type is passive, this parameter is invalid.
--  **<scan_time_max>**: the maximum active scan time per channel. Unit: millisecond. Range [0,1500]. If this parameter is 0, the firmware will use the default time: 120 ms for active scan; 360 ms for passive scan.
--  **<freq_offset>**: frequency offset (reserved item).
--  **<freqcal_val>**: frequency calibration value (reserved item).
+-  **<channel>** selects a single channel. A nonzero value takes precedence over both channel bitmaps.
+-  **<scan_time_min>** sets the minimum active scan time per channel, from 0 to 1500 ms. Passive scanning validates the range and ignores the value.
+-  **<scan_time_max>** sets the maximum scan time per channel, from 0 to 1500 ms. Omission or ``0`` uses 120 ms for active scanning and 360 ms for passive scanning. An explicit value in active scanning must be at least ``<scan_time_min>``.
+-  **<2ghz_channel_bitmap>** selects 2.4 GHz channels. Bits 1 through 14 represent channels 1 through 14.
+-  **<5ghz_channel_bitmap>** selects 5 GHz channels. Bits 1 through 28 represent channels 36, 40, 44, 48, 52, 56, 60, 64, 100, 104, 108, 112, 116, 120, 124, 128, 132, 136, 140, 144, 149, 153, 157, 161, 165, 169, 173, and 177 in that order.
+-  **<freq_offset>** is reserved and returns ``-1``.
+-  **<freqcal_val>** is reserved and returns ``-1``.
 -  **<pairwise_cipher>**: pairwise cipher type.
 
    -  0: None
@@ -3726,29 +3704,44 @@ List all available APs.
    -  4: CCMP
    -  5: TKIP and CCMP
    -  6: AES-CMAC-128
-   -  7: Unknown
+   -  7: SMS4
+   -  8: GCMP
+   -  9: GCMP-256
+   -  10: AES-GMAC-128
+   -  11: AES-GMAC-256
+   -  12: Unknown
 
--  **<group_cipher>**: group cipher type, same enumerated value to ``<pairwise_cipher>``.
--  **<bgn>**: 802.11 b/g/n. If the corresponding bit is 1, the corresponding mode is enabled; if the corresponding bit is 0, the corresponding mode is disabled.
+-  **<group_cipher>** uses the same values as ``<pairwise_cipher>``. It returns ``12`` when the scan cannot identify the group cipher.
+-  **<wifi_protocol>** indicates which protocols the scan identifies.
 
    -  bit 0: bit to identify if 802.11b mode is enabled or not
    -  bit 1: bit to identify if 802.11g mode is enabled or not
    -  bit 2: bit to identify if 802.11n mode is enabled or not
-   -  bit 3: bit to identify if 802.11ax mode is enabled or not
+   -  bit 3: 802.11 LR, always ``0``.
+   -  bit 4: 802.11ax
+   -  bit 5: 802.11a
+   -  bit 6: 802.11ac
 
 -  **<wps>**: wps flag.
 
    - 0: WPS disabled
    - 1: WPS enabled
 
+Integer parameters accept decimal or ``0x`` hexadecimal. Empty fields skip optional parameters. If both bitmaps are omitted or zero, the scan uses all available channels. ``AT+CWLAP=`` uses the default scan parameters.
+
+Scanning is available in Station or Station+SoftAP mode. Available channels depend on the chip and current country code. Active scans use a fixed time per channel. Set ``<scan_time_min>`` to ``0`` or to the effective ``<scan_time_max>``. Requests that violate this requirement or request 5 GHz scanning on a chip without 5 GHz support return ``ERROR``.
+
 **Example**
 
 ::
 
-    AT+CWLAP=0,"Wi-Fi","ca:d7:19:d8:a6:44",6,0,400,1000
+    AT+CWLAP="Wi-Fi","ca:d7:19:d8:a6:44",6,0,0,400
 
     // Search for APs with a specific SSID:
-    AT+CWLAP=0,"Wi-Fi"
+    AT+CWLAP="Wi-Fi"
+
+    // Scan only 2.4 GHz channels 1 and 6
+    AT+CWLAP=,,,,,,0x42
 
 AT+CWQAP
 ------------
@@ -3756,21 +3749,6 @@ Function: Disconnect from an AP.
 
 Execute command
 ^^^^^^^^^^^^^^^
-
-**Command**
-
-::
-
-    AT+CWQAP=[<restore>]
-
-**Response**
-
-.. container:: screenoutput
-
- .. code::
-
-    OK
-
 
 **Command**
 
@@ -3787,12 +3765,30 @@ Execute command
     OK
 
 
+Set command
+^^^^^^^^^^^
+
+**Command**
+
+::
+
+    AT+CWQAP=<restore>
+
+**Response**
+
+.. container:: screenoutput
+
+ .. code::
+
+    OK
+
+
 **Parameters**
 
--  **Optional <restore>**: flag to erase the saved SSID and password information.
+-  **<restore>**: Whether to delete the standard STA connection configuration saved in flash.
 
-   -  0: don't erase the saved SSID and password information (default).
-   -  1: Erase the saved SSID and password information.
+   -  0: Disconnect and keep the saved configuration, as with the execute command.
+   -  1: Delete the saved configuration and then disconnect.
 
 AT+CWCREDADD
 ----------------
@@ -4057,7 +4053,7 @@ Query the configuration parameters of a SoftAP.
 
  .. code::
 
-    +CWSAP:<ssid>,"********",<channel>,<ecn>,<max conn>,<ssid hidden>
+    +CWSAP:<"ssid">,<"pwd">,<channel>,<ecn>,<max conn>,<ssid hidden>
 
     OK
 
@@ -4072,7 +4068,7 @@ Set the configuration of a SoftAP.
 
 ::
 
-    AT+CWSAP=<ssid>,<pwd>,<chl>,<ecn>[,<max conn>][,<ssid hidden>]
+    AT+CWSAP=<"ssid">,<"pwd">,<chl>,<ecn>[,<max conn>][,<ssid hidden>]
 
 **Response**
 
@@ -4084,17 +4080,19 @@ Set the configuration of a SoftAP.
 
 **Parameters**
 
--  **<ssid>**: string parameter showing SSID of the AP.
--  **<pwd>**: string parameter showing the password. Length: 8 ~ 64 bytes ASCII.
--  **<channel>**: channel ID.
+-  **<ssid>**: AP SSID, 1 to 32 bytes.
+-  **<pwd>**: Password field for a secured AP, 8 to 64 bytes. FHOST supports 8 to 63 byte WPA/WPA2 passphrases. For an open AP, use ``""`` or leave the field empty.
+-  **<channel>** specifies the SoftAP channel. Available channels depend on the device and country code. BL618DG FHOST firmware also supports SoftAP operation on permitted 5 GHz channels.
 -  **<ecn>**: encryption method; WEP isn't supported.
 
    -  0: OPEN
    -  2: WPA_PSK
    -  3: WPA2_PSK
-   -  4: WPA3_PSK
+   -  4: WPA_WPA2_PSK
+   -  6: WPA3_PSK
+   -  7: WPA2_WPA3_PSK
 
--  **[<max conn>]**: maximum number of stations that SoftAP can connect. Range: [1,4].
+-  **[<max conn>]** sets the maximum number of stations from 1 to the device limit. Omission uses the device limit.
 -  **[<ssid hidden>]**:
 
    -  0: broadcasting SSID (default).
@@ -4102,10 +4100,10 @@ Set the configuration of a SoftAP.
 
 .. note::
 
-    -  This command works only when AT+CWMODE=2 or AT+CWMODE=3.
-    -  The configuration changes will be saved in the easyflash area if AT+SYSSTORE=1.
-    -  The password is encrypted using AES-CBC before being stored in Flash for enhanced security.
-    -  The query command returns "********" for the password field instead of the actual password.
+    -  This command works only in ``AT+CWMODE=2`` or ``AT+CWMODE=3``. A successful update is saved to Flash when ``AT+SYSSTORE=1``.
+    -  Wi-Fi 4 and WL80211 firmware support authentication modes 0 and 3. WL80211 supports broadcast SSIDs only. Unsupported values return ``ERROR`` and retain the current SoftAP configuration.
+    -  The query returns the plaintext password, or ``""`` for an open AP. It reports the operating channel when available. In AP+STA mode the AP follows the connected STA's channel.
+    -  Updating a running SoftAP restarts it and disconnects its clients.
 
 AT+CWLIF
 --------
@@ -4214,7 +4212,9 @@ Query command
 
  .. code::
 
-  <state>
+    +CWDHCP:<state>
+
+    OK
 
 Set command
 ^^^^^^^^^^^
@@ -4244,10 +4244,11 @@ Enable/disable DHCP.
    -  0: disable
    -  1: enable
 
--  **<mode>**:
+-  **<mode>** is a bitmask from 1 through 7. The setting applies to the selected interfaces.
 
    -  Bit0: Station DHCP
    -  Bit1: SoftAP DHCP
+   -  Bit2: Ethernet DHCP. Setting this bit returns ``ERROR``. Queries report this bit as ``0``.
 
 -  **<state>**: the status of DHCP
 
@@ -4263,12 +4264,12 @@ Enable/disable DHCP.
 
 .. note::
 
-    -  The configuration changes will be saved in the easyflash area if AT+SYSSTORE=1.
-    -  This Set command correlates with the commands that set static IP, such as AT+CIPSTA and AT+CIPAP:
-
-    -  If DHCP is enabled, static IP address will be disabled;
-    -  If static IP address is enabled, DHCP will be disabled;
-    -  The last configuration overwrites the previous configuration.
+    -  If AT+SYSSTORE=1, changes are saved to nonvolatile storage. A save failure returns ERROR.
+    -  Station DHCP and the static IP set by AT+CIPSTA are mutually exclusive. The last setting takes effect.
+    -  SoftAP DHCP controls address assignment without changing the SoftAP IP address.
+    -  FHOST supports starting and stopping the DHCP client on a connected Station. Otherwise, the setting applies on the next connection.
+    -  WiFi4 and WL80211 support changing Station DHCP only while disconnected. Changing its state while connected returns ERROR.
+    -  A running SoftAP applies the DHCP server setting immediately. Otherwise, it applies on the next start.
 
 **Example**
 
@@ -4299,7 +4300,7 @@ Query command
 
  .. code::
 
-    +CWDHCPS=<lease time>,<start IP>,<end IP>
+    +CWDHCPS:<lease time>,<start IP>,<end IP>
 
     OK
 
@@ -4314,7 +4315,8 @@ Set the IP address range of the SoftAP DHCP server.
 
 ::
 
-    AT+CWDHCPS=<enable>,<lease time>,<start IP>,<end IP>
+    AT+CWDHCPS=0
+    AT+CWDHCPS=1,<lease time>,<"start IP">,<"end IP">
 
 **Response**
 
@@ -4328,18 +4330,22 @@ Set the IP address range of the SoftAP DHCP server.
 
 -  **<enable>**:
 
-   -  1: Enable DHCP server settings. The parameters below have to be set.
-   -  0: Disable DHCP server settings and use the default IP address range.
+   -  1: Customize the DHCP server configuration. All parameters below are required.
+   -  0: Restore the default lease time and IP address range, without additional parameters. This does not stop the DHCP server.
 
--  **<lease time>**: lease time. Unit: minute. Range [1,2880].
+-  **<lease time>** is the configured lease time in minutes. The range is 1 through 2880 and the default is 120. This value can be set and queried. The DHCP server uses its default lease duration.
 -  **<start IP>**: start IP address of the IP address range that can be obtained from SoftAP DHCP server.
 -  **<end IP>**: end IP address of the IP address range that can be obtained from SoftAP DHCP server.
 
 .. note::
 
-    -  The configuration changes will be saved in the easyflash area if AT+SYSSTORE=1.
-    -  This AT command works only when both SoftAP and DHCP server are enabled for devices.
-    -  The IP address should be in the same network segment as the IP address of SoftAP.
+    -  Configuration changes are saved in nonvolatile storage if AT+SYSSTORE=1.
+    -  Custom configuration requires SoftAP or Station+SoftAP mode. Settings can be saved while the DHCP server is disabled and used when it is enabled again. This command preserves the DHCP enable state, which is controlled by AT+CWDHCP.
+    -  Query returns FAIL when the DHCP server is disabled. Otherwise it returns the configured lease time and address range, without quotes around the IP addresses.
+    -  Only 255.255.255.0 (/24) subnets are supported. The pool must be in the SoftAP subnet and exclude the network, broadcast, and SoftAP addresses. The start address must precede the end address and its last octet must be greater than 1. The pool can contain up to 100 addresses.
+    -  The default pool depends on the SoftAP address. For a SoftAP address of ``192.168.4.1``, the default pool is ``192.168.4.2`` through ``192.168.4.101``.
+    -  When ``AT+CIPAP`` changes a /24 address, the device regenerates the default pool if the previous pool falls outside the new subnet or includes the new SoftAP address.
+    -  ``OK`` indicates that the configuration was accepted. Parameter parsing errors return ``ERROR``. Pool validation failures return ``FAIL``.
 
 **Example**
 
@@ -4379,7 +4385,7 @@ Set command
 
 .. note::
 
-   -  The configuration changes will be saved in the easyflash area.
+   -  When configuration storage is enabled, this setting is saved persistently regardless of AT+SYSSTORE.
 
 **Example**
 
@@ -4410,7 +4416,7 @@ Query the MAC address of the station.
 
  .. code::
 
-    +CIPSTAMAC:<mac>
+    +CIPSTAMAC:<"mac">
 
     OK
 
@@ -4425,7 +4431,7 @@ Set the MAC address of a station.
 
 ::
 
-    AT+CIPSTAMAC=<mac>
+    AT+CIPSTAMAC=<"mac">
 
 **Response**
 
@@ -4442,7 +4448,7 @@ Set the MAC address of a station.
 .. note::
 
     -  The configuration changes will be saved in the easyflash area if AT+SYSSTORE=1.
-    -  The MAC address of SoftAP is the same as Station, and when Station MAC is set, SoftAP's MAC will also be automatically updated.
+    -  Station and SoftAP MAC addresses are configured independently and cannot be the same.
     -  Bit 0 of the MAC address can't be 1. For example, a MAC address can be "1a:…" but not "15:…".
     -  FF:FF:FF:FF:FF:FF and 00:00:00:00:00:00 are invalid MAC address and can't be set.
 
@@ -4474,7 +4480,7 @@ Query the MAC address of the SoftAP.
 
  .. code::
 
-    +CIPAPMAC:<mac>
+    +CIPAPMAC:<"mac">
 
     OK
 
@@ -4489,7 +4495,7 @@ Set the MAC address of the SoftAP.
 
 ::
 
-    AT+CIPAPMAC=<mac>
+    AT+CIPAPMAC=<"mac">
 
 **Response**
 
@@ -4506,7 +4512,7 @@ Set the MAC address of the SoftAP.
 .. note::
 
     -  The configuration changes will be saved in the easyflash area if AT+SYSSTORE=1.
-    -  The MAC address of SoftAP is the same as Station, and when SoftAP MAC is set, Station's MAC will also be automatically updated.
+    -  Station and SoftAP MAC addresses are configured independently and cannot be the same.
     -  Bit 0 of the MAC address can't be 1. For example, a MAC address can be "18:…" but not "15:…".
     -  FF:FF:FF:FF:FF:FF and 00:00:00:00:00:00 are invalid MAC and can't be set.
 
@@ -4557,7 +4563,7 @@ Set the IPv4 address of the station (static IPv6 not supported).
 
 ::
 
-    AT+CIPSTA=<"ip">[,<"gateway">,<"netmask">,<"dns">]
+    AT+CIPSTA=<"ip">[,<"gateway">[,<"netmask">]]
 
 **Response**
 
@@ -4570,14 +4576,17 @@ Set the IPv4 address of the station (static IPv6 not supported).
 **Parameters**
 
 -  **<\"ip\">**: string parameter showing the IPv4 address of the station.
--  **<\"gateway\">**: gateway.
--  **<\"netmask\">**: netmask.
+-  **<\"gateway\">**: gateway. If omitted, the first three octets of the configured IP address are used with a final octet of 1.
+-  **<\"netmask\">**: netmask. If omitted or set to 0.0.0.0, 255.255.255.0 is used.
 -  **<”ipv6 addr”>**: string parameter showing the IPv6 address of the station.
 
 .. note::
 
     -  For the Query command, only when the station is connected to an AP or the static IP address is configured can its IP address be queried.
-    -  The configuration changes will be saved in the easyflash area if AT+SYSSTORE=1.
+    -  Addresses must contain four decimal IPv4 octets in the range 0–255, without multi-digit leading zeros. The IP address and an explicitly specified gateway cannot be 0.0.0.0 or 255.255.255.255.
+    -  Parameters must be supplied in order. Empty parameters and a fourth DNS parameter are not supported; use AT+CIPDNS to configure DNS.
+    -  The query omits DNS. When IPv6 is enabled and the interface is up, only the preferred link-local address and the first preferred global address are reported.
+    -  If AT+SYSSTORE=1, the IP configuration and DHCP state are saved persistently and restored after restart.
     -  The Set command correlates with the commands that set DHCP, such as AT+CWDHCP.
 
     -  If static IP address is enabled, DHCP will be disabled;
@@ -4616,6 +4625,8 @@ Query the IP address of the SoftAP.
     +CIPAP:ip:<"ip">
     +CIPAP:gateway:<"gateway">
     +CIPAP:netmask:<"netmask">
+    +CIPAP:ip6ll:<"ipv6 addr">
+    +CIPAP:ip6gl:<"ipv6 addr">
 
     OK
 
@@ -4630,7 +4641,7 @@ Set the IPv4 address of the SoftAP.
 
 ::
 
-    AT+CIPAP=<"ip">[,<"gateway">,<"netmask">]
+    AT+CIPAP=<"ip">[,<"gateway">[,<"netmask">]]
 
 **Response**
 
@@ -4648,12 +4659,13 @@ Set the IPv4 address of the SoftAP.
 
 .. note::
 
-    -  The configuration changes will be saved in the easyflash area if AT+SYSSTORE=1.
-    -  The Set command correlates with the commands that set DHCP, such as AT+CWDHCP.
-
-    -  If static IP address is enabled, DHCP will be disabled;
-    -  If DHCP is enabled, static IP address will be disabled;
-    -  The last configuration overwrites the previous configuration.
+    -  Configuration changes are saved across restarts when AT+SYSSTORE=1.
+    -  Parameters must be consecutive; empty fields are not supported. If gateway is omitted, it uses the first three octets of ip and a final octet of 1. If netmask is omitted or set to 0.0.0.0, it defaults to 255.255.255.0.
+    -  Addresses must contain four decimal octets from 0 to 255, without multi-digit leading zeros. ip and gateway cannot be 0.0.0.0 or 255.255.255.255.
+    -  New addresses take effect immediately while the SoftAP is running, without restarting it. Otherwise, the configuration is applied on the next start.
+    -  The DHCP server is temporarily stopped while the addresses change and then restored according to its configuration. A disabled DHCP server remains disabled.
+    -  With a new /24 mask, the pool is regenerated if the previous pool belongs to another subnet or includes the new SoftAP address. Otherwise, the range is retained. The lease time is preserved, and the pool is also saved when AT+SYSSTORE=1. Pending settings are updated even when the SoftAP is inactive or DHCP is disabled.
+    -  Queries return the actual interface addresses while the SoftAP is running, or the configured addresses otherwise. With IPv6 enabled, ip6ll and ip6gl are reported only when the corresponding addresses are available.
 
 **Example**
 
@@ -4755,7 +4767,7 @@ Query Wi-Fi country code information.
 
  .. code::
 
-    +CWCOUNTRY:<country_policy>,<country_code>
+    +CWCOUNTRY:<country_policy>,<"country_code">,<start_channel>,<total_channel_count>
 
     OK
 
@@ -4770,7 +4782,7 @@ Set the Wi-Fi country code information.
 
 ::
 
-    AT+ CWCOUNTRY=<country_policy>,<country_code>
+    AT+CWCOUNTRY=<country_policy>,<"country_code">,<start_channel>,<total_channel_count>
 
 **Response**
 
@@ -4785,20 +4797,26 @@ Set the Wi-Fi country code information.
 -  **<country_policy>**:
 
    -  0: will change the county code to be the same as the AP that the device is connected to.
-   -  1: the country code won't change, always be the one set by command.
+   -  1: always use the country code and channel range set by this command.
 
--  **<country_code>**: country code. Maximum length: 3 characters.
+-  **<country_code>**: country code containing two or three characters. The first two characters are used, and case is ignored.
+-  **<start_channel>**: starting channel, ranging from 1 to 14.
+-  **<total_channel_count>**: number of consecutive channels, at least 1. The ending channel (starting channel + channel count - 1) must not exceed 14.
 
 .. note::
 
    -  The configuration changes aren't saved in the flash.
+   -  The query returns the active country code and channel range.
+   -  The automatic policy selects the local channel configuration by the AP country code. Custom channel ranges advertised by the AP are not applied.
+   -  Up to five temporary configurations for country codes outside the predefined list are supported.
+   -  On Wi-Fi 6 devices using FHOST, a recognized country code selects its existing channel profile. The start channel and channel count define the 2.4 GHz range only when registering a new code. The command supplies no 5 GHz channels for a new code.
 
 **Example**
 
 ::
 
     AT+CWMODE=3
-    AT+CWCOUNTRY=1,"CN"
+    AT+CWCOUNTRY=1,"CN",1,13
 
 
 AT+CWMONITOR
@@ -4914,7 +4932,7 @@ Set the 802.11 b/g/n/ax protocol standard of station mode.
 
 **Parameters**
 
--  **<protocol>**:
+-  **<protocol>** is the 2.4 GHz protocol mask.
 
    - bit0: 802.11b protocol standard.
 
@@ -4922,12 +4940,13 @@ Set the 802.11 b/g/n/ax protocol standard of station mode.
 
    - bit2: 802.11n protocol standard.
 
-   - bit3: 802.11ax protocol standard.
+   - bit3: 802.11 LR. Setting this bit returns ``ERROR``.
 
+   - bit4: 802.11ax protocol standard.
 
 .. note::
 
-   -  It will only take effect on the next connection.
+   -  A successful setting takes effect on the next connection.
 
    -  By default, PHY mode is 802.11 b/g/n/ax mode.
 
@@ -5000,7 +5019,7 @@ Set the 802.11 b/g/n/ax protocol standard of softAP mode.
 
 **Parameters**
 
--  **<protocol>**:
+-  **<protocol>** is the 2.4 GHz protocol mask.
 
    - bit0: 802.11b protocol standard.
 
@@ -5008,7 +5027,9 @@ Set the 802.11 b/g/n/ax protocol standard of softAP mode.
 
    - bit2: 802.11n protocol standard.
 
-   - bit3: 802.11ax protocol standard.
+   - bit3: 802.11 LR. Setting this bit returns ``ERROR``.
+
+   - bit4: 802.11ax protocol standard.
 
 
 .. note::
@@ -5034,6 +5055,138 @@ Set the 802.11 b/g/n/ax protocol standard of softAP mode.
     ...
 
 
+AT+CWBANDWIDTH
+-------------------------
+Query/set the SoftAP bandwidth.
+
+Query command
+^^^^^^^^^^^^^
+
+::
+
+    AT+CWBANDWIDTH?
+
+**Response**
+
+::
+
+    +CWBANDWIDTH:1,<bandwidth_2ghz>,<bandwidth_5ghz>
+
+    OK
+
+Set command
+^^^^^^^^^^^
+
+::
+
+    AT+CWBANDWIDTH=<netif>,<bandwidth_2ghz>[,<bandwidth_5ghz>]
+
+**Response**
+
+::
+
+    OK
+
+Parameters
+^^^^^^^^^^
+
+- **<netif>** selects 0 (Station) or 1 (SoftAP). Setting Station bandwidth returns ``ERROR``.
+- **<bandwidth_2ghz>**, **<bandwidth_5ghz>**: Bandwidth configuration for each band.
+
+  - 0: Keep the current configuration when setting; unsupported band when querying.
+  - 1: 20 MHz.
+  - 2: 40 MHz.
+
+Notes
+^^^^^
+
+- This command requires the full Wi-Fi command set. Queries report the configured SoftAP bandwidth. Setting a nonzero bandwidth requires SoftAP support and SoftAP or Station+SoftAP mode.
+- FHOST defaults to the maximum supported bandwidth, up to 40 MHz. BL616/BL618 support 20 MHz and 40 MHz on 2.4 GHz. Wi-Fi 4 and WL80211 firmware support only 20 MHz on 2.4 GHz. Set unsupported bands to ``0``.
+- Setting 40 MHz requires firmware with HT40 enabled at Wi-Fi startup. The FHOST UART Wi-Fi example enables HT40 when the full Wi-Fi command set and SoftAP support are enabled.
+- Changing the bandwidth of a running SoftAP restarts it. Clients must reconnect.
+- When configuration storage is enabled and ``AT+SYSSTORE=1``, settings are saved to system storage and restored after reboot. Factory reset clears them.
+
+Example
+^^^^^^^
+
+::
+
+    AT+CWMODE=2
+    OK
+
+    AT+CWBANDWIDTH=1,2
+    OK
+
+    AT+CWBANDWIDTH?
+    +CWBANDWIDTH:1,2,0
+    OK
+
+
+AT+CWCONFIG
+-------------------------
+Query/set Wi-Fi inactivity time and listen interval.
+
+Query command
+^^^^^^^^^^^^^
+
+**Command**
+
+::
+
+    AT+CWCONFIG?
+
+**Response**
+
+::
+
+    +CWCONFIG:<ap_inactive_time>,<sta_inactive_time>,<listen_interval>
+
+    OK
+
+Set command
+^^^^^^^^^^^
+
+**Command**
+
+::
+
+    AT+CWCONFIG=[<ap_inactive_time>][,<sta_inactive_time>][,<listen_interval>]
+
+**Response**
+
+::
+
+    OK
+
+**Parameters**
+
+- **<ap_inactive_time>** is the SoftAP client inactivity timeout in seconds. The range is 10 through 3600 and the default is 300. FHOST firmware with SoftAP support provides this setting. Other firmware returns ``0`` on query and ``ERROR`` on set.
+- **<sta_inactive_time>** is the configured Station timeout for missing router beacons in seconds. The range is 3 through 600 and the default is 6. This value can be set and queried. The device uses its default disconnection timeout.
+- **<listen_interval>** is the Station listen interval in router beacon periods. The default is 3. Wi-Fi 4 and WL80211 support 1 through 100. FHOST supports 1 through 20.
+
+**Notes**
+
+- Requires the full Wi-Fi command set. Setting the listen interval also requires Station support.
+- Empty parameters retain their current settings. A value outside the device's supported range causes the command to return ``ERROR``.
+- Changing the client timeout of a running SoftAP restarts it. Clients must reconnect.
+- The listen interval takes effect on the next Station connection. ``AT+CWJAP`` and ``AT+CWJAPS`` use the current interval. An interval specified with ``AT+CWJAP`` updates the same setting.
+- When configuration storage is enabled and ``AT+SYSSTORE=1``, settings are saved to system configuration and restored after reboot. Restoring factory settings clears them.
+
+**Example**
+
+::
+
+    AT+CWCONFIG?
+    +CWCONFIG:300,6,3
+    OK
+
+    AT+CWCONFIG=600,,5
+    OK
+
+    AT+CWCONFIG=,6
+    OK
+
+
 AT+WPS
 -------------------------
 Enable the WPS function
@@ -5049,7 +5202,8 @@ Enable the WPS function.
 
 ::
 
-    AT+WPS=<enable>[,<auth floor>]
+    AT+WPS=1[,<auth floor>]
+    AT+WPS=0
 
 **Response**
 
@@ -5065,9 +5219,9 @@ Enable the WPS function.
 
    - 1: Enable WPS (Wi-Fi Protected Setup) that uses PBC (Push Button Configuration) mode.
 
-   - 0: Disable WPS that uses PBC mode.
+   - 0: Cancel WPS pairing in progress and preserve an established station connection.
 
--  **<auth floor>**:
+-  **<auth floor>**: Minimum authentication mode for pairing. The current firmware supports values 0 to 4.
 
    - 0: Auth open (Default).
 
@@ -5413,145 +5567,6 @@ Example
     OK
 
 
-AT+CSIDMASTART
--------------------------------------
-Function: Start CSI (Channel State Information) DMA capture on one buffer
-
-Set command
-^^^^^^^^^^^
-
-**Function**
-
-Arm a CSI DMA buffer to capture per-packet channel estimation data from a
-target peer. The first start also creates the CSI worker task that prints
-the decoded ``CSI: ...`` reports.
-
-.. note::
-
-   -  CSI data is only produced while the device is in monitor (sniffer) mode
-      and a frame whose source MAC matches ``<mac>`` is received on the
-      monitored channel. After ``AT+CSIDMASTART``, enter monitor mode with
-      `AT+CWMONITOR`_ on the channel of the target peer; otherwise no
-      ``+CSIDMA:`` report is ever emitted (the command returning ``OK`` only
-      means the buffer was configured, not that data has been captured).
-   -  When using CSI capture, pass ``<output>=0`` to ``AT+CWMONITOR`` to
-      suppress the raw hex ``+CWMONITOR`` data output — only ``+CSIDMA:``
-      reports are needed. Example: ``AT+CWMONITOR=1,11,,,0``.
-   -  Set ``<mac>`` to the MAC address (BSSID) of an AP/router that is actively
-      transmitting on the monitored channel, so that there is real traffic to
-      capture.
-   -  Currently only 802.11g legacy mode is supported.
-
-**Command**
-
-::
-
-    AT+CSIDMASTART=<mac>[,<buf>][,<mode>][,<ts>][,<interval>][,<ready>]
-
-**Response**
-
-.. container:: screenoutput
-
- .. code::
-
-    OK
-
-    +CSIDMA:<timestamp>, <port>, <mac>, <rssi>, <noise>, <cfo>, <agc>, <format>, <rate>, <mcs>, <beamformed>, <smoothing>, <nsts>, <nsc>, <csi data...>
-    ...
-
-**Parameters**
-
--  **<mac>**: Target peer MAC address, format ``"00:11:22:33:44:55"`` (mandatory).
--  **<buf>**: Buffer index, range 0 ~ 5.
--  **<mode>**: CSI mode (only honored on full-feature builds, otherwise forced to 0).
-
-   -  0: legacy LTF
-   -  1: HT LTF
-   -  2: auto
-
--  **<ts>**: Time control mode (only honored on full-feature builds, otherwise forced to 2).
-
-   -  0: off
-   -  1: one-shot
-   -  2: periodical
-   -  3: FTM trigger
-
--  **<interval>**: Trigger timestamp / interval in milliseconds.
--  **<ready>**: Buffer ready policy after the ISR.
-
-   -  0: keep the buffer pending; DMA will not overwrite it until it is marked ready again.
-   -  1: always mark the buffer ready after the ISR (recommended).
-
-**Example**
-
-::
-
-    // 1. Find the BSSID and channel of the target AP (e.g. by AT+CWJAP?)
-    //    +CWJAP:"ssid","b0:7f:b9:ff:73:6e",11,-45,0
-    // 2. Arm the capture against the AP BSSID
-    AT+CSIDMASTART="b0:7f:b9:ff:73:6e",0
-
-    OK
-
-    // 3. Enter monitor mode on the AP channel to receive its frames
-    //    (output=0 suppresses +CWMONITOR hex dumps; only +CSIDMA is needed)
-    AT+CWMONITOR=1,11,,,0
-
-    OK
-
-    // 4. CSI reports are reported on the AT channel as the AP transmits
-    +CSIDMA:12345678, 0, b0:7f:b9:ff:73:6e, -45, -92, ...
-    ...
-
-
-AT+CSIDMASTOP
--------------------------------------
-Function: Stop CSI DMA capture and release resources
-
-Execute command
-^^^^^^^^^^^^^^^
-
-**Function**
-
-Stop all CSI DMA buffers. When the last active buffer is stopped, the CSI
-worker task is torn down.
-
-**Command**
-
-::
-
-    AT+CSIDMASTOP
-
-**Response**
-
-::
-
-    OK
-
-Set command
-^^^^^^^^^^^
-
-**Function**
-
-Stop a single CSI DMA buffer.
-
-**Command**
-
-::
-
-    AT+CSIDMASTOP=<buf>
-
-**Response**
-
-::
-
-    OK
-
-**Parameters**
-
--  **<buf>**: Buffer index to stop, range 0 ~ 5.
-
-
 ===========================
 TCP/IP AT commands
 ===========================
@@ -5585,6 +5600,8 @@ TCP/IP AT commands
     +-------------------------+-----------------------------------------------------------------------------------------------------------+
     | `AT+CIPCLOSE`_          | Close TCP/UDP/SSL connection                                                                              |
     +-------------------------+-----------------------------------------------------------------------------------------------------------+
+    | `AT+CIPCONNPERSIST`_    | Query/set TCP/SSL connection persistence                                                                  |
+    +-------------------------+-----------------------------------------------------------------------------------------------------------+
     | `AT+CIPSEND`_           | Send data in the normal transmission mode or Wi-Fi passthrough mode                                       |
     +-------------------------+-----------------------------------------------------------------------------------------------------------+
     | `AT+CIPSENDL`_          | Send long data in parallel in the normal transmission mode                                                |
@@ -5596,6 +5613,8 @@ TCP/IP AT commands
     | `AT+CIPDINFO`_          | Set "+IPD" message mode                                                                                   |
     +-------------------------+-----------------------------------------------------------------------------------------------------------+
     | `AT+CIPMUX`_            | Enable/disable the multiple connections mode                                                              |
+    +-------------------------+-----------------------------------------------------------------------------------------------------------+
+    | `AT+CIPMODE`_           | Query/set the transmission mode                                                                           |
     +-------------------------+-----------------------------------------------------------------------------------------------------------+
     | `AT+CIPSERVER`_         | Delete/create a TCP/SSL server                                                                            |
     +-------------------------+-----------------------------------------------------------------------------------------------------------+
@@ -5613,6 +5632,8 @@ TCP/IP AT commands
     +-------------------------+-----------------------------------------------------------------------------------------------------------+
     | `AT+CIPRECONNINTV`_     | Query/set the TCP/UDP/SSL reconnection interval for the Wi-Fi passthrough mode                            |
     +-------------------------+-----------------------------------------------------------------------------------------------------------+
+    | `AT+CIPRECVTYPE`_       | Query/set the receiving mode per connection                                                               |
+    +-------------------------+-----------------------------------------------------------------------------------------------------------+
     | `AT+CIPRECVMODE`_       | Query/set socket receiving mode                                                                           |
     +-------------------------+-----------------------------------------------------------------------------------------------------------+
     | `AT+CIPRECVDATA`_       | Obtain socket data in passive receiving mode                                                              |
@@ -5626,6 +5647,10 @@ TCP/IP AT commands
     | `AT+CWEVT`_             | Turn on or off the event message notification prefixed with +CW.                                          |
     +-------------------------+-----------------------------------------------------------------------------------------------------------+
     | `AT+CIPSSLCCONF`_       | Query/set SSL Clients.                                                                                    |
+    +-------------------------+-----------------------------------------------------------------------------------------------------------+
+    | `AT+CIPSSLCCIPHER`_     | Query/set SSL client cipher suites                                                                        |
+    +-------------------------+-----------------------------------------------------------------------------------------------------------+
+    | `AT+CIPSSLCCN`_         | Query/set the SSL client certificate verification name                                                    |
     +-------------------------+-----------------------------------------------------------------------------------------------------------+
     | `AT+CIPSSLSCONF`_       | Query/set SSL Server.                                                                                     |
     +-------------------------+-----------------------------------------------------------------------------------------------------------+
@@ -5704,6 +5729,12 @@ Enable/disable IPv6 network.
    - 0: disable IPv6 network.
    - 1: enable IPv6 network.
 
+.. note::
+
+    - Enabling IPv6 requires firmware support. Otherwise the command returns ``ERROR``.
+    - For Wi-Fi, this command configures the station interface. The query reports the switch state. Use AT+CIFSR to check the addresses assigned to the interface.
+    - With configuration storage enabled, AT+SYSSTORE=1 saves the switch for the next boot.
+
 
 AT+CIFSR
 -----------------------------------------------------------------------
@@ -5728,6 +5759,7 @@ Execute command
     // AT+CWMODE=2
     +CIFSR:APIP,<"APIP">
     +CIFSR:APIP6LL,<"APIP6LL">
+    +CIFSR:APIP6GL,<"APIP6GL">
     +CIFSR:APMAC,<"APMAC">
 
     // STA mode
@@ -5742,12 +5774,18 @@ Execute command
 **Parameters**
 
 - **<\"APIP\">**: IPv4 address of Wi-Fi softAP interface
-- **<”APIP6GL”>**: Global IPv6 address of Wi-Fi softAP interface
+- **<"APIP6LL">**: Link-local IPv6 address of the Wi-Fi softAP interface.
+- **<"APIP6GL">**: Global IPv6 address of the Wi-Fi softAP interface.
 - **<\"APMAC\">**: MAC address of Wi-Fi softAP interface
 - **<\"STAIP\">**: IPv4 address of Wi-Fi station interface
 - **<”STAIP6LL”>**: Link local IPv6 address of Wi-Fi station interface
 - **<”STAIP6GL”>**: Global IPv6 address of Wi-Fi station interface
 - **<\"STAMAC\">**: MAC address of Wi-Fi station interface
+
+.. note::
+
+    - AP and STA output depends on the Wi-Fi mode and available interfaces.
+    - IPv6 output requires AT+CIPV6=1 and a valid address of that type on the interface. Unavailable address lines are omitted.
 
 AT+CIPDOMAIN
 ------------------------------------------------------
@@ -5760,7 +5798,7 @@ Set command
 
 ::
 
-    AT+CIPDOMAIN=<"domain name">[,<ip network>]
+    AT+CIPDOMAIN=<"domain name">[,<ip network>][,<timeout>][,<show_all_ip>]
 
 **Response**
 
@@ -5781,6 +5819,13 @@ Set command
    - 2: resolve IPv4 address only
    - 3: resolve IPv6 address only
 
+-  **<timeout>**: resolution timeout in milliseconds, from 0 to 60000. Default: 0, which uses the default DNS retry policy. A nonzero value limits the entire query, including retries and IPv6 fallback.
+-  **<show_all_ip>**: whether to output multiple resolved addresses. Default: 0.
+
+   - 0: output the first address
+   - 1: output distinct addresses, one ``+CIPDOMAIN`` line per address, followed by one ``OK``. Query the DNS server again on every invocation. The firmware setting ``CONFIG_AT_CIPDOMAIN_MAX_IP`` sets the maximum number of results, which defaults to four.
+
+-  IPv4 preference falls back to IPv6 only if IPv4 resolution fails; results from both address families are not combined. Enable IPv6 with ``AT+CIPV6=1`` before querying IPv6 addresses.
 -  **<\"IP address\">**: the resolved IPv4 address or IPv6 address.
 
 **Example**
@@ -5797,16 +5842,15 @@ Set command
     // Domain Name Resolution Function for IPv6 address only
     AT+CIPDOMAIN="www.google.com",3
 
+    // Resolve and output multiple IPv4 addresses within 5 seconds
+    AT+CIPDOMAIN="www.google.com",2,5000,1
+
 AT+CIPDNS
-------------------------------------------------------
-Function: Set/query the current DNS server information.
+-----------------------------------------------------------------------
+Function: Query/set the current DNS servers.
 
 Query command
-^^^^^^^^^^^^^^^
-
-**Function**
-
-Query the current DNS server information.
+^^^^^^^^^^^^^
 
 **Command**
 
@@ -5820,16 +5864,12 @@ Query the current DNS server information.
 
  .. code::
 
-    +CIPDNS:<enable>[,<"DNS IP1">][,<"DNS IP2">][,<"DNS IP3">]
+    +CIPDNS:<enable>,<"DNS IP1">,<"DNS IP2">,<"DNS IP3">
 
     OK
 
 Set command
 ^^^^^^^^^^^
-
-**Function**
-
-Set DNS server information.
 
 **Command**
 
@@ -5845,42 +5885,29 @@ Set DNS server information.
 
     OK
 
-or
-
-.. container:: screenoutput
-
- .. code::
-
-    ERROR
-
 **Parameters**
 
--  **<enable>**: the domain name.
+-  **<enable>**: DNS configuration mode.
 
-   - 0: Enable automatic DNS server settings from DHCP. Only when the station completes the DHCP process, the DNS server of the station could be updated.
-   - 1: Enable manual DNS server settings. If you don't set a value for <DNS IPx>, it will use 208.67.222.222 and 8.8.8.8 by default.
+   - 0: Restore the three default DNS servers and allow subsequent DHCP updates. Do not supply DNS address arguments in this mode.
+   - 1: Use manual DNS settings without DHCP overwriting them. Each omitted slot uses its corresponding default address.
 
--  **<”DNS IP1”>**: the first DNS server IP address. For the Set command, this parameter only works when you set <enable> to 1, i.e. enable manual DNS settings. If you set <enable> to 1 and a value for this parameter, the AT firmware will return this parameter as the current DNS setting when you run the Query command.
-
--  **<”DNS IP2”>**: the second DNS server IP address. For the Set command, this parameter only works when you set <enable> to 1, i.e. enable manual DNS settings. If you set <enable> to 1 and a value for this parameter, the AT firmware will return this parameter as the current DNS setting when you run the Query command.
-
--  **<”DNS IP3”>**: the third DNS server IP address. For the Set command, this parameter only works when you set <enable> to 1, i.e. enable manual DNS settings. If you set <enable> to 1 and a value for this parameter, the AT firmware will return this parameter as the current DNS setting when you run the Query command.
-
+-  **<"DNS IP1">**: IPv4 or IPv6 address of the first DNS server. Default: 208.67.222.222.
+-  **<"DNS IP2">**: IPv4 or IPv6 address of the second DNS server. Default: 114.114.114.114.
+-  **<"DNS IP3">**: IPv4 or IPv6 address of the third DNS server. Default: 8.8.8.8.
 
 .. note::
 
-    -   The configuration changes will be saved in the NVS area if AT+SYSSTORE=1.
-    -   The three parameters can't be set to the same server.
-    -   When <enable> is set to 1, the DNS server may change according to the configuration of the router which the device is connected to.
-
+    - DNS addresses must be distinct and nonzero. IPv6 addresses require IPv6 firmware support.
+    - The query always returns all three current DNS addresses.
+    - AT+SYSSTORE=1 saves this configuration.
 
 **Example**
 
 ::
 
     AT+CIPDNS=0
-    AT+CIPDNS=1,"114.114.114.114"
-
+    AT+CIPDNS=1,"1.1.1.1"
 
 AT+MDNS
 ------------------------------------------------------
@@ -5888,45 +5915,9 @@ Function: Start/stop mDNS service advertising or query a LAN mDNS service.
 
 .. note::
 
-    The current implementation supports service advertising and PTR service
-    discovery. Direct A/AAAA, SRV-only, and TXT-only query types are not
-    supported. The option is disabled by default to keep the default firmware
-    footprint small.
-
-Query command
-^^^^^^^^^^^^^^^
-
-**Function**
-
-Query the current mDNS advertising state.
-
-**Command**
-
-::
-
-    AT+MDNS?
-
-**Response**
-
-When mDNS advertising is stopped, AT returns:
-
-.. container:: screenoutput
-
- .. code::
-
-    +MDNS:0
-
-    OK
-
-When mDNS advertising is running, AT returns:
-
-.. container:: screenoutput
-
- .. code::
-
-    +MDNS:1,<"hostname">,<"service type">,<port>,<"instance">,<"proto">
-
-    OK
+    Service advertising and PTR, TXT, SRV, A and AAAA queries use available
+    Wi-Fi station, SoftAP and Ethernet interfaces. The supported protocols are
+    ``_tcp`` and ``_udp``. The command requires ``CONFIG_AT_MDNS_ENABLE``, which is disabled by default.
 
 Set command
 ^^^^^^^^^^^
@@ -5957,23 +5948,25 @@ Start or stop mDNS service advertising.
 - **<port>**: Service port, range 1 ~ 65535.
 - **<"instance">**: Optional service instance name. If omitted, the hostname is used.
 - **<"proto">**: Optional service protocol. Supported values are ``"_tcp"`` and ``"_udp"``. Default: ``"_tcp"``.
-- **<txt number>**: Optional TXT item count, range 1 ~ 5. Each item is configured by a following ``<"key">,<"value">`` pair.
+- **<txt number>**: Optional TXT item count, range 1 ~ 20. Each item is configured by a following ``<"key">,<"value">`` pair.
 
 Set command for service query
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 **Function**
 
-Query PTR records for an mDNS service on the LAN. The command uses the native
-lwIP ``mdns_search_service()`` API, so only query type ``0`` (PTR) is supported.
-If the mDNS response packet also contains SRV, TXT, A, or AAAA additional
-records, AT parses and outputs those records in the same result block.
+Query PTR, TXT, SRV, A or AAAA records on the LAN. PTR queries also resolve
+service SRV, TXT and address records. Combined queries collect both record
+types and return when the maximum number of complete results is reached or
+the query timeout expires.
 
 **Command**
 
 ::
 
     AT+MDNS=2,0,<"service type">,<"proto">[,<timeout ms>][,<max results>]
+    AT+MDNS=2,<type>,<"instance">,<"service type">,<"proto">[,<timeout ms>][,<max results>]
+    AT+MDNS=2,<type>,<"hostname">[,<timeout ms>][,<max results>]
 
 **Response**
 
@@ -5996,14 +5989,26 @@ AT returns one or more records, followed by ``OK``:
 
 **Parameters**
 
-- **<type>**: Query type. Only ``0`` (PTR) is supported. Other query types return ``ERROR``.
-- **<"service type">**: Service type, such as ``"_http"``. The maximum length is 63 bytes.
+- **<type>**: Query type: ``0`` PTR, ``1`` TXT, ``2`` SRV, ``3`` TXT + SRV, ``4`` A, ``5`` AAAA, ``6`` A + AAAA. The second command form accepts types 1 ~ 3; the third accepts types 4 ~ 6.
+- **<"instance">**: Service instance name.
+- **<"hostname">**: Host name without ``.local``.
+- **<"service type">**: Service type, such as ``"_http"``.
 - **<"proto">**: Service protocol. Supported values are ``"_tcp"`` and ``"_udp"``.
 - **<timeout ms>**: Optional query timeout in milliseconds, range 1000 ~ 180000. Default: 5000.
 - **<max results>**: Optional maximum number of returned result blocks, range 1 ~ 255. Default: 1.
 - **<data_len>**: Length of the following result block, including line endings.
-- **<netif>**: Network interface. ``1``: Wi-Fi Station, ``2``: Wi-Fi SoftAP, ``3``: Ethernet.
-- **<ip_type>**: IP address type. ``0``: IPv4, ``1``: IPv6.
+- **<netif>**: Interface that received the response. ``1`` is Wi-Fi Station, ``2`` is SoftAP, and ``3`` is Ethernet.
+- **<ip_type>**: Response transport address type. ``0``: IPv4, ``1``: IPv6. This is independent of the queried record type.
+
+The command keeps the first 64 bytes of each query name. Each DNS label uses
+the first 63 bytes in the transmitted packet. Advertised names accept up to
+63 bytes.
+
+Each advertised ``key=value`` item is limited to 63 bytes, with up to 20 items.
+The command remains limited to 256 bytes in total. Query results store up to
+20 TXT items of 63 bytes each and four addresses per address family. AAAA
+queries require IPv6 support in the firmware. Only received fields related
+to the query are returned. A query with no results returns ``ERROR``.
 
 **Example**
 
@@ -6012,111 +6017,15 @@ AT returns one or more records, followed by ``OK``:
     AT+CWMODE=1
     AT+CWJAP="SSID","password"
     AT+MDNS=1,"at-mdns","_http",80,"web","_tcp",1,"path","/"
-    AT+MDNS?
     AT+MDNS=2,0,"_http","_tcp",5000,4
+    AT+MDNS=2,3,"web","_http","_tcp",5000,1
+    AT+MDNS=2,6,"at-mdns",5000,1
     AT+MDNS=0
-
-**Usage example**
-
-The station must already be connected to the same LAN as the peer
-device that publishes or discovers mDNS services.
-
-Verify service advertising:
-
-::
-
-    AT+MDNS=0
-    AT+MDNS?
-    AT+MDNS=1,"at-mdns-ci","_atmdns",43211,"ci-at-device","_tcp",1,"version","v1"
-    AT+MDNS?
-
-Expected key responses:
-
-.. container:: screenoutput
-
- .. code::
-
-    +MDNS:0
-
-    OK
-    +MDNS:1,"at-mdns-ci","_atmdns",43211,"ci-at-device","_tcp"
-
-    OK
-
-On the PC, run:
-
-::
-
-    avahi-browse -r -t _atmdns._tcp
-
-Expected key output:
-
-.. container:: screenoutput
-
- .. code::
-
-    + <interface> IPv4 ci-at-device _atmdns._tcp local
-    = <interface> IPv4 ci-at-device _atmdns._tcp local
-       hostname = [at-mdns-ci.local]
-       address = [<device-ipv4>]
-       port = [43211]
-       txt = ["version=v1"]
-
-Stop service advertising after the PC can discover it:
-
-::
-
-    AT+MDNS=0
-    AT+MDNS?
-
-Expected key responses:
-
-.. container:: screenoutput
-
- .. code::
-
-    OK
-    +MDNS:0
-
-    OK
-
-Verify PTR query. On the PC, publish an mDNS service:
-
-::
-
-    avahi-publish -s ci-publisher _atmdns._tcp 43212 version=v2
-
-Run:
-
-::
-
-    AT+MDNS=2,0,"_atmdns","_tcp",10000,1
-
-Expected key response:
-
-.. container:: screenoutput
-
- .. code::
-
-    +MDNS:<data_len>,
-    IF=1
-    IP=0
-    PTR=ci-publisher
-    SRV=<pc-hostname>.local:43212
-    TXT=version=v2
-    A=<pc-ipv4>
-
-    OK
-
-The SRV, TXT, A, and AAAA lines depend on the records included in the received
-mDNS response packet. A successful PTR query must return ``PTR=ci-publisher``
-and ``OK``. If ``<max results>`` is greater than the number of services found,
-AT returns the collected results after ``<timeout ms>`` expires.
 
 
 AT+CIPSTATE
 ----------------------------------------------------------------------------------------
-Function: Obtain the TCP/UDP/SSL connection information.
+Function: Obtain the TCP/UDP/SSL connection information. Each established connection is reported on a separate line in ascending connection ID order.
 
 Query command
 ^^^^^^^^^^^^^^^
@@ -6149,9 +6058,9 @@ When there is no connection, AT returns:
 
 **Parameters**
 
--  **<link ID>**: ID of the connection (0~4), used for multiple connections.
+-  **<link ID>**: ID of the connection (0~4). Single-connection mode reports ID 0; multiple-connection mode reports all established connections.
 -  **<\"type\">**: string parameter showing the type of transmission: "TCP", "TCPv6", "UDP", "UDPv6", "SSL", or "SSLv6".
--  **<\"remote IP\">**: string parameter showing the remote IPv4 address.
+-  **<\"remote IP\">**: string parameter showing the remote IPv4 or IPv6 address.
 -  **<remote port>**: the remote port number.
 -  **<local port>**: the local port number.
 -  **<tetype>**:
@@ -6184,18 +6093,17 @@ This command needs to be used when there is no connection with this ID; otherwis
 
  .. code::
 
-    +CIPRECVBUF
-
     OK
 
 **Parameters**
 
 -  **<linkid>**: ID of the connection (0~4), used for multiple connections.
--  **<size>**: Set the size of the buffer, unit bytes.
+-  **<size>**: Buffer size in bytes. The value must be positive. The requested size plus 10240 bytes must fit in the available heap when setting it.
 
 .. note::
 
-  - The receive buffer holds data from the remote peer; if the incoming payload exceeds its configured size, excess bytes are dropped.
+  - This extension configures socket SO_RCVBUF. The SDK lwIP TCP_WND setting still controls the TCP flow-control window.
+    A full TCP/SSL window applies backpressure; UDP may drop packets.
 
 
 Query command
@@ -6214,7 +6122,7 @@ Query command
 **Response**
 
 
-Returns the buffer size for the specified link ID. The default buffer size is 4096 bytes.
+Returns the socket buffer setting for the specified link ID. The default setting is 5760 bytes.
 
 .. container:: screenoutput
 
@@ -6229,8 +6137,8 @@ AT+CIPSTART
 --------------------------------------------------------------------------------------------
 Function: Establish TCP connection, UDP transmission, or SSL connection.
 
-Establish TCP connection
-^^^^^^^^^^^^^^^^^^^^^^^^
+Establish connection
+^^^^^^^^^^^^^^^^^^^^
 
 Set command
 """"""""""""
@@ -6239,11 +6147,17 @@ Set command
 
 ::
 
-    // Single connection (AT+CIPMUX=0):
-    AT+CIPSTART=<"type">,<"remote host">,<remote port>[,<local_port>][,<mode>][,<keep_alive>][,<"local IP">][,<timeout>]
+    // TCP/TCPv6/SSL/SSLv6, single connection (AT+CIPMUX=0):
+    AT+CIPSTART=<"type">,<"remote host">,<remote port>[,<keep_alive>][,<"local IP">][,<timeout>]
 
-    // Multiple Connections (AT+CIPMUX=1):
-    AT+CIPSTART=<link ID>,<"type">,<"remote host">,<remote port>[,<local_port>][,<mode>][,<keep_alive>][,<"local IP">][,<timeout>]
+    // TCP/TCPv6/SSL/SSLv6, multiple connections (AT+CIPMUX=1):
+    AT+CIPSTART=<link ID>,<"type">,<"remote host">,<remote port>[,<keep_alive>][,<"local IP">][,<timeout>]
+
+    // UDP/UDPv6, single connection (AT+CIPMUX=0):
+    AT+CIPSTART=<"type">,<"remote host">,<remote port>[,<local port>][,<mode>][,<"local IP">][,<timeout>]
+
+    // UDP/UDPv6, multiple connections (AT+CIPMUX=1):
+    AT+CIPSTART=<link ID>,<"type">,<"remote host">,<remote port>[,<local port>][,<mode>][,<"local IP">][,<timeout>]
 
 **Response**
 
@@ -6253,7 +6167,7 @@ For single connection, it returns:
 
  .. code::
 
-    +CIP:CONNECTED
+    CONNECT
 
     OK
 
@@ -6263,33 +6177,40 @@ For multiple connections, it returns:
 
  .. code::
 
-    +CIP:<link ID>,CONNECTED
+    <link ID>,CONNECT
 
     OK
 
 **Parameters**
 
 -  **<link ID>**: ID of network connection (0~4), used for multiple connections.
--  **<\"type\">**: string parameter showing the type of transmission: "TCP","TCPv6","UDP","UDPv6","SSL","SSLv6". Default: "TCP".
--  **<\"remote host\">**: IPv4/IPv6 address,  or domain name of remote host. The maximum length is 64 bytes. If you need to use a domain name and the length of the domain name exceeds 64 bytes, use the AT+CIPDOMAIN command to obtain the IP address corresponding to the domain name, and then use the IP address to establish a connection.
--  **<remote port>**: the remote port number.
--  **<local port>**: Available only for UDP/UDPv6, bound local address.
--  **<mode>**: Available only for UDP/UDPv6, reserved, default is 0. This parameter is reserved for future use and currently has no effect. It may be used in future firmware to select advanced UDP behaviors, but for now, you can ignore it.
+-  **<\"type\">**: string parameter showing the type of transmission: "TCP","TCPv6","UDP","UDPv6","SSL","SSLv6". This parameter is required.
+-  **<\"remote host\">**: IPv4/IPv6 address or domain name of the remote host. Maximum length: 64 bytes. For longer names, resolve the name with AT+CIPDOMAIN and connect to the resulting IP address.
+-  **<remote port>**: the remote port number. Range: [1,65535].
+-  **<local port>**: UDP/UDPv6 local port. Range: [0,65535]. Default: 0, which automatically selects a local port.
+-  **<mode>**: UDP/UDPv6 remote endpoint update mode. Default: 0.
+
+   - 0: keep the configured remote address and port.
+   - 1: update the remote address and port once when data is received from a different endpoint.
+   - 2: update the remote address and port whenever data is received.
+
 -  **<keep_alive>**: It configures the `SO_KEEPALIVE <https://man7.org/linux/man-pages/man7/socket.7.html#SO_KEEPALIVE>`__ option for socket. Unit: second.
 
    - Range: [0,7200].
 
-     - 0: disable keep-alive function (default).
+     - 0: Disable TCP/SSL keep-alive.
      - 1 ~ 7200: enable keep-alive function. `TCP_KEEPIDLE <https://man7.org/linux/man-pages/man7/tcp.7.html#TCP_KEEPIDLE>`_ value is **<keep_alive>**, `TCP_KEEPINTVL <https://man7.org/linux/man-pages/man7/tcp.7.html#TCP_KEEPINTVL>`_ value is 1, and `TCP_KEEPCNT <https://man7.org/linux/man-pages/man7/tcp.7.html#TCP_KEEPCNT>`_ value is 3.
 
-   - This parameter of this command is the same as the ``<keep_alive>`` parameter of AT+CIPTCPOPT command. It always takes the value set later by either of the two commands. If it's omitted or not set, the last configured value is used by default.
+   - This parameter applies to TCP/SSL only. If omitted, use the link's last AT+CIPTCPOPT or AT+CIPSTART keep-alive setting. An explicit value also updates AT+CIPTCPOPT.
 
--  **<\"local IP\">**: the local IPv4 address or IPv6 address that the connection binds. This parameter is useful when you are using multiple network interfaces or multiple IP addresses. By default, it's disabled. If you want to use it, you should specify it first. Null is also valid.
-
--  **<timeout>**: Command timeout. Unit: milliseconds. Default value: 10000. Range: [0,20000]. When set to 0, the command timeout depends on the network and lwIP protocol stack; when set to a non-zero value, the command will return within the specified timeout.
+-  **<"local IP">**: Optional local IPv4/IPv6 address to bind. It must use the same address family as the remote address; the stack checks address availability. An empty string lets the stack choose the local address.
+-  **<timeout>**: Connection timeout in milliseconds. Default: 0. Range: [0,60000]. A value of 0 uses the network stack timeout. DNS resolution, TCP connection, and the SSL handshake share a nonzero timeout. For UDP, it bounds DNS resolution.
 
 .. note::
 
+    -   Connection notifications must be enabled with AT+CIPEVT=1. The responses above use the normal notification format; AT+SYSMSG can select detailed ``+LINK_CONN`` notifications.
+    - With AT+SYSLOG=1, a connection failure with a socket error code reports ``+ERRNO:<errno>`` before ``ERROR``.
+    -   Optional parameters keep their positions. Use consecutive commas to omit an intermediate parameter. UDP passthrough requires mode 0.
     -   To establish a TCP connection based on an IPv6 network, do as follows:
 
         -   Make sure that the AP supports IPv6
@@ -6306,19 +6227,29 @@ For multiple connections, it returns:
 ::
 
     AT+CIPSTART="TCP","192.168.101.110",1000
-    AT+CIPSTART="TCP","192.168.101.110",2500,60
-    AT+CIPSTART="TCP","192.168.101.110",1000,,"192.168.101.100"
-    AT+CIPSTART="TCPv6","test-ipv6.com",80
-    AT+CIPSTART="TCPv6","fe80::860d:8eff:fe9d:cd90",1000,,"fe80::411c:1fdb:22a6:4d24"
+    AT+CIPSTART="TCP","192.168.101.110",2500,60,,60000
+    AT+CIPSTART="UDP","192.168.101.110",1000,1001,0,,60000
+    AT+CIPSTART="SSL","192.168.101.110",443,0,,60000
+    AT+CIPSTART="TCPv6","fe80::860d:8eff:fe9d:cd90",1000
 
-Query command
-""""""""""""""
+Use `AT+CIPSTATE`_ to query established connections.
+
+AT+CIPSTARTEX
+--------------------------------------------------------------------------------------------------------------------------------
+Function: Establish TCP connection, UDP transmission, or SSL connection with an automatically assigned ID.
+
+Set command
+^^^^^^^^^^^
 
 **Command**
 
 ::
 
-    AT+CIPSTART?
+    // TCP/TCPv6/SSL/SSLv6, single or multiple connections
+    AT+CIPSTARTEX=<"type">,<"remote host">,<remote port>[,<keep_alive>][,<"local IP">][,<timeout>]
+
+    // UDP/UDPv6, single or multiple connections
+    AT+CIPSTARTEX=<"type">,<"remote host">,<remote port>[,<local port>][,<mode>][,<"local IP">][,<timeout>]
 
 **Response**
 
@@ -6328,27 +6259,40 @@ For single connection, it returns:
 
  .. code::
 
-    +CIPSTART:<link ID>,<"type">,<"ip">,<remote_port>,<local_port>,<tetype>
+    CONNECT
+
+    OK
+
+For multiple connections, it returns:
+
+.. container:: screenoutput
+
+ .. code::
+
+    <link ID>,CONNECT
 
     OK
 
 **Parameters**
 
--  **<link ID>**: ID of the connection (0~4), used for multiple connections.
--  **<\"type\">**: string parameter showing the type of transmission: "TCP", "TCPv6", "UDP", "UDPv6", "SSL", or "SSLv6".
--  **<\"remote IP\">**: string parameter showing the remote IPv4 address.
--  **<remote port>**: the remote port number.
--  **<local port>**: the local port number.
--  **<tetype>**:
+-  **<link ID>**: Automatically assigned connection ID. Single-connection mode uses ID 0. Multiple-connection mode selects the lowest available ID; a closed connection ID can be reused.
+-  Other parameters have the same definitions as `AT+CIPSTART`_. UDP/UDPv6 does not include a keep-alive parameter. The timeout defaults to 0 and ranges from 0 to 60000 milliseconds.
 
-    -  0: the device runs as a client (created by AT+CIPSTART).
-    -  1: the device runs as a server (created by AT+CIPSERVER or remote connection). If a remote client connects to the server, a socket is dedicated to it. Querying AT+CIPSTART? for such a socket (link_ID) will return <tetype> = 1, even though it was not created by CIPSTART.
+.. note::
 
-AT+CIPSTARTEX
---------------------------------------------------------------------------------------------------------------------------------
-Function: Establish TCP connection, UDP transmission, or SSL connection with an Automatically Assigned ID.
+    - No connection ID is included in the command, including in multiple-connection mode (AT+CIPMUX=1).
+    - If no connection ID is available, ERROR is returned.
+    - Query the assigned connection information with `AT+CIPSTATE`_. This command does not support a query form.
+    - Connection notification settings, IPv6 requirements and SSL settings are the same as for `AT+CIPSTART`_.
 
-This command is similar to AT+CIPSTART except that you don't need to assign an ID by yourself in multiple connections mode (AT+CIPMUX=1). The system will assign an ID to the new connection automatically.
+**Example**
+
+::
+
+    AT+CIPMUX=1
+    AT+CIPSTARTEX="TCP","192.168.101.110",1000,60,,60000
+    AT+CIPSTARTEX="UDP","192.168.101.110",1000,1001,0,,60000
+    AT+CIPSTATE?
 
 [Data Mode Only] +++ : Exit from Data Mode
 -------------------------------------------------------------------
@@ -6371,7 +6315,7 @@ Exit from Data Mode and enter the Command Mode.
 
     -  This special execution command consists of three identical ``+`` characters (0x2b ASCII), and no CR-LF appends to the command tail.
     -  Make sure there is more than 20 ms interval before the first ``+`` character, more than 20 ms interval after the third ``+`` character, less than 20 ms interval among the three ``+`` characters. Otherwise, the ``+`` characters will be sent out as normal data.
-    -  This command returns no reply.
+    -  Exiting network passthrough reports ``+QUITT``; cancelling AT+CIPSENDL returns ``SEND CANCELLED``.
     -  Please wait for at least one second before sending the next AT command.
 
 AT+CIPTCPOPT
@@ -6383,7 +6327,7 @@ Query command
 
 **Function**
 
-Query current socket options.
+Query all five connection settings in ID order, one line per ID, in both single-connection and multiple-connection modes.
 
 **Command**
 
@@ -6452,7 +6396,7 @@ or
      - 0: disable keep-alive function (default).
      - 1 ~ 7200: enable keep-alive function. `TCP_KEEPIDLE <https://man7.org/linux/man-pages/man7/tcp.7.html#TCP_KEEPIDLE>`_ value is **<keepalive>**, `TCP_KEEPINTVL <https://man7.org/linux/man-pages/man7/tcp.7.html#TCP_KEEPINTVL>`_ value is 1, and `TCP_KEEPCNT <https://man7.org/linux/man-pages/man7/tcp.7.html#TCP_KEEPCNT>`_ value is 3.
 
-   - This parameter of this command is the same as the ``<keepalive>`` parameter of AT+CIPTCPOPT command. It always takes the value set later by either of the two commands. If it's omitted or not set, the last configured value is used by default.
+   - This setting is shared with ``<keep_alive>`` in AT+CIPSTART; the last explicit value takes effect. Omitted values retain the previous setting. TCP/SSL client profiles in AT+SAVETRANSLINK also share link 0's keep-alive setting.
      Setting a low keepalive value in low-power mode will result in increased power consumption.
 
 .. note::
@@ -6460,7 +6404,7 @@ or
     -  Before configuring these socket options, make sure you fully understand the function of them and the possible impact after configuration.
     -  The SO_LINGER option isn't recommended to be set to a large value. For example, if you set SO_LINGER value to 60, then AT+CIPCLOSE command will block for 60 seconds if the device can't receive TCP FIN packet from the remote TCP peer due to network issues, so the device is unable to respond to any other AT commands. Therefore, it's recommended to keep the default value of the SO_LINGER option.
     -  The TCP_NODELAY option is used for situations with small throughput but high real-time requirements. If this option is enabled, LwIP will speed up TCP transmission, but in a poor network environment, the throughput will be reduced due to retransmission. Therefore, it's recommended to keep the default value of the TCP_NODELAY option.
-    -  The SO_SNDTIMEO option is used for situations where the keepalive parameter isn't configured in AT+CIPSTART command. After this option is configured, AT+CIPSEND , AT+CIPSENDL , and AT+CIPSENDEX commands will exit within this timeout, regardless of whether data are sent successfully or not. Here, SO_SNDTIMEO is recommended to be set to 5 ~ 10 seconds.
+    - SO_SNDTIMEO limits socket send waits. It does not limit serial input waits or an entire AT+CIPSENDL transfer and does not require disabling keep-alive. AT+SYSSTORE=1 saves socket options. Settings apply to existing and future TCP/SSL connections, including connections accepted by a server.
     -  The SO_KEEPALIVE option is used for actively and regularly detecting whether the connection is disconnected. It's generally recommended to configure this option when AT is used as a TCP server. After this option is configured, additional network bandwidth will be cost. Recommended value of SO_KEEPALIVE should be not less than 60 seconds. Setting a low keepalive value in low-power mode will result in increased power consumption.
 
 
@@ -6516,6 +6460,73 @@ Close TCP/UDP/SSL connection in the single connection mode.
 
 -  **<link ID>**: ID of the connection that you want to close. If you set it to 5, all connections will be closed.
 
+**Notes**
+
+- When a connection closes, single-connection mode reports ``CLOSED`` and multiple-connection mode reports
+  ``<link_id>,CLOSED``.
+- ``OK`` means that the specified connections have closed. When connection status reporting is enabled,
+  the close events are reported before ``OK``.
+- If waiting for closure times out, the command returns ``ERROR``. Submitted close requests continue to run.
+
+AT+CIPCONNPERSIST
+-----------------------------------------------------------------------
+Function: Query/set TCP/SSL connection persistence.
+
+Query command
+^^^^^^^^^^^^^
+
+**Command**
+
+::
+
+    AT+CIPCONNPERSIST?
+
+**Response**
+
+.. container:: screenoutput
+
+ .. code::
+
+    +CIPCONNPERSIST:<persist_link>[,<persist_link>...]
+
+    OK
+
+Set command
+^^^^^^^^^^^
+
+**Command**
+
+::
+
+    // Single connection: (AT+CIPMUX=0)
+    AT+CIPCONNPERSIST=<persist_link>
+
+    // Multiple connections: (AT+CIPMUX=1)
+    AT+CIPCONNPERSIST=<link ID>,<persist_link>
+
+**Response**
+
+.. container:: screenoutput
+
+ .. code::
+
+    OK
+
+**Parameters**
+
+-  **<link ID>**: Connection ID, from 0 through 4. Multiple-connection mode configures one link; 5 does not select all links.
+-  **<persist_link>**: Connection persistence. Default: 0.
+
+   - 0: Actively close TCP/SSL connections when their network interface stops, disconnects, or loses the IP address used by the connection.
+   - 1: Leave connection state handling to the protocol stack after those interface events.
+
+.. note::
+
+    - The query returns one value in single-connection mode or five values in connection-ID order in multiple-connection mode.
+    - This setting does not control UDP or replace the passthrough reconnection mechanism configured by AT+CIPRECONNINTV.
+    - Settings apply to the current runtime only. Persistence does not prevent remote closure or protocol-stack timeouts.
+
+
 AT+CIPSEND
 -----------------------------------------------------------------------------------------------------------------
 Function: Send data in the normal transmission mode or Wi-Fi passthrough mode
@@ -6525,7 +6536,7 @@ Set command
 
 **Function**
 
-Set the data length to be sent in the normal transmission mode. AT+CIPSEND returns error if <length> is bigger than 6144. If the number of bytes sent by the host exceeds the declared <length>, the excess portion will be discarded. If the length of data you need to send exceeds 6144 bytes, please use the AT+CIPSENDL command.
+Set the data length to be sent in the normal transmission mode. The length range is [1,8192] bytes. For larger payloads, use AT+CIPSENDL.
 
 **Command**
 
@@ -6552,7 +6563,7 @@ Set the data length to be sent in the normal transmission mode. AT+CIPSEND retur
 
 This response indicates that AT is ready for receiving serial data. You should enter the data, and when the data length reaches the ``<length>`` value, the transmission of data starts.
 
-If the connection can't be established or is disrupted during data transmission, the system returns:
+Invalid parameters or an unestablished connection return the following before accepting serial data:
 
 .. container:: screenoutput
 
@@ -6566,7 +6577,16 @@ If the data has been successfully sent to the protocol stack (It doesn't mean th
 
  .. code::
 
+    Recv <length> bytes
     SEND OK
+
+A socket send failure after accepting serial data returns:
+
+.. container:: screenoutput
+
+ .. code::
+
+    SEND FAIL
 
 Execute command
 ^^^^^^^^^^^^^^^
@@ -6598,18 +6618,18 @@ or
 
     ERROR
 
-Enter the Wi-Fi Passthrough Mode. This command can only be used for a single connection in the Wi-Fi Passthrough Mode.
+Enter the Wi-Fi passthrough mode. This command requires an established connection, AT+CIPMUX=0, AT+CIPMODE=1, and active receiving. For UDP passthrough, the UDP mode parameter of AT+CIPSTART must be 0.
 
 **Parameters**
 
 -  **<link ID>**: ID of the connection (0~4), for multiple connections.
--  **<length>**: data length. Maximum: 6144 bytes.
--  **<\"remote host\">**: IPv4 address, or domain name of remote host. It can be set in UDP transmission.
--  **<remote port>**: the remote port number.
+-  **<length>**: data length. Range: [1,8192] bytes.
+-  **<"remote host">**: IPv4 address, IPv6 address, or domain name of the remote host, for UDP transmission.
+-  **<remote port>**: Remote port, from 1 through 65535. Set it together with the remote host.
 
 .. note::
 
-    - You can use AT+CIPTCPOPT command to configure socket options for each TCP connection. For example, setting <so_sndtimeo> to 5000 will enable TCP send operation to return results within 5 seconds, regardless of success or failure. This can save the time that the MCU waits for AT command response.
+    - SO_SNDTIMEO in AT+CIPTCPOPT limits TCP/SSL socket send waits, excluding serial input waits and the total command duration.
 
 AT+CIPSENDL
 --------------------------------------------------------------------------------------------------
@@ -6620,39 +6640,7 @@ Set command
 
 **Function**
 
-In normal transmission mode, set the length of data to be sent, then transmit the data to the remote host. AT+CIPSEND does not allow setting a length parameter exceeding 6144, whereas AT+CIPSENDL can be set up to 2^16 - 1. However, it is important to note that data must still be sent in 6144-byte chunks; otherwise, memory corruption may occur.
-
-The difference in command sequence between the two is:
-
-AT+CIPSEND needs to be called repeatedly. For example, when sending 15000 bytes:
-
-::
-
-    AT+CIPSEND=6144
-
-    6144 bytes
-
-    AT+CIPSEND=6144
-    SEND OK
-
-    6144 bytes
-
-    AT+CIPSEND=2712
-    SEND OK
-
-    2712 bytes
-    SEND OK
-
-With AT+CIPSENDL, the process can be simplified to:
-
-::
-
-    AT+CIPSENDL=15000
-
-    6144 bytes
-    6144 bytes
-    2712 bytes
-    SEND OK
+In normal transmission mode, set the length of data to be sent, then transmit the data to the remote host. AT+CIPSEND accepts up to 8192 bytes per command. For longer transfers, use AT+CIPSENDL; its length range is listed below.
 
 **Command**
 
@@ -6716,44 +6704,31 @@ When the connection is disconnected, you can send +++ command to cancel the tran
 **Parameters**
 
 -  **<link ID>**: ID of the connection (0~4), for multiple connections.
--  **<length>**: data length. Maximum: 2 :sup:`31` - 1 bytes.
--  **<\"remote host\">**: IPv4 address, or domain name of remote host. It can be set in UDP transmission.
--  **<remote port>**: the remote port number.
+-  **<length>**: data length. Range: [1, 2 :sup:`31` - 1] bytes.
+-  **<\"remote host\">**: IPv4 address, IPv6 address, or domain name of the remote host. It can be set in UDP transmission.
+-  **<remote port>**: remote port number. Range: [1,65535]. Set it together with the remote host.
 -  **<had sent len>**: the length of data successfully sent to the underlying protocol stack.
 -  **<port recv len>**: data length received by AT command port.
 
 .. note::
 
+    - This command requires normal transmission mode (``AT+CIPMODE=0``) and an established connection. For UDP, first establish the connection with AT+CIPSTART.
+    - A final ``+CIPSENDL:<had sent len>,<port recv len>`` report gives the actual lengths before sending finishes, even when the total length is smaller than the report interval.
+    - When fewer than three input bytes remain, ``+++`` is treated as normal data.
     - It's recommended to use UART flow control, because if the UART receives data at a faster rate than the network sends, data loss may occur.
-    - You can use AT+CIPTCPOPT command to configure socket options for each TCP connection. For example, setting <so_sndtimeo> to 5000 will enable TCP send operation to return results within 5 seconds, regardless of success or failure. This can save the time that the MCU waits for AT command response.
+    - SO_SNDTIMEO in AT+CIPTCPOPT limits TCP/SSL socket send waits, excluding serial input waits and the total command duration.
 
-Example
-^^^^^^^^
+**Example**
 
 ::
 
-    AT+CIPSENDL=24000
-
-    >5000-bytes
-
-    >5000-bytes
-
-    >5000-bytes
-
-    >5000-bytes
-
-    >5000-bytes
-
+    AT+CIPSENDL=15000
+    OK
+    >
+    // Input exactly 15000 bytes
+    ...
+    +CIPSENDL:15000,15000
     SEND OK
-
-    //Last 1000 bytes (5*5000-24000) will be dropped because exceeding the <length>=24000
-    AT+CIPSENDL=24000
-
-    >7000-bytes  (no guarantee that it works, data in the chunk is not droped above 6144, memory can get corrupted and chip get stuck)
-    >7000-bytes  (no guarantee that it works, data in the chunk is not droped above 6144, memory can get corrupted and chip get stuck)
-    >7000-bytes  (no guarantee that it works, data in the chunk is not droped above 6144, memory can get corrupted and chip get stuck)
-    >3000-bytes
-
 
 AT+CIPSENDLCFG
 ------------------------------------------------------------------------------------------------------
@@ -6806,8 +6781,9 @@ Set the configuration of AT+CIPSENDL.
 **Parameters**
 
 -  **<report size>**: report block size for AT+CIPSENDL. Default: 1024. Range: [100,2 :sup:`20`]. For example, set ``<report size>`` to 100, ``<had sent len>`` report sequence in the response of AT+CIPSENDL will be (100, 200, 300, 400, ...). The final ``<had sent len>`` report is always equal to the data length that had been sent out.
--  **<transmit size>**: transmit block size of AT+CIPSENDL. It specifies the size of the data block sent to the underlying protocol stack. Default: 1536. If the data received by the device reaches or exceeds ``<transmit size>`` bytes, the data will be immediately sent in chunks of ``<transmit size>`` bytes. Otherwise, it will wait for 20 milliseconds before being sent.
-   The 20ms delay is added for short data to optimize throughput and avoid excessive fragmentation. When small amounts of data arrive, the module waits briefly to see if more data will follow, allowing it to combine multiple small packets into a larger one. This reduces network overhead and improves efficiency. (This parameter does not affect the behavior of the Host).
+-  **<transmit size>**: transmit block size of AT+CIPSENDL. It specifies the size of the data block sent to the underlying protocol stack. Default: 2920. Range: [100,2920]. In the UART example, data is sent immediately in blocks of ``<transmit size>`` bytes when enough data has been received. Smaller amounts wait for 20 milliseconds by default. AT+TRANSINTVL configures the wait. Any final partial block is sent as soon as the requested total length arrives.
+
+If ``<transmit size>`` is omitted, the current block size is retained. Any remaining data is sent immediately when the specified total length has been received.
 
 .. note::
 
@@ -6817,30 +6793,21 @@ Set the configuration of AT+CIPSENDL.
 Example
 ^^^^^^^^
 
-- if chunks are shorter then ``<report size>`` +CIPSENDL will report each time ``<report size>`` is reached.
-
-- if chunks are bigger then ``<report size>`` some +CIPSENDL be skip.
+- Progress is reported at each ``<report size>`` boundary, followed by the actual final length if it is not a multiple of the report interval.
 
 ::
 
-    AT+CIPSENDLCFG=3000,1536
+    AT+CIPSENDLCFG=100,100
 
-    AT+CIPSENDL=14000
+    AT+CIPSENDL=250
 
-    >5000-bytes
-
-    +CIPSENDL:3000,5000
-
-    >5000-bytes
-
-    +CIPSENDL:9000,10000   //``<had sent len>`` multiple of 3000, and 6000 is skip in such case, only the last multiple (9000) is reported
-
-    >3000-bytes
-
-    +CIPSENDL:12000,13000
-
-    >1000-bytes
-
+    >
+    // Send 100 bytes
+    +CIPSENDL:100,100
+    // Send another 100 bytes
+    +CIPSENDL:200,200
+    // Send the last 50 bytes
+    +CIPSENDL:250,250
     SEND OK
 
 AT+CIPSENDEX
@@ -6852,7 +6819,7 @@ Set command
 
 **Function**
 
-Set the data length to be send in the normal transmission mode or use ``\0`` (0x5c, 0x30 ASCII) to trigger data transmission. Do not exceed 6144 bytes in a single transmission, as this may cause the AT module to crash.
+Set the data length to be sent in the normal transmission mode, or use ``\0`` (ASCII 0x5c, 0x30) to trigger data transmission before the specified length is reached. The length range is [1,8192] bytes.
 
 The differences from AT+CIPSEND are as follows:
 
@@ -6867,8 +6834,7 @@ The differences from AT+CIPSEND are as follows:
     AT+CIPSENDEX=2000
 
     20 bytes
-    \0       //Here, the transmission has already been triggered, and subsequently sent data will be ignored.
-    n bytes
+    \0       //Trigger transmission of the 20 bytes already received.
 
 **Command**
 
@@ -6893,9 +6859,9 @@ The differences from AT+CIPSEND are as follows:
 
     >
 
-This response indicates that AT is ready for receiving data. You should enter the data of designated length. When the data length reaches the ``<length>`` value, or when the string ``\0`` appears in the data, the transmission starts.
+This response indicates that AT is ready to receive data. Transmission starts when the data length after escape processing reaches ``<length>``, or when the terminator ``\0`` is received.
 
-If the connection can't be established or gets disconnected during transmission, the system returns:
+If the parameters are invalid or the connection has not been established, the system returns:
 
 .. container:: screenoutput
 
@@ -6909,22 +6875,32 @@ If the data has been successfully sent to the protocol stack (It doesn't mean th
 
  .. code::
 
-    Recv <length> bytes
+    Recv <actual length> bytes
     SEND OK
+
+If sending fails, the system returns:
+
+.. container:: screenoutput
+
+ .. code::
+
+    SEND FAIL
 
 **Parameters**
 
 -  **<link ID>**: ID of the connection (0~4), for multiple connections.
--  **<length>**: data length. Maximum: 6144 bytes.
--  **<\"remote host\">**: IPv4 address, or domain name of remote host. It can be set in UDP transmission.
--  **<remote port>**: remote port can be set in UDP transmission.
+-  **<length>**: data length after escape processing. Range: [1,8192] bytes.
+-  **<\"remote host\">**: IPv4 address, IPv6 address, or domain name of the remote host. It can be set in UDP transmission.
+-  **<remote port>**: remote port for UDP transmission. Range: [1,65535].
+-  **<actual length>**: number of bytes actually sent, excluding the terminator. It can be less than ``<length>`` when transmission is triggered early.
 
 .. note::
 
-    - When the requirement of data length is met, or when the string ``\0`` (0x5c, 0x30 in ASCII) appears, the transmission of data starts. Go back to the normal command mode and wait for the next AT command.
+    - This command requires normal transmission mode (``AT+CIPMODE=0``) and an established connection. For UDP, first establish the connection with AT+CIPSTART.
+    - Transmission starts when the required data length is reached or the terminator ``\0`` (ASCII 0x5c, 0x30) is received. After sending finishes, AT returns to command mode and waits for the next AT command.
     - If the data contains the ``\<any>``, it means that drop backslash symbol and only use ``<any>`` character.
     - When sending ``\0``, please use a backslash to escape it as ``\\0``.
-    - You can use AT+CIPTCPOPT command to configure socket options for each TCP connection. For example, setting <so_sndtimeo> to 5000 will enable TCP send operation to return results within 5 seconds, regardless of success or failure. This can save the time that the MCU waits for AT command response.
+    - SO_SNDTIMEO in AT+CIPTCPOPT limits TCP/SSL socket send waits, excluding serial input waits and the total command duration.
 
 AT+CIPDINFO
 ------------------------------------------------------
@@ -6980,8 +6956,10 @@ Set command
 
 -  **<mode>**:
 
-   -  0: doesn't show the remote host and port in "+IPD" messages.
-   -  1: show the remote host and port in "+IPD" messages.
+   -  0: omit the remote host and port from active "+IPD" and "+CIPRECVDATA" messages.
+   -  1: include the remote host and port in active "+IPD" and "+CIPRECVDATA" messages.
+
+Passive "+IPD" notifications contain only the link ID (when enabled) and length, regardless of this setting.
 
 **Example**
 
@@ -7047,6 +7025,7 @@ Set the connection type.
 .. note::
 
     -  This mode can only be changed after all connections are disconnected.
+    -  Set AT+CIPMODE=0 before enabling multiple connections.
     -  If you want to set the single connection mode when the TCP/SSL server is running, you should delete the server first. (AT+CIPSERVER=0).
 
 **Example**
@@ -7057,6 +7036,67 @@ Set the connection type.
 
     AT+CIPMUX=1
 
+
+AT+CIPMODE
+----------------------------------------------------------------
+Function: Query/set the transmission mode.
+
+Query command
+^^^^^^^^^^^^^
+
+**Command**
+
+::
+
+    AT+CIPMODE?
+
+**Response**
+
+::
+
+    +CIPMODE:<mode>
+
+    OK
+
+Set command
+^^^^^^^^^^^
+
+**Command**
+
+::
+
+    AT+CIPMODE=<mode>
+
+**Response**
+
+::
+
+    OK
+
+**Parameters**
+
+- **<mode>**: Transmission mode. Default: 0.
+
+  - 0: Normal transmission mode. Received network data includes a +IPD header.
+  - 1: Passthrough receiving mode. Received network data is output unchanged while the serial port still accepts AT commands. Execute AT+CIPSEND to start passthrough sending and receiving.
+
+.. note::
+
+    - This setting is not saved to flash. Use AT+SAVETRANSLINK to configure automatic connection and passthrough on power-up.
+    - Passthrough receiving mode requires a single connection (AT+CIPMUX=0) and active receiving. It can be selected before establishing the connection.
+    - Bluetooth LE cannot be used in network passthrough mode.
+    - TCP and SSL client connections and UDP transmission are supported, including their IPv6 variants. For UDP, the remote host and port must remain fixed: the UDP mode parameter of AT+CIPSTART or AT+CIPSTARTEX must be 0.
+    - The fixed-length forms of AT+CIPSEND, AT+CIPSENDL and AT+CIPSENDEX are unavailable in passthrough receiving mode. Execute AT+CIPSEND without parameters to start passthrough sending.
+    - After +++ exits passthrough sending, passthrough receiving remains enabled. Send AT+CIPMODE=0 to restore normal transmission mode.
+
+**Example**
+
+::
+
+    AT+CIPMUX=0
+    AT+CIPMODE=1
+    AT+CIPSTART="TCP","192.168.1.100",8080
+    AT+CIPSEND
 
 AT+CIPSERVER
 --------------------------------------------------------------
@@ -7081,7 +7121,7 @@ Query the TCP/SSL server status.
 
  .. code::
 
-    +CIPSERVER:<mode>[,<port>,<"type">][,<CA enable>][,<keepalive>]
+    +CIPSERVER:<mode>[,<port>,<"type">,<CA enable>,<netif>]
 
     OK
 
@@ -7092,7 +7132,7 @@ Set command
 
 ::
 
-    AT+CIPSERVER=<mode>[,<param2>][,<"type">][,<CA enable>][,<keepalive>]
+    AT+CIPSERVER=<mode>[,<param2>][,<"type">][,<CA enable>][,<netif>]
 
 **Response**
 
@@ -7115,28 +7155,31 @@ Set command
    - If ``<mode>`` is 0, ``<param2>`` represents whether the server closes all connections. Default: 0.
 
        - 0: shut down the server and keep existing connections.
-       - 1: shut down the server and close all connections.
+       - 1: shut down the server and all connections accepted by it; outgoing client connections are preserved.
 
 -  **<\"type\">**: server type: "TCP", "TCPv6", "SSL", or "SSLv6". Default: "TCP".
 
--  **<CA enable>**: This parameter is not currently in use.
+-  **<CA enable>**: Whether the SSL server verifies client certificates. Default: 0.
 
--  **<keepalive>**: It configures the `SO_KEEPALIVE <https://man7.org/linux/man-pages/man7/socket.7.html#SO_KEEPALIVE>`__ option for socket. Unit: second.
+   - 0: do not verify client certificates.
+   - 1: verify client certificates using the configured CA certificate. Incoming connections fail if no valid CA certificate is configured.
 
-   - Range: [0,7200].
+-  **<netif>**: Network interface on which the server listens. Default: 0.
 
-     - 0: disable keep-alive function (default).
-     - 1 ~ 7200: enable keep-alive function. `TCP_KEEPIDLE <https://man7.org/linux/man-pages/man7/tcp.7.html#TCP_KEEPIDLE>`_ value is **<keepalive>**, `TCP_KEEPINTVL <https://man7.org/linux/man-pages/man7/tcp.7.html#TCP_KEEPINTVL>`_ value is 1, and `TCP_KEEPCNT <https://man7.org/linux/man-pages/man7/tcp.7.html#TCP_KEEPCNT>`_ value is 3.
-
-   - This parameter of this command is the same as the ``<keepalive>`` parameter of AT+CIPTCPOPT command. It always takes the value set later by either of the two commands. If it's omitted or not set, the last configured value is used by default.
-     Setting a low keepalive value in low-power mode will result in increased power consumption.
+   - 0: all network interfaces.
+   - 1: Wi-Fi Station interface.
+   - 2: Wi-Fi SoftAP interface.
+   - 3: Ethernet interface.
 
 .. note::
 
     -  A TCP/SSL server can only be created when multiple connections are activated (AT+CIPMUX=1).
     -  A server monitor will be created automatically when the server is created. Only one server can be created at most.
     -  When a client is connected to the server, it will take up one connection and be assigned an ID.
-    -  Parameters ``<\"type\">`` and ``<CA enable>`` must be omitted when delete a server.
+    -  Before creating an IPv6 server, set AT+CIPV6=1 and obtain an IPv6 address.
+    -  The selected network interface must exist; otherwise, the command returns ERROR.
+    -  Deletion accepts only ``<mode>`` and optional ``<param2>``.
+    - Deletion returns ``OK`` after the listener and any requested connections have closed. With AT+SYSLOG=1, creation failures with a socket error code report ``+ERRNO:<errno>`` and ``ERROR``.
 
 **Example**
 
@@ -7203,7 +7246,7 @@ Set the maximum number of clients allowed to connect to the TCP/SSL server.
 
 **Parameters**
 
--  **<num>**: the maximum number of clients allowed to connect to the TCP/SSL server. Range: [1,5]. For how to change the upper limit of this range, please refer to the description of the ``<link ID>`` parameter of the AT+CIPSTART command.
+-  **<num>**: Maximum number of clients accepted by the TCP/SSL server, from 1 through 5. Default: 5.
 
 .. note::
 
@@ -7267,13 +7310,14 @@ Set the local TCP/SSL server timeout.
 
 **Parameters**
 
--  **<time>**: local TCP/SSL server timeout. Unit: second. Range: [0,7200].
+-  **<time>**: local TCP/SSL server timeout. Unit: second. Range: [0,7200]. Initial value: 0.
 
 .. note::
 
     -  When a TCP/SSL client doesn't communicate with the server within the ``<time>`` value, the server will terminate this connection.
-    -  If you set ``<time>`` to 0, the connection will never timeout. This configuration isn't recommended.
-    -  When the client initiates a communication with the server or the server initiate a communication with the client within the set time, the timer will restart. After the timeout expires, the client is closed.
+    -  A value of 0 disables the server idle timeout.
+    -  Successful sending or receiving restarts the idle time for that connection. Activity on one connection does not extend the idle timeout of another.
+    -  Changes apply to existing and new server connections. The idle duration is measured from the last communication. Connections created by AT+CIPSTART or AT+CIPSTARTEX are not affected.
     -  Setting this parameter while in low-power mode will lead to increased power draw.
 
 **Example**
@@ -7281,24 +7325,48 @@ Set the local TCP/SSL server timeout.
 ::
 
     AT+CIPMUX=1
-    AT+CIPSERVER=1,1001
     AT+CIPSTO=10
+    AT+CIPSERVER=1,1001
+    AT+CIPSTO?
+
+    // Disable the idle timeout for existing and new server connections
+    AT+CIPSTO=0
 
 AT+SAVETRANSLINK
-----------------------------------------------------------------------------------------------------
-Function: Set whether to enter Wi-Fi passthrough mode on power-up.
+-----------------------------------------------------------------------
+Function: Configure network passthrough on power-up.
 
-For TCP/SSL single connection
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-Set command
-""""""""""""""
+Disable passthrough on power-up
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 **Command**
 
 ::
 
-    AT+SAVETRANSLINK=<mode>,<"remote host">,<remote port>[,<"type">,<keep alive>,<retry count>]
+    AT+SAVETRANSLINK=0
+
+**Response**
+
+.. container:: screenoutput
+
+ .. code::
+
+    OK
+
+.. note::
+
+    - All modes share one boot profile. A new profile replaces the previous one. This command always writes nonvolatile storage, independently of AT+SYSSTORE, and takes effect after reboot.
+    - Mode 0 clears the boot profile without closing an existing connection. First send +++ to leave current data mode; use AT+CIPMODE=0 when normal network receiving is also required.
+    - Network modes require a usable network interface. For Wi-Fi station mode, save the connection settings and enable automatic connection on power-up.
+
+For TCP/SSL client connections
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+**Command**
+
+::
+
+    AT+SAVETRANSLINK=1,<"remote host">,<remote port>[,<"type">][,<keep_alive>]
 
 **Response**
 
@@ -7310,51 +7378,25 @@ Set command
 
 **Parameters**
 
--  **<mode>**:
-
-   -  0: the device won't enter Wi-Fi passthrough mode on power-up.
-   -  1: the device will enter Wi-Fi passthrough mode on power-up.
-
--  **<\"remote host\">**: string parameter showing the IPv4 address or domain name of remote host.
--  **<remote port>**: the remote port number.
--  **<\"type\">**: string parameter showing the type of transmission: "TCP", "TCPv6", "SSL", or "SSLv6". Default: "TCP".
--  **<keep alive>**: TCP keep-alive interval. Default: 0.
--  **<retry count>**: After power on, the number of retries for connecting to the remote host. Exceeding this count will cause exit from Passthrough Mode. Default value: 10, Range: [1, 255]
-
-   -  0: disable the keep-alive function.
-   -  1 ~ 7200: detection interval. Unit: second.
+-  **<"remote host">**: IPv4 address, IPv6 address, or domain name of the remote host. Maximum: 64 bytes.
+-  **<remote port>**: Stored remote port, from 0 through 65535. Use a valid nonzero port to establish a connection.
+-  **<"type">**: TCP, TCPv6, SSL, or SSLv6. Default: TCP.
+-  **<keep_alive>**: Keep-alive interval in seconds, from 0 through 7200. Set 0 to disable it. If omitted, use link 0's current AT+CIPTCPOPT keep-alive value.
 
 .. note::
 
-    -  This command will save the Wi-Fi Passthrough Mode configuration in the easyflash area. If ``<mode>`` is set to 1, the device will enter the Wi-Fi Passthrough Mode in any subsequent power cycles. The configuration will take effect after the device reboots.
-    -  This command is only allowed to run in active receiving mode, and will forcibly switch to active receiving mode after the next reset.
-    -  As long as the remote host and port are valid, the configuration will be saved in flash.
-    - There are **two alternative methods** to completely exit Wi‑Fi Passthrough Mode:
-        1. **Normal method:**
-           Use ``+++`` to exit Passthrough Mode, then run ``AT+SAVETRANSLINK=0`` to disable Passthrough Mode on the next reset.
-        2. **Drastic method:**
-           Reflash the **device AT‑module firmware**.  (Reflashing only the host MCU firmware is not sufficient.)
+    - Setting keep-alive also updates link 0's AT+CIPTCPOPT setting. While a TCP/SSL client boot profile is enabled, later AT+CIPTCPOPT keep-alive changes for link 0 also update the saved profile.
+    - The boot connection uses active receiving. SSL uses the client TLS configuration. IPv6 types require IPv6 firmware support and a usable IPv6 network.
+    - No retry-count argument is supported. AT+CIPRECONNINTV configures the reconnection interval.
 
-**Example**
-
-::
-
-    AT+SAVETRANSLINK=1,"192.168.6.110",1002,"TCP"
-    AT+SAVETRANSLINK=1,"www.google.com",443,"SSL"
-    AT+SAVETRANSLINK=1,"240e:3a1:2070:11c0:55ce:4e19:9649:b75",8080,"TCPv6"
-    AT+SAVETRANSLINK=1,"240e:3a1:2070:11c0:55ce:4e19:9649:b75",8080,"SSLv6"
-
-For UDP Transmission
+For UDP transmission
 ^^^^^^^^^^^^^^^^^^^^
 
-Set command
-""""""""""""""
-
 **Command**
 
 ::
 
-    AT+SAVETRANSLINK=<mode>,<"remote host">,<remote port>,[<"type">,<local port>]
+    AT+SAVETRANSLINK=1,<"remote host">,<remote port>,<"type">[,<local port>]
 
 **Response**
 
@@ -7366,27 +7408,47 @@ Set command
 
 **Parameters**
 
--  **<mode>**:
+-  **<"remote host">**, **<remote port>**: As defined for TCP/SSL client mode.
+-  **<"type">**: UDP or UDPv6; specify this explicitly.
+-  **<local port>**: Local port, from 0 through 65535. Omit it or set 0 to select a port automatically.
 
-   -  0: the device won't enter Wi-Fi passthrough mode on power-up.
-   -  1: the device will enter Wi-Fi passthrough mode on power-up.
+For TCP/SSL server connections
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
--  **<\"remote host\">**: string parameter showing the IPv4 address or domain name of remote host.
--  **<remote port>**: the remote port number.
--  **<\"type\">**: string parameter showing the type of transmission: "UDP" or "UDPv6". Default: "TCP".
--  **<local port>**: local port when UDP Wi-Fi passthrough is enabled on power-up.
+**Command**
+
+::
+
+    AT+SAVETRANSLINK=3[,<port>][,<"type">][,<CA enable>][,<netif>]
+
+**Response**
+
+.. container:: screenoutput
+
+ .. code::
+
+    OK
+
+**Parameters**
+
+-  **<port>**: Listening port. The stored range is 0 through 65535, with default 333. Use a valid nonzero listening port.
+-  **<"type">**: TCP, TCPv6, SSL, or SSLv6. Default: TCP.
+-  **<CA enable>**: SSL server verification of client certificates: 0 disables it and 1 enables it. Default: 0.
+-  **<netif>**: Listening interface: 0 for all interfaces, 1 for Wi-Fi station, 2 for Wi-Fi softAP, and 3 for Ethernet. Default: 0.
 
 .. note::
 
-    -  This command will save the Wi-Fi passthrough mode configuration in the easyflash area. If ``<mode>`` is set to 1, the device will enter the Wi-Fi passthrough mode in any subsequent power cycles. The configuration will take effect after the device reboots.
-    -  As long as the remote host and port are valid, the configuration will be saved in flash.
+    - The boot server allows one passthrough connection. An SSL server requires configured server credentials and, when client verification is enabled, a CA certificate.
+    - After +++, the server continues in normal mode with a maximum of one connection. Interface shutdown or disconnection closes the current connection and allows subsequent connections.
 
 **Example**
 
 ::
 
+    AT+SAVETRANSLINK=1,"192.168.6.110",1002,"TCP",60
     AT+SAVETRANSLINK=1,"192.168.6.110",1002,"UDP",1005
-    AT+SAVETRANSLINK=1,"240e:3a1:2070:11c0:55ce:4e19:9649:b75",8081,"UDPv6",1005
+    AT+SAVETRANSLINK=3,1002,"TCP",0,1
+    AT+SAVETRANSLINK=0
 
 AT+CIPSNTPCFG
 ----------------------------------------------------------------------------
@@ -7407,7 +7469,17 @@ Query command
 
  .. code::
 
-    +CIPSNTPCFG:<enable>,<timezone>,<SNTP server1>[,<SNTP server2>,<SNTP server3>]
+    +CIPSNTPCFG:1,<timezone>,<"SNTP server1">[,<"SNTP server2">][,<"SNTP server3">]
+
+    OK
+
+When disabled, the server list is omitted:
+
+.. container:: screenoutput
+
+ .. code::
+
+    +CIPSNTPCFG:0,<timezone>
 
     OK
 
@@ -7418,7 +7490,7 @@ Set command
 
 ::
 
-    AT+CIPSNTPCFG=<enable>,<timezone>[,<SNTP server1>,<SNTP server2>,<SNTP server3>]
+    AT+CIPSNTPCFG=<enable>[,<timezone>][,<"SNTP server1">][,<"SNTP server2">][,<"SNTP server3">]
 
 **Response**
 
@@ -7430,12 +7502,12 @@ Set command
 
 **Parameters**
 
--  **<enable>**: configure the SNTP server:
+-  **<enable>**: SNTP synchronization switch:
 
-   -  1: the SNTP server is configured.
-   -  0: the SNTP server isn't configured.
+   -  1: Start SNTP synchronization.
+   -  0: Stop SNTP synchronization.
 
--  **<timezone>**: support the following two formats:
+-  **<timezone>**: Default: 0 when omitted. Two formats are supported:
 
    -  The first format range is [-12,14]. It marks most of the time zones by offset from Coordinated Universal Time (UTC) in **whole hours** (`UTC–12:00 <https://en.wikipedia.org/wiki/UTC%E2%88%9212:00>`__ to `UTC+14:00 <https://en.wikipedia.org/wiki/UTC%2B14:00>`_).
    -  The second format is ``UTC offset``. The ``UTC offset`` specifies the time value you must add to the UTC time to get a local time value. It has syntax like ``[+|-][hh]mm``. This is negative if the local time zone is on the west of the Prime Meridian and positive if it's on the east. The hour (hh) must be between -12 and 14, and the minute(mm) between 0 and 59. For example, if you want to set the timezone to New Zealand (Chatham Islands) which is in ``UTC+12:45``, you should set the parameter ``<timezone>`` to ``1245``. Please refer to `UTC offset wiki <https://en.wikipedia.org/wiki/Time_zone#List_of_UTC_offsets>`_ for more information.
@@ -7446,8 +7518,9 @@ Set command
 
 .. note::
 
-   -  If the three SNTP servers aren't configured, the default server will be used.
-   -  For the Query command, ``<timezone>`` parameter in the response may be different from the ``<timezone>`` parameter in Set command. Because the ``<timezone>`` parameter supports the second ``UTC offset`` format, for example, set ``AT+CIPSNTPCFG=1,015``, for Query command, the AT firmware ignores the leading zero of the ``<timezone>`` parameter, and the valid value is ``15``. It doesn't belong to the first format, so it's parsed according to the second ``UTC offset`` format, that's, ``UTC+00:15``, that's, ``timezone`` is 0 in the response.
+   -  Each setup without server arguments restores "cn.ntp.org.cn", "ntp.sjtu.edu.cn", and "us.pool.ntp.org". Server names are limited to 63 bytes. Settings apply to the current runtime only.
+   -  ``OK`` confirms the configuration. The first successful synchronization after enabling SNTP reports ``+TIME_UPDATED``.
+   -  The query reports only the whole-hour part of the offset. AT+CIPSNTPTIME? uses the full offset. Both ``+530`` and ``530`` select UTC+05:30 and return ``5`` in the query.
 
 **Example**
 
@@ -7487,6 +7560,7 @@ Query command
 .. note::
 
    -  The asctime style time is defined at `asctime man page <https://linux.die.net/man/3/asctime>`_.
+   -  With configuration storage enabled, the firmware saves the synchronized UTC time and time zone and restores them at startup. It saves after the first synchronization, updates the saved time at most once per hour during subsequent synchronizations, and saves the current time before AT+RST. The next synchronization corrects any time elapsed while power was off.
    -  When the device enters Light-sleep or Deep-sleep mode and then wakes up, the system time may become inaccurate. It's recommended to resend the AT+CIPSNTPCFG command to obtain the new time from the NTP server.
 
 **Example**
@@ -7555,11 +7629,11 @@ Set command
 
 **Parameters**
 
--  **<interval second>**: the SNTP time synchronization interval. Unit: second. Range: [15,4294967].
+-  **<interval second>**: the SNTP time synchronization interval. Unit: second. Range: [15,4294967]. Default: 300.
 
 .. note::
 
-    - It configures interval for synchronization, which means that it sets interval how often the device connects to NTP servers to get new time.
+    - Set the interval between NTP synchronization requests. Changing it while SNTP is running restarts synchronization. Settings apply to the current runtime only.
 
 **Example**
 
@@ -7628,7 +7702,7 @@ Set the automatic reconnecting interval when TCP/UDP/SSL transmission breaks in 
 
 .. note::
 
-   -  The configuration changes will be saved in the easyflash area if AT+SYSSTORE=1 .
+   -  With configuration storage enabled, AT+SYSSTORE=1 saves the interval in nonvolatile storage.
 
 **Example**
 
@@ -7637,22 +7711,18 @@ Set the automatic reconnecting interval when TCP/UDP/SSL transmission breaks in 
     AT+CIPRECONNINTV=10
 
 
-AT+CIPRECVMODE
---------------------------------------------------------------------------------------------------------------------------
-Function: Query/set Socket Receiving Mode.
+AT+CIPRECVTYPE
+-----------------------------------------------------------------------
+Function: Query/set the socket receiving mode per connection.
 
 Query command
 ^^^^^^^^^^^^^
-
-**Function**
-
-Query the socket receiving mode.
 
 **Command**
 
 ::
 
-    AT+CIPRECVMODE?
+    AT+CIPRECVTYPE?
 
 **Response**
 
@@ -7660,7 +7730,7 @@ Query the socket receiving mode.
 
  .. code::
 
-    +CIPRECVMODE:<mode>
+    +CIPRECVTYPE:<link_id>,<mode>
 
     OK
 
@@ -7671,7 +7741,11 @@ Set command
 
 ::
 
-    AT+CIPRECVMODE=<mode>
+    // Single connection: (AT+CIPMUX=0)
+    AT+CIPRECVTYPE=<mode>[,<data_len_report_mode>]
+
+    // Multiple connections: (AT+CIPMUX=1)
+    AT+CIPRECVTYPE=<link_id>,<mode>[,<data_len_report_mode>]
 
 **Response**
 
@@ -7683,40 +7757,48 @@ Set command
 
 **Parameters**
 
--  **<mode>**: the receive mode of socket data. Default: 0.
+-  **<link_id>**: Connection ID, from 0 through 4; 5 selects all links in multiple-connection mode, including future connections. Queries return ID 0 in single-connection mode or one line per ID in multiple-connection mode.
+-  **<mode>**: Receiving mode. Default: 0. It may be set before or after establishing a connection.
 
-    - 0: active mode. The AT firmware will send all the received socket data instantly to the host MCU with the header “+IPD”.
+   - 0: Active receiving. Output a +IPD header and binary payload immediately. TCP and SSL frames carry up to 2920 payload bytes. Each UDP datagram is reported in one frame with up to 5760 payload bytes. Larger datagrams are discarded in full. There is no newline after the payload.
+   - 1: Passive receiving. Keep data in the socket receive buffer until AT+CIPRECVDATA reads it.
 
-    - 1: passive mode. The AT firmware will keep the received socket data in an internal buffer (socket receive window), and wait for the host MCU to read. If the buffer is full, the socket transmission will be blocked for TCP/SSL connections, or data will be lost for UDP connections.
+-  **<data_len_report_mode>**: Length reporting for passive +IPD and +CIPRECVLEN messages. An omitted value selects 0.
+
+   - 0: Report the total buffered length.
+   - 1: For UDP, report the next datagram length. For TCP, report the first readable block supplied by the stack.
 
 .. note::
 
-   -  The configuration can not be used in the Wi-Fi passthrough mode. If it's a UDP transmission in passive mode, data will be lost when the buffer is full.
+    - Set this in AT command mode. Passthrough receiving requires active receiving and cannot switch to passive receiving.
+    - Changing mode preserves unread data. Switching to active mode outputs it. AT+CIPDINFO controls whether active headers include the remote address and port.
+    - Passive notifications are ``+IPD,<length>`` or ``+IPD,<link_id>,<length>``, terminated by CR-LF, without an address or payload. Each link suppresses repeated notifications until a read; remaining data then triggers another notification.
+    - A full buffer applies TCP/SSL flow control; UDP may drop data. The SDK lwIP configuration controls the TCP window. The default socket receive buffer setting is 5760 bytes.
+    - Data remains readable after a remote disconnect, followed by CLOSED after the final read. Explicit AT+CIPCLOSE or AT+CIPSERVER=0,1 discards unread data.
+    - SSL reports available decrypted bytes first, otherwise the underlying socket length. This may differ from the readable plaintext length.
+    - Settings apply to the current runtime only.
 
-   -  When the AT firmware receives socket data in passive mode, it will prompt the following messages in different scenarios:
-
-       For multiple connections mode (AT+CIPMUX=1), the message is +IPD:<link ID>,<len>.
-
-       For single connection mode (AT+CIPMUX=0), the message is +IPD:<len>.
-
-   -  <len> is the total length of socket data in the buffer.
-
-   -  You should read data by running AT+CIPRECVDATA once there is a +IPD reported. Otherwise, the next +IPD won't be reported to the host MCU until the previous +IPD has been read.
-
-   -  When the connection is disconnected, the cache will be cleared.
-
-
-**Example**
+AT+CIPRECVMODE
+--------------------------------------------------------------
+Legacy global compatibility interface. New applications should use ``AT+CIPRECVTYPE``.
 
 ::
 
-    AT+CIPRECVMODE=1
+    AT+CIPRECVMODE?
+    +CIPRECVMODE:<mode>
+    OK
 
+    AT+CIPRECVMODE=<mode>
+    OK
 
+The setting requires command mode and no established connections. Passive mode also requires ``AT+CIPMODE=0``.
+A successful setting updates every link slot's receive mode and resets the length-report mode to 0.
+The query returns the global receive-mode configuration; use ``AT+CIPRECVTYPE?`` to query each link's actual mode.
+With configuration storage enabled, AT+SYSSTORE=1 saves the global receive mode.
 
 AT+CIPRECVDATA
---------------------------------------------------------------------------------------------------------------------------
-Obtain socket data in passive receiving mode.
+-----------------------------------------------------------------------
+Function: Read socket data in passive receiving mode.
 
 Set command
 ^^^^^^^^^^^
@@ -7726,10 +7808,10 @@ Set command
 ::
 
     // Single connection: (AT+CIPMUX=0)
-    AT+CIPRECVDATA=<len>
+    AT+CIPRECVDATA=<len>[,<keep_datagram_integrity>]
 
     // Multiple connections: (AT+CIPMUX=1)
-    AT+CIPRECVDATA=<link_id>,<len>
+    AT+CIPRECVDATA=<link_id>,<len>[,<keep_datagram_integrity>]
 
 **Response**
 
@@ -7741,42 +7823,41 @@ Set command
 
     OK
 
+With AT+CIPDINFO=1:
+
+.. container:: screenoutput
+
+ .. code::
+
+    +CIPRECVDATA:<actual_len>,"<remote_ip>",<remote_port>,<data>
+
+    OK
+
 **Parameters**
 
--  **<mode>**: the receive mode of socket data. Default: 0.
+-  **<link_id>**: Connection ID in multiple-connection mode, from 0 through 4.
+-  **<len>**: Requested length, from 1 through 0x7fffffff. Return the actual length if less data is available.
+-  **<keep_datagram_integrity>**: Datagram integrity flag. Default: 0.
 
+   - 0: Read as much as possible up to <len>. UDP reads may combine datagrams and discard the excess of the last truncated datagram.
+   - 1: Read one complete UDP datagram. If <len> is too small, return ERROR and retain the datagram. TCP uses the next readable block supplied by the stack; SSL reads available plaintext without preserving TLS record boundaries.
 
+-  **<actual_len>**: Number of binary payload bytes returned.
+-  **<data>**: Received data, which may contain NUL, commas, colons, and CR/LF.
+-  **<remote_ip>**, **<remote_port>**: Actual sender address and port. Combined UDP reads identify the first datagram's sender.
 
--  **<link_id>**: connection ID in multiple connections mode.
+.. note::
 
--  **<len>**: the max value is 0x7fffffff. If the actual length of the received data is less than len, the actual length will be returned.
-
--  **<actual_len>**: length of the data you actually obtain.
-
--  **<data>**: the data you want to obtain.
-
-**Example**
-
-::
-
-    AT+CIPRECVMODE=1
-
-    // For example, if host MCU gets a message of receiving 100-byte data in connection with No.0,
-    // the message will be "+IPD:0,100".
-    // Then you can read those 100-byte data by using the command below.
-    AT+CIPRECVDATA=0,100
-
+    - Passive receiving is required. Active mode, an invalid connection, or no available data returns ERROR.
+    - The command allocates <len> plus space for the response header and result. Allocation failure returns ERROR without consuming data.
+    - Read exactly <actual_len> payload bytes before parsing the result code; do not parse payloads by line.
 
 AT+CIPRECVLEN
---------------------------------------------------------------------------------------------------------------------------
-Function: Obtain Socket Data Length in Passive Receiving Mode.
+-----------------------------------------------------------------------
+Function: Query readable data lengths in the socket receive buffers.
 
 Query command
 ^^^^^^^^^^^^^
-
-**Function**
-
-Query the length of the entire data buffered for the connection.
 
 **Command**
 
@@ -7786,58 +7867,47 @@ Query the length of the entire data buffered for the connection.
 
 **Response**
 
+Single-connection mode:
+
 .. container:: screenoutput
 
  .. code::
 
-
-    // Single connection: (AT+CIPMUX=0)
-    +CIPRECVLEN:<data length of link>
+    +CIPRECVLEN:<data_len>
 
     OK
 
-    // Multiple connections: (AT+CIPMUX=1)
-    +CIPRECVLEN:<data length of link0>,<data length of link1>,<data length of link2>,<data length of link3>,<data length of link4>
+Multiple-connection mode returns five fields in connection-ID order:
+
+.. container:: screenoutput
+
+ .. code::
+
+    +CIPRECVLEN:<data_len0>,<data_len1>,<data_len2>,<data_len3>,<data_len4>,
 
     OK
+
+**Parameters**
+
+-  **<data_len>**, **<data_len0>** through **<data_len4>**: Readable length in bytes. In multiple-connection mode, disconnected fields are empty and connected links with no data return 0. The multiple-connection response ends with a comma. In single-connection mode, no connection returns 0.
 
 .. note::
 
-   -  For SSL connections, the data length returned by the AT firmware may be less than the actual data length.
-
-**Example**
-
-::
-
-    AT+CIPRECVLEN?
-
-    // Multiple connections: (AT+CIPMUX=1)
-    +CIPRECVLEN:100,0,0,0,0,
-
-    // Single connection: (AT+CIPMUX=0)
-    +CIPRECVLEN:100
-
-    OK
-
+    - The ``<data_len_report_mode>`` in AT+CIPRECVTYPE selects the length. Mode 0 reports the total. Mode 1 reports the next UDP datagram or the first readable TCP block supplied by the stack.
+    - SSL lengths may differ from the readable plaintext length.
 
 AT+PING
------------------------------------------------
+-----------------------------------------------------------------------
 Function: Ping the remote host.
 
 Set command
 ^^^^^^^^^^^
-
-**Function**
-
-Ping the remote host.
 
 **Command**
 
 ::
 
     AT+PING=<"host">
-
-    AT+PING=<"host">,[<len>,<count>,<interval>,<timeout>]
 
 **Response**
 
@@ -7849,38 +7919,26 @@ Ping the remote host.
 
     OK
 
-or
+If name resolution fails or the ping times out:
 
 .. container:: screenoutput
 
  .. code::
 
-    +PING:TIMEOUT   // AT returns this response only when the domain name resolution fails or ping times out
+    +PING:TIMEOUT
 
     ERROR
 
 **Parameters**
 
-- **<\"host\">**: String parameter showing the host IPv4 or IPV6 address or domain name.
-- **<len>**: the length of the ping packet. Unit: byte. Range: (0,65535).
-- **<count>**: the count of the ping packet.
-- **<interval>**: the interval between ping packets. Unit: millisecond. Range: (0,65535).
-- **<timeout>**: the maximum waiting time for a ping response (per packet). Unit: millisecond. Range: (0,65535).
-- **<time>**: the response time of ping. Unit: millisecond. Range: (0,1000).
+-  **<"host">**: Remote IPv4 address, IPv6 address, or domain name, up to 127 bytes.
+-  **<time>**: Nonnegative ping response time in milliseconds.
 
 .. note::
 
-    - If the remote host is a domain name string, ping will first resolve the domain name (IPv4 address preferred) from DNS (domain name server) and then ping the remote IP address.
-    - Timeout must be greater than or equal to Interval. If Timeout is smaller than Interval, it will be automatically adjusted to be equal to Interval.
-    - The default value of Interval is 1000 (milliseconds), and the default value of Timeout is also 1000 (milliseconds).
-
-    For example:
-
-    - AT+PING="192.168.1.1",64,8,,100 → AT+PING="192.168.1.1",64,8,1000,1000
-      (Timeout is set to 100, which is smaller than the default Interval of 1000, so Timeout is adjusted to 1000);
-
-    - AT+PING="192.168.1.1",64,8,2000 → AT+PING="192.168.1.1",64,8,2000,2000
-      (Interval is set to 2000, which is larger than the default Timeout of 1000, so Timeout is adjusted to 2000).
+    - Each command sends one ICMP Echo request with a 64-byte payload with a 1000 ms response timeout. This timeout excludes DNS resolution time.
+    - Domain names are resolved through DNS with IPv4 preferred. Enable AT+CIPV6=1 before using IPv6.
+    - Only the host argument is supported; length, count, interval, and timeout arguments are not accepted.
 
 **Example**
 
@@ -7888,11 +7946,7 @@ or
 
     AT+PING="192.168.1.1"
     AT+PING="www.google.com"
-    AT+PING="192.168.1.1",64,8,500
-
-    // China Future Internet Engineering Center
     AT+PING="240c::6666"
-
 
 AT+CIPEVT
 -----------------------------------------------
@@ -8033,7 +8087,7 @@ Query the configuration of each connection where the device runs as an SSL clien
 
  .. code::
 
-    +CIPSSLCCONF:<linkid>,<auth_mode>,"<cert_name>","<key_name>","<ca_name>"
+    +CIPSSLCCONF:<linkid>,<auth_mode>,<pki_number>,<ca_number>
 
     OK
 
@@ -8045,10 +8099,10 @@ Set command
 ::
 
     // Single connection: (AT+CIPMUX=0)
-    AT+CIPSSLCCONF=<auth_mode>[,"<cert_name>"][,"<key_name>"][,"<ca_name>"]
+    AT+CIPSSLCCONF=<auth_mode>[,<pki_number>][,<ca_number>]
 
     // Multiple connections: (AT+CIPMUX=1)
-    AT+CIPSSLCCONF=<linkid>,<auth_mode>[,"<cert_name>"][,"<key_name>"][,"<ca_name>"]
+    AT+CIPSSLCCONF=<linkid>,<auth_mode>[,<pki_number>][,<ca_number>]
 
 **Response**
 
@@ -8060,7 +8114,7 @@ Set command
 
 **Parameters**
 
-- **<linkid>**: ID of the connection (0~4), used for multiple connections.
+- **<linkid>**: Connection ID (0~max), used for multiple connections. The default max is 5; setting max configures all connections. Queries return ID 0 in single connection mode and each ID in multiple connection mode.
 - **<auth_mode>**:
 
     - 0: no authentication. In this case <pki_number> and <ca_number> aren't required.
@@ -8068,37 +8122,152 @@ Set command
     - 2: the client loads CA certificate to verify the server's certificate.
     - 3: mutual authentication.
 
-- **<cert_name>**: The file name of the certificate.
-- **<key_name>**: The file name of the private key.
-- **<ca_name>**: The file name of CA used by the client to verify the server.
+- **<pki_number>**: Client certificate and private key index; defaults to 0 when omitted. Reads ``client_cert.<pki_number>`` from namespace ``client_cert`` and ``client_key.<pki_number>`` from namespace ``client_key``.
+- **<ca_number>**: CA certificate index; defaults to 0 when omitted. Reads ``client_ca.<ca_number>`` from namespace ``client_ca``. Indices must be nonnegative integers and generated key names must not exceed 15 bytes.
 
 **Example**
 
 ::
 
     // Single connection: (AT+CIPMUX=0)
-    AT+CIPSSLCCONF=3,"client_1.crt","client_1.key","ca_1.crt"
+    AT+CIPSSLCCONF=3,0,0
 
     // No auth (AT+CIPMUX=1)
     AT+CIPSSLCCONF=0,0
 
     // Client auth (AT+CIPMUX=1)
-    AT+CIPSSLCCONF=0,1,"client_1.crt","client_1.key",""
+    AT+CIPSSLCCONF=0,1,0
 
     // Server auth (AT+CIPMUX=1)
-    AT+CIPSSLCCONF=0,2,"","","ca_1.crt"
+    AT+CIPSSLCCONF=0,2,,0
 
     // Both auth (AT+CIPMUX=1)
-    AT+CIPSSLCCONF=0,3,"client_1.crt","client_1.key","ca_1.crt"
+    AT+CIPSSLCCONF=0,3,0,0
+
+    // Configure all connections (AT+CIPMUX=1)
+    AT+CIPSSLCCONF=5,3,0,0
 
 
 .. note::
 
     - If you want this configuration to take effect immediately, run this command before establishing an SSL connection.
-    - When downloading AT firmware, it's necessary to download the littlefs file system, and the default file system is mounted to /lfs.
-    - If you need to dynamically modify the certificate content, you can refer to the command `AT+FS`_.
-    - If <auth_mode> is configured to 2 or 3, in order to check the server certificate validity period,  make sure the device has obtained the current time before sending the AT+CIPSTART command. (You can send AT+CIPSNTPCFG command to configure SNTP and obtain the current time, and send AT+CIPSNPTIME? command to query the current time.)
+    - Use ``AT+SYSMFG`` to update certificates in ``user_kv``, or preset this partition at build time. Selected credentials are loaded when connecting. Missing, incorrectly typed or invalid required credentials cause the connection to fail.
+    - This command always saves configuration when firmware configuration storage is enabled. Filename settings saved by older firmware do not match the index format and must be configured again after upgrading.
+    - With ``CONFIG_MBEDTLS_HAVE_TIME_DATE`` enabled, authentication modes 2 and 3 check the server certificate validity period. Use AT+CIPSNTPCFG to synchronize the clock before connecting.
 
+
+
+AT+CIPSSLCCIPHER
+-----------------------------------------------------------------------
+Function: Query supported SSL client cipher suites and configure the suites offered by a connection.
+
+Query command
+^^^^^^^^^^^^^
+
+**Command**
+
+::
+
+    AT+CIPSSLCCIPHER?
+
+**Response**
+
+.. container:: screenoutput
+
+ .. code::
+
+    +CIPSSLCCIPHER:<idx>,<cipher_suite>
+
+    OK
+
+Set command
+^^^^^^^^^^^
+
+**Command**
+
+::
+
+    // Single connection: (AT+CIPMUX=0)
+    AT+CIPSSLCCIPHER=<counts>[,<cipher_suite>...]
+
+    // Multiple connections: (AT+CIPMUX=1)
+    AT+CIPSSLCCIPHER=<link ID>,<counts>[,<cipher_suite>...]
+
+**Response**
+
+.. container:: screenoutput
+
+ .. code::
+
+    OK
+
+**Parameters**
+
+-  **<idx>**: Index of a supported cipher suite, starting at 0. Each suite is reported on a separate line.
+-  **<link ID>**: Connection ID, from 0 through 4; 5 selects all links in multiple-connection mode.
+-  **<counts>**: Number of following cipher-suite arguments; it must match the number supplied. Set 0 to clear the custom list and use default suites. The list is subject to the 256-byte AT command limit.
+-  **<cipher_suite>**: A TLS cipher-suite identifier supported by this firmware, expressed in decimal or hexadecimal with a 0x prefix. Range: 1 through 65535.
+
+.. note::
+
+    - The query lists all suites supported by the firmware; it does not query a connection's selected list.
+    - Configure this before establishing an SSL connection. Existing connections retain their negotiated suite. Settings apply to the current runtime only.
+
+
+AT+CIPSSLCCN
+-----------------------------------------------------------------------
+Function: Query/set the name used by an SSL client to verify the server certificate.
+
+Query command
+^^^^^^^^^^^^^
+
+**Command**
+
+::
+
+    AT+CIPSSLCCN?
+
+**Response**
+
+.. container:: screenoutput
+
+ .. code::
+
+    +CIPSSLCCN:<link ID>,<"common name">
+
+    OK
+
+Set command
+^^^^^^^^^^^
+
+**Command**
+
+::
+
+    // Single connection: (AT+CIPMUX=0)
+    AT+CIPSSLCCN=<"common name">
+
+    // Multiple connections: (AT+CIPMUX=1)
+    AT+CIPSSLCCN=<link ID>,<"common name">
+
+**Response**
+
+.. container:: screenoutput
+
+ .. code::
+
+    OK
+
+**Parameters**
+
+-  **<link ID>**: Connection ID, from 0 through 4; 5 selects all links in multiple-connection mode. Queries return ID 0 in single-connection mode or one line per ID in multiple-connection mode.
+-  **<"common name">**: Name used to verify the server certificate. An empty string clears the setting. The limit is 254 bytes, subject to the 256-byte AT command limit.
+
+.. note::
+
+    - Configure this before establishing an SSL connection. Server certificate verification requires authentication mode 2 or 3 in AT+CIPSSLCCONF and a valid CA certificate.
+    - This name can differ from the SNI configured by AT+CIPSSLCSNI. When this name is empty, certificate name verification uses the configured SNI.
+    - Settings apply to the current runtime only.
 
 
 AT+CIPSSLSCONF
@@ -8135,11 +8304,8 @@ Set command
 
 ::
 
-    // Single connection: (AT+CIPMUX=0)
-    AT+CIPSSLSCONF=<auth_mode>[,"<cert_name>"][,"<key_name>"][,"<ca_name>"]
-
     // Multiple connections: (AT+CIPMUX=1)
-    AT+CIPSSLSCONF=<linkid>,<auth_mode>[,"<cert_name>"][,"<key_name>"][,"<ca_name>"]
+    AT+CIPSSLSCONF=<auth_mode>[,"<cert_name>"][,"<key_name>"][,"<ca_name>"]
 
 **Response**
 
@@ -8151,10 +8317,9 @@ Set command
 
 **Parameters**
 
-- **<linkid>**: ID of the connection (0~4), used for multiple connections.
 - **<auth_mode>**:
 
-    - 0: no authentication. In this case <pki_number> and <ca_number> aren't required.
+    - 0: Clear the configured certificate, private key and CA paths.
     - 1: The server loads the CA certificate to verify the certificate provided by the client.
     - 2: The server provides its own certificate for the client to verify.
     - 3: mutual authentication.
@@ -8167,28 +8332,29 @@ Set command
 
 ::
 
-    // Single connection: (AT+CIPMUX=0)
+    AT+CIPMUX=1
+
+    // Clear certificate configuration
+    AT+CIPSSLSCONF=0
+
+    // Configure the CA used to verify the client
+    AT+CIPSSLSCONF=1,,,"ca_1.crt"
+
+    // Configure the server certificate and key
+    AT+CIPSSLSCONF=2,"server_1.crt","server_1.key"
+
+    // Configure the server certificate, key and CA
     AT+CIPSSLSCONF=3,"server_1.crt","server_1.key","ca_1.crt"
-
-    // No auth (AT+CIPMUX=1)
-    AT+CIPSSLSCONF=0,0
-
-    // Client auth (AT+CIPMUX=1)
-    AT+CIPSSLSCONF=0,2,"","","ca_1.crt"
-
-    // Server auth (AT+CIPMUX=1)
-    AT+CIPSSLSCONF=0,1,"server_1.crt","server_1.key",""
-
-    // Both auth (AT+CIPMUX=1)
-    AT+CIPSSLSCONF=0,3,"server_1.crt","server_1.key","ca_1.crt"
 
 
 .. note::
 
     - If you want this configuration to take effect immediately, run this command before starting the SSL server.
+    - Set ``<CA enable>`` in AT+CIPSERVER or AT+SAVETRANSLINK to control client certificate verification.
+    - With configuration storage enabled, AT+SYSSTORE=1 saves the certificate paths.
     - When downloading the AT firmware, it's necessary to download the littlefs file system, and the default file system is mounted to /lfs.
     - If you need to dynamically modify the certificate content, you can refer to the command `AT+FS`_ (commands related to file system operations).
-    - If <auth_mode> is configured to 1 or 3 (which require verifying the client's certificate), to ensure the validity period of the client's certificate can be checked properly, make sure the device has obtained the current time before starting the SSL server. (You can send the AT+CIPSNTPCFG command to configure the SNTP protocol and obtain the network time, and send the AT+CIPSNPTIME? command to query the device's current time.)
+    - With ``CONFIG_MBEDTLS_HAVE_TIME_DATE`` enabled, synchronize the clock before verifying client certificate validity periods.
 
 
 
@@ -8201,7 +8367,7 @@ Query command
 
 **Function**
 
-Query the SNI configuration of each connection.
+Query the SNI configuration of each connection. Single connection mode returns ID 0; multiple connections mode returns all connection IDs. An empty string is returned when SNI is not configured.
 
 **Command**
 
@@ -8211,7 +8377,7 @@ Query the SNI configuration of each connection.
     AT+CIPSSLCSNI?
 
     // Multiple connections: (AT+CIPMUX=1)
-    AT+CIPSSLCSNI=<linkid>?
+    AT+CIPSSLCSNI?
 
 **Response**
 
@@ -8247,15 +8413,14 @@ Set command
 
 **Parameters**
 
-- **<linkid>**: ID of the connection (0~4), used for multiple connections.
-- **<”sni”>**: the Server Name Indication in ClientHello, this parameter is used to verify the Common Name in the certificate sent by the server.
-   The maximum length of sni is 64 bytes.
+- **<linkid>**: ID of the connection (0~max). The ID is 0 in single connection mode. For multiple connections, max applies the setting to all connections; max is 5 by default.
+- **<"sni">**: Server Name Indication in ClientHello. An empty string clears it. The maximum is 254 bytes, subject to the 256-byte AT command limit. Certificate name verification also uses this name unless AT+CIPSSLCCN sets a separate name.
 
 
 .. note::
 
     - If you want this configuration to take effect immediately, run this command before establishing an SSL connection.
-    - When downloading AT firmware, it's necessary to download the romfs file system, and the default file system is mounted to /romfs.
+    - AT+SYSSTORE=1 saves SNI; an empty string also deletes the stored value. SNI itself does not require a filesystem. Certificate verification requires the appropriate authentication mode and CA certificate.
 
 
 
@@ -8282,7 +8447,7 @@ Query the ALPN configuration of each connection where the device runs as an SSL 
 
  .. code::
 
-    +CIPSSLCALPN:<link ID>[,<"alpn">][,<"alpn">][,<"alpn">]
+    +CIPSSLCALPN:<link ID>[,<"alpn">...]
 
     OK
 
@@ -8295,10 +8460,10 @@ Set command
 ::
 
     // Single connection: (AT+CIPMUX=0)
-    AT+CIPSSLCALPN=<counts>[,<"alpn">][,<"alpn">][,<"alpn">]
+    AT+CIPSSLCALPN=<counts>[,<"alpn">...]
 
     // Multiple connections: (AT+CIPMUX=1)
-    AT+CIPSSLCALPN=<link ID>,<counts>[,<"alpn">][,<"alpn">][,<"alpn">]
+    AT+CIPSSLCALPN=<link ID>,<counts>[,<"alpn">...]
 
 **Response**
 
@@ -8310,7 +8475,7 @@ Set command
 
 **Parameters**
 
-- **<linkid>**: ID of the connection (0~4), used for multiple connections.
+- **<linkid>**: Connection ID, from 0 through 4; 5 configures all links in multiple-connection mode.
 - **<counts>**: the number of ALPNs. Range: [0,5].
 
     - 0: clean the ALPN configuration.
@@ -8321,7 +8486,7 @@ Set command
 
 .. note::
 
-    - If you want this configuration to take effect immediately, run this command before establishing an SSL connection.
+    - Configure this before establishing an SSL connection. An unconfigured link reports only ``+CIPSSLCALPN:<link ID>``. Settings apply to the current runtime only.
 
 
 
@@ -8340,11 +8505,7 @@ Query the PSK configuration of each connection where the device runs as an SSL c
 
 ::
 
-    // Single connection: (AT+CIPMUX=0)
     AT+CIPSSLCPSK?
-
-    // Multiple connections: (AT+CIPMUX=1)
-    AT+CIPSSLCPSK=<linkid>?
 
 **Response**
 
@@ -8380,14 +8541,29 @@ Set command
 
 **Parameters**
 
-- **<linkid>**: ID of the connection (0~4), used for multiple connections.
+- **<linkid>**: Connection ID (0~max), used for multiple connections; max defaults to 5. Setting max configures all connections. Queries return ID 0 in single connection mode and all valid IDs in multiple connection mode.
 - **<"psk">**: The pre-shared key in string format. Maximum length: 32. Please use `AT+CIPSSLCPSKHEX`_ command if your <"psk"> parameter contains \0 characters.
 - **<"hint">**: The pre-shared key identity. Maximum length: 32.
+
+**Example**
+
+::
+
+    // Single connection: (AT+CIPMUX=0), pre-shared key is "psk", pre-shared key identity is "myhint".
+    AT+CIPSSLCPSK="psk","myhint"
+
+    // Multiple connections: (AT+CIPMUX=1), configure connection 0.
+    AT+CIPSSLCPSK=0,"psk","myhint"
+
+    // Clear the PSK and identity in single-connection mode.
+    AT+CIPSSLCPSK="",""
 
 
 .. note::
 
     - If you want this configuration to take effect immediately, run this command before establishing an SSL connection.
+    - Set both <"psk"> and <"hint"> to empty strings to clear the client PSK configuration.
+    - A new connection uses PSK only when both fields are nonempty.
 
 
 AT+CIPSSLCPSKHEX
@@ -8405,11 +8581,7 @@ Query the PSK configuration in hexadecimal format of each connection where the d
 
 ::
 
-    // Single connection: (AT+CIPMUX=0)
     AT+CIPSSLCPSKHEX?
-
-    // Multiple connections: (AT+CIPMUX=1)
-    AT+CIPSSLCPSKHEX=<linkid>?
 
 **Response**
 
@@ -8445,14 +8617,17 @@ Set command
 
 **Parameters**
 
-- **<linkid>**: ID of the connection (0~4), used for multiple connections.
-- **<"psk">**: The pre-shared key in string format. Maximum length: 32. Please use `AT+CIPSSLCPSKHEX`_ command if your <"psk"> parameter contains \0 characters.
+- **<linkid>**: Connection ID (0~max), used for multiple connections; max defaults to 5. Setting max configures all connections. Queries return ID 0 in single connection mode and all valid IDs in multiple connection mode.
+- **<"psk">**: The pre-shared key in hexadecimal format. Maximum length: 64 hexadecimal characters (32 bytes). The character count must be even; ``00`` represents a zero byte.
 - **<"hint">**: The pre-shared key identity. Maximum length: 32.
 
 
 .. note::
 
-    - Similar to the `AT+CIPSSLCPSK`_ command, this command also sets or queries the SSL Client PSK, but its <"psk"> is in hexadecimal format rather than in string format. So, \0 in the <"psk"> parameter means 00.
+    - Similar to `AT+CIPSSLCPSK`_, but the key accepts hexadecimal characters only. Encode a zero byte as ``00``; the literal string ``\0`` is not accepted.
+    - Configure this before establishing an SSL connection. Settings apply to the current runtime only. String queries may truncate a binary key at a zero byte; use this command to query the complete hexadecimal value.
+    - Set both <"psk"> and <"hint"> to empty strings to clear the client PSK configuration.
+    - A new connection uses PSK only when both fields are nonempty.
 
 **Example**
 
@@ -8463,6 +8638,9 @@ Set command
 
     // Multiple connections: (AT+CIPMUX=1), pre-shared key is "psk", pre-shared key identity is "myhint".
     AT+CIPSSLCPSKHEX=0,"70736b","myhint"
+
+    // Clear the PSK and identity in single-connection mode.
+    AT+CIPSSLCPSKHEX="",""
 
 
 
@@ -8514,8 +8692,8 @@ Set command
 Parameters
 ^^^^^^^^^^
 
-- **<"psk">**: The pre-shared key in string format. Maximum length: 32. Please use `AT+CIPSSLSPSKHEX`_ command if your <"psk"> parameter contains \0 characters.
-- **<"hint">**: The pre-shared key identity. Maximum length: 32.
+- **<"psk">**: The pre-shared key in string format. The server buffer stores up to 31 bytes without truncation.
+- **<"hint">**: The pre-shared key identity. The server buffer stores up to 31 bytes without truncation.
 
 
 .. note::
@@ -8571,13 +8749,13 @@ Set command
 Parameters
 ^^^^^^^^^^
 
-- **<"psk">**: The pre-shared key in hexadecimal format. Maximum length: 64 (32 bytes in hex). Each byte is represented by two hexadecimal digits.
-- **<"hint">**: The pre-shared key identity. Maximum length: 32.
+- **<"psk">**: The pre-shared key in hexadecimal format. Use an even number of valid hex digits, up to 62 digits (31 bytes). The server stores the decoded key as a string, so keys containing a zero byte cannot be stored intact.
+- **<"hint">**: The pre-shared key identity, up to 31 bytes.
 
 
 .. note::
 
-    - Similar to the `AT+CIPSSLSPSK`_ command, this command also sets or queries the SSL Server PSK, but its <"psk"> is in hexadecimal format rather than in string format. So, \0 in the <"psk"> parameter means 00.
+    - Configure the key and identity before accepting a new SSL connection.
 
 Example
 ^^^^^^^^
@@ -8599,7 +8777,7 @@ Set command
 
 ::
 
-    AT+IPERF=<"direct">,<"type">,[<"ipaddr">],[<time>],[<port>]
+    AT+IPERF=<"direct">,<"type">[,<"ipaddr">][,<time>][,<port>]
 
 **Response**
 
@@ -8611,11 +8789,11 @@ Set command
 
 **Parameters**
 
-- **<"direct">**: The direction of iperf, "TX" or "RX".
+- **<"direct">**: iperf direction. "TX" starts a client and "RX" starts a listening server.
 - **<"type">**: The type of connection, "TCP" or "UDP".
-- **<"ipaddr">**: Target ip address. If acting as a client, this parameter must be set.
-- **<"time">**: The duration of iperf. Default value 10.(Unit: seconds)
-- **<"port">**: The port number of iperf. Default value 5001.
+- **<"ipaddr">**: Target IP address, required for TX. In RX mode, leave this field empty if specifying a later parameter.
+- **<time>**: Test duration in seconds. Default: 10.
+- **<port>**: iperf port. Default: 5001.
 
 
 **Example**
@@ -8633,8 +8811,8 @@ AT+IPERFSTOP
 -----------------------------------------------
 Function: Stop test throughput of the device.
 
-Set command
-^^^^^^^^^^^
+Execute command
+^^^^^^^^^^^^^^^
 
 **Command**
 
@@ -8682,6 +8860,12 @@ HTTP AT commands
     +-------------------------+-----------------------------------------------------------------------------------------------------------+
     | `AT+HTTPURLCFG`_        | Set/Get long HTTP URL                                                                                     |
     +-------------------------+-----------------------------------------------------------------------------------------------------------+
+    | `AT+HTTPCHEAD`_         | Set or query global HTTP request headers                                                                  |
+    +-------------------------+-----------------------------------------------------------------------------------------------------------+
+    | `AT+HTTPCFG`_           | Set global HTTPS authentication by certificate index                                                      |
+    +-------------------------+-----------------------------------------------------------------------------------------------------------+
+    | `AT+HTTPCSNI`_          | Set or query HTTPS Server Name Indication                                                                 |
+    +-------------------------+-----------------------------------------------------------------------------------------------------------+
     | `AT+HTTPSSLCFG`_        | Set/Get HTTPS certificate                                                                                 |
     +-------------------------+-----------------------------------------------------------------------------------------------------------+
     | `AT+HTTPRECVMODE`_      | Query/set socket receiving mode                                                                           |
@@ -8696,7 +8880,6 @@ HTTP AT commands
 HTTP AT command description
 ===========================
 
-
 AT+HTTPCLIENT
 ---------------------------
 Send HTTP Client Request.
@@ -8708,9 +8891,12 @@ Set command
 
 ::
 
-    AT+HTTPCLIENT=<linkid>,<opt>,<content-type>,<"url">,[,<"data">]
+    AT+HTTPCLIENT=<linkid>,<opt>,<content-type>,<"url">[,<"data">]
+    AT+HTTPCLIENT=<opt>,[<content-type>],[<"url">],[<"host">],[<"path">],<transport_type>[,<"data">][,<"header">...]
 
 **Response**
+
+**With a link ID**
 
 .. container:: screenoutput
 
@@ -8746,6 +8932,17 @@ or
 
     +HTTPSTATUS:<linkid>,<err_code>
 
+**Without a link ID**
+
+.. container:: screenoutput
+
+ .. code::
+
+    +HTTPCLIENT:<size>,<data>
+
+    OK
+
+A HEAD request returns the response headers. A failed request returns ``ERROR``.
 
 **Parameters**
 
@@ -8757,6 +8954,7 @@ or
    - 2: GET
    - 3: POST
    - 4: PUT
+   - 5: DELETE (available without a link ID)
 
 - **<content-type>**: data type of HTTP client request.
 
@@ -8767,9 +8965,15 @@ or
 
 - **<url>**: HTTP/HTTPS URL.
 
-- **<data>**:
-   If <opt> is a POST request, this parameter holds the data you send to the HTTP server.
-   If not, this parameter doesn't exist, which means there is no need to input a comma to indicate this parameter.
+- **<host>**, **<path>**: Server address and request path. These fields can be empty when a complete URL is provided.
+
+- **<transport_type>**: 1 for HTTP or 2 for HTTPS. If the URL is present, its scheme takes precedence.
+
+- **<data>**: POST request data. Required for POST without a link ID. Omit for other methods.
+
+- **<header>**: HTTP request header in the form ``Name: value``.
+
+- **<size>**: Number of bytes in the reported data.
 
 - **<err_code>**: Failure reasons
 
@@ -8788,13 +8992,15 @@ or
 
     - If the length of the entire command containing the URL exceeds 256 bytes, please use the AT+HTTPURLCFG command to preset the URL first and then set the <"url"> parameter of this command to "".
 
-    - If the url parameter isn't null, HTTP client will use it and ignore the host parameter and path parameter; If the url parameter is omitted or null string, HTTP client will use host parameter and path parameter.
+    - Without a link ID, leave the URL empty to use the supplied host and path. Leave all three fields empty to use the global URL set by AT+HTTPURLCFG.
+
+    - Without a link ID, the Content-Type field can be empty. POST defaults to application/x-www-form-urlencoded.
 
     - The command doesn't support redirection. After getting the status code 301 (permanent redirection) or 302 (temporary redirection) from the server, AT won't automatically redirect to the new URL address. You can use some tools to get the actual URL, and then access it using this command.
 
     - If the length of the entire command containing the <"data"> exceeds 256 bytes, please use the AT+HTTPCPOST command.
 
-    - When the passive mode is enabled, the response will change to +HTTPC:<linkid>,<size>.
+    - In passive mode, requests with a link ID report data as +HTTPC:<linkid>,<size>.
 
 
 **Example**
@@ -8826,8 +9032,11 @@ Set command
 ::
 
     AT+HTTPGETSIZE=<linkid>,<"url">[,<timeout>]
+    AT+HTTPGETSIZE=<"url">[,<tx_size>][,<rx_size>][,<timeout>]
 
 **Response**
+
+**With a link ID**
 
 .. container:: screenoutput
 
@@ -8839,6 +9048,15 @@ Set command
 
     +HTTPSTATUS:<linkid>,<err_code>
 
+**Without a link ID**
+
+.. container:: screenoutput
+
+ .. code::
+
+    +HTTPGETSIZE:<size>
+
+    OK
 
 **Parameters**
 
@@ -8846,14 +9064,18 @@ Set command
 
 - **<url>**: HTTP/HTTPS URL. It's a string parameter and should be enclosed with quotes.
 
+- **<tx_size>**, **<rx_size>**: Maximum number of bytes processed at a time when sending and receiving. Range: [0,10240]. Default: 2048. Use 0 for the default.
+
 - **<timeout>**: Network timeout. Unit: millisecond. Default: 5000. Range: [0,180000].
 
-- **<size>**: HTTP resource size.
+- **<size>**: HTTP resource size in bytes. Without a link ID, an unknown size or a chunked response returns 0.
 
 
 .. note::
 
     - If the length of the entire command containing the URL exceeds 256 bytes, please use the AT+HTTPURLCFG command to preset the URL first and then set the <"url"> parameter of this command to "".
+
+    - Without a link ID, the command uses GET. A timeout of 0 selects the default.
 
 
 **Example**
@@ -8883,8 +9105,11 @@ Set command
 ::
 
     AT+HTTPCGET=<linkid>,<"url">[,<timeout>]
+    AT+HTTPCGET=<"url">[,<tx_size>][,<rx_size>][,<timeout>]
 
 **Response**
+
+**With a link ID**
 
 .. container:: screenoutput
 
@@ -8896,6 +9121,17 @@ Set command
 
     +HTTPSTATUS:<linkid>,<err_code>
 
+**Without a link ID**
+
+.. container:: screenoutput
+
+ .. code::
+
+    +HTTPCGET:<size>,<data>
+
+    OK
+
+A failed request returns ``ERROR``.
 
 **Parameters**
 
@@ -8903,16 +9139,20 @@ Set command
 
 - **<url>**: HTTP/HTTPS URL. It's a string parameter and should be enclosed with quotes.
 
+- **<tx_size>**, **<rx_size>**: Maximum number of bytes processed at a time when sending and receiving. Range: [0,10240]. Default: 2048. Use 0 for the default.
+
 - **<timeout>**: Network timeout. Unit: millisecond. Default: 5000. Range: [0,180000].
 
-- **<size>**: HTTP resource size.
+- **<size>**: Number of bytes in the reported data.
 
 
 .. note::
 
     - If the length of the entire command containing the URL exceeds 256 bytes, please use the AT+HTTPURLCFG command to preset the URL first and then set the <"url"> parameter of this command to "".
 
-    - When the passive mode is enabled, the response will change to +HTTPC:<linkid>,<size>.
+    - Without a link ID, a timeout of 0 selects the default.
+
+    - In passive mode, requests with a link ID report data as +HTTPC:<linkid>,<size>.
 
 AT+HTTPCPOST
 ---------------------------
@@ -8926,6 +9166,7 @@ Set command
 ::
 
     AT+HTTPCPOST=<linkid>,<"url">,<length>
+    AT+HTTPCPOST=<"url">,<length>[,<header_count>[,<"header">...]]
 
 **Response**
 
@@ -8956,6 +9197,15 @@ Otherwise, it returns:
 
     SEND FAIL
 
+**Without a link ID**
+
+.. container:: screenoutput
+
+ .. code::
+
+    +HTTPCPOST:<size>,<data>
+
+    SEND OK
 
 **Parameters**
 
@@ -8965,6 +9215,11 @@ Otherwise, it returns:
 
 - **<length>**: HTTP data length to POST. The maximum length is equal to the system allocable heap size.
 
+- **<header_count>**: Number of supplied request headers. Default: 0.
+
+- **<header>**: HTTP request header in the form ``Name: value``.
+
+- **<size>**: Number of bytes in the reported data.
 
 .. note::
 
@@ -8972,7 +9227,9 @@ Otherwise, it returns:
 
     - The default type of content-type is application/x-www-form-urlencoded for this command.
 
-    - When the passive mode is enabled, the response will change to +HTTPC:<linkid>,<size>.
+    - In passive mode, requests with a link ID report data as +HTTPC:<linkid>,<size>.
+
+    - For requests without a link ID, HTTP status codes of 400 or higher return ``ERROR``.
 
 
 AT+HTTPCPUT
@@ -8987,6 +9244,7 @@ Set command
 ::
 
     AT+HTTPCPUT=<linkid>,<"url">,<content_type>,<length>
+    AT+HTTPCPUT=<"url">,<length>[,<header_count>[,<"header">...]]
 
 **Response**
 
@@ -9017,7 +9275,15 @@ Otherwise, it returns:
 
     SEND FAIL
 
+**Without a link ID**
 
+.. container:: screenoutput
+
+ .. code::
+
+    +HTTPCPUT:<size>,<data>
+
+    SEND OK
 
 **Parameters**
 
@@ -9034,11 +9300,21 @@ Otherwise, it returns:
 
 - **<length>**: HTTP data length to PUT. The maximum length is equal to the system allocable heap size.
 
+- **<header_count>**: Number of supplied request headers. Default: 0.
+
+- **<header>**: HTTP request header in the form ``Name: value``.
+
+- **<size>**: Number of bytes in the reported data.
+
 .. note::
 
     - If the length of the entire command containing the URL exceeds 256 bytes, please use the AT+HTTPURLCFG command to preset the URL first and then set the <"url"> parameter of this command to "".
 
-    - When the passive mode is enabled, the response will change to +HTTPC:<linkid>,<size>.
+    - Without a link ID, Content-Type defaults to application/x-www-form-urlencoded.
+
+    - In passive mode, requests with a link ID report data as +HTTPC:<linkid>,<size>.
+
+    - For requests without a link ID, HTTP status codes of 400 or higher return ``ERROR``.
 
 
 AT+HTTPURLCFG
@@ -9052,9 +9328,12 @@ Query command
 
 ::
 
-    AT+HTTPURLCFG=0?
+    AT+HTTPURLCFG=<linkid>?
+    AT+HTTPURLCFG?
 
 **Response**
+
+**With a link ID**
 
 .. container:: screenoutput
 
@@ -9064,6 +9343,18 @@ Query command
 
     OK
 
+**Without a link ID**
+
+.. container:: screenoutput
+
+ .. code::
+
+    +HTTPURLCFG:<url length>,<url>
+
+    OK
+
+If no global URL is set, the command returns only ``OK``.
+
 Set command
 ^^^^^^^^^^^^^^^
 
@@ -9072,6 +9363,7 @@ Set command
 ::
 
     AT+HTTPURLCFG=<linkid>,<url length>
+    AT+HTTPURLCFG=<url length>
 
 **Response**
 
@@ -9083,8 +9375,9 @@ Set command
 
     >
 
-This response indicates that AT is ready for receiving serial data. You should enter the URL now, and when the URL length reaches the <url length> value, the system returns:
+After ``>``, send the specified number of URL bytes without a line ending.
 
+**Successful setting with a link ID**
 
 .. container:: screenoutput
 
@@ -9092,13 +9385,15 @@ This response indicates that AT is ready for receiving serial data. You should e
 
     SEND OK
 
-Otherwise, it returns:
+**Failed setting with a link ID**
 
 .. container:: screenoutput
 
  .. code::
 
     SEND FAIL
+
+Without a link ID, the command returns ``SET OK`` on success or ``ERROR`` on failure.
 
 
 **Parameters**
@@ -9107,14 +9402,172 @@ Otherwise, it returns:
 
 - **<url length>**: HTTP URL length. Unit: byte.
 
-   - 0: clean the HTTP URL configuration.
+   - 0: clear the corresponding HTTP URL configuration and return ``OK`` immediately.
 
    - [8,8192]: set the HTTP URL configuration.
 
 
 - **<url>**: HTTP/HTTPS URL data.
 
+.. note::
 
+    - Without a link ID, the command sets the global URL. To use the global URL, leave the request URL empty. For AT+HTTPCLIENT, also leave the host and path empty.
+
+AT+HTTPCHEAD
+------------
+Set/get global HTTP request headers.
+
+Query command
+^^^^^^^^^^^^^^^
+
+**Command**
+
+::
+
+    AT+HTTPCHEAD?
+
+**Response**
+
+.. container:: screenoutput
+
+ .. code::
+
+    +HTTPCHEAD:<index>,"<header>"
+
+    OK
+
+If no global headers are set, the command returns only ``OK``.
+
+Set command
+^^^^^^^^^^^^^^^
+
+**Command**
+
+::
+
+    AT+HTTPCHEAD=<length>
+
+**Response**
+
+.. container:: screenoutput
+
+ .. code::
+
+    OK
+
+    >
+
+After ``>``, send one header of the specified length without a line ending. The command returns ``OK`` on success or ``ERROR`` on failure.
+
+**Parameters**
+
+- **<length>**: Header length in bytes. Range: [0,65534]. Use 0 to clear all global request headers and return ``OK`` immediately.
+- **<index>**: Header index, starting at 0.
+- **<header>**: HTTP request header in the form ``Name: value``.
+
+.. note::
+
+    - Setting a header replaces an existing entry with the same name and letter case.
+    - HTTP and HTTPS requests use the global value for matching header names. Matching is case insensitive. The last matching entry in the query result takes precedence.
+    - Fixed length requests do not support custom ``Content-Length`` or ``Transfer-Encoding`` headers.
+
+AT+HTTPCFG
+----------
+Set global HTTPS certificate authentication.
+
+Set command
+^^^^^^^^^^^^^^^
+
+**Command**
+
+::
+
+    AT+HTTPCFG=0
+    AT+HTTPCFG=<auth_mode>,<pki_number>,<ca_number>
+
+**Response**
+
+.. container:: screenoutput
+
+ .. code::
+
+    OK
+
+If a required credential is missing, the command reports ``NO CERT FOUND``, ``NO PRVT_KEY FOUND``, or ``NO CA FOUND``, followed by ``ERROR``.
+
+**Parameters**
+
+- **<auth_mode>**: Authentication mode.
+
+   - 0: No certificate authentication. Specify only the mode.
+   - 1: Use a client certificate and private key.
+   - 2: Use a CA certificate to verify the server certificate.
+   - 3: Use a client certificate, private key, and CA certificate.
+
+- **<pki_number>**: Client certificate and private key index. Use 0 in mode 2.
+- **<ca_number>**: CA certificate index. Use 0 in mode 1.
+
+.. note::
+
+    - This command requires HTTPS support.
+    - Use `AT+SYSMFG`_ to store credentials as binary values (type 8).
+
+      - Client certificate in namespace ``https_cert``, key ``https_cert.<pki_number>``.
+      - Client private key in namespace ``https_key``, key ``https_key.<pki_number>``.
+      - CA certificate in namespace ``https_ca``, key ``https_ca.<ca_number>``.
+
+    - Modes 2 and 3 allow the connection to continue if server certificate verification fails.
+    - The setting applies until restart. `AT+HTTPSSLCFG`_ overrides the setting for the specified link. Setting AT+HTTPCFG again updates authentication for all links.
+
+AT+HTTPCSNI
+-----------
+Set/get HTTPS Server Name Indication (SNI).
+
+Query command
+^^^^^^^^^^^^^^^
+
+**Command**
+
+::
+
+    AT+HTTPCSNI?
+
+**Response**
+
+.. container:: screenoutput
+
+ .. code::
+
+    +HTTPCSNI:"<server_name>"
+
+    OK
+
+If no server name is set, the command returns only ``OK``.
+
+Set command
+^^^^^^^^^^^^^^^
+
+**Command**
+
+::
+
+    AT+HTTPCSNI=<"server_name">
+
+**Response**
+
+.. container:: screenoutput
+
+ .. code::
+
+    OK
+
+**Parameters**
+
+- **<server_name>**: Server name sent in the TLS handshake for subsequent HTTPS requests. Use an empty string to clear it.
+
+.. note::
+
+    - This command requires HTTPS support.
 
 AT+HTTPSSLCFG
 ---------------------------
@@ -9382,7 +9835,7 @@ Query the length of the entire data buffered for the connection.
 
     AT+HTTPRECVLEN=0?
 
-    +CIPRECVLEN:0,100
+    +HTTPRECVLEN:0,100
 
     OK
 
@@ -9398,6 +9851,12 @@ MQTT AT commands
     | Instruction             | Description                                                                                               |
     +=========================+===========================================================================================================+
     | `AT+MQTTUSERCFG`_       | Get/set MQTT user configuration                                                                           |
+    +-------------------------+-----------------------------------------------------------------------------------------------------------+
+    | `AT+MQTTLONGCLIENTID`_  | Set a long MQTT client ID                                                                                 |
+    +-------------------------+-----------------------------------------------------------------------------------------------------------+
+    | `AT+MQTTLONGUSERNAME`_  | Set a long MQTT username                                                                                  |
+    +-------------------------+-----------------------------------------------------------------------------------------------------------+
+    | `AT+MQTTLONGPASSWORD`_  | Set a long MQTT password                                                                                  |
     +-------------------------+-----------------------------------------------------------------------------------------------------------+
     | `AT+MQTTCLIENTID`_      | Get/set MQTT client ID                                                                                    |
     +-------------------------+-----------------------------------------------------------------------------------------------------------+
@@ -9464,7 +9923,8 @@ Set MQTT user configuration.
 
 ::
 
-    AT+MQTTUSERCFG=<LinkID>,<scheme>,<"client_id">,<"username">,<"password">[,<"cert_file">][,<"key_file">][,<"ca_file">]
+    AT+MQTTUSERCFG=<LinkID>,<scheme>,<"client_id">,<"username">,<"password">,<cert_key_ID>,<CA_ID>,<"path">
+    AT+MQTTUSERCFG=<LinkID>,<scheme>,<"client_id">[,<"username">][,<"password">][,<"cert_file">][,<"key_file">][,<"ca_file">]
 
 **Response**
 
@@ -9478,32 +9938,158 @@ Set MQTT user configuration.
 
 - **<LinkID>**: currently only supports link ID 0.
 
-- **<scheme>**:
+- **<scheme>**: Transport scheme when using certificate indices.
 
-   - 0: MQTT over TCP.
-   - 1: MQTT over TLS (no certificate verify).
-   - 2: MQTT over TLS (verify server certificate).
-   - 3: MQTT over TLS (provide client certificate).
-   - 4: MQTT over TLS (verify server certificate and provide client certificate).
+   - 1: MQTT over TCP.
+   - 2: MQTT over TLS without certificate verification.
+   - 3: MQTT over TLS with server certificate verification.
+   - 4: MQTT over TLS with a client certificate.
+   - 5: MQTT over TLS with server certificate verification and a client certificate.
+   - 6: MQTT over WebSocket (WS).
+   - 7: MQTT over secure WebSocket (WSS) without certificate verification.
+   - 8: MQTT over WSS with server certificate verification.
+   - 9: MQTT over WSS with a client certificate.
+   - 10: MQTT over WSS with server certificate verification and a client certificate.
 
-- **<client_id>**: MQTT client ID. Maximum length: 23 bytes.
+  When using certificate file names, schemes 0 to 4 correspond to schemes 1 to 5 above.
 
-- **<username>**: The username to login to the MQTT broker. Maximum length: 128 bytes.
+- **<client_id>**: MQTT client ID. Maximum length is 256 bytes with certificate indices or 23 bytes with certificate file names.
 
-- **<password>**: The password to login to the MQTT broker. Maximum length: 128 bytes.
+- **<username>**, **<password>**: MQTT username and password. Maximum length is 64 bytes each with certificate indices or 128 bytes each with certificate file names. When using indices, pass empty strings for unused credentials.
 
-- **<"cert_file">**: The file name of the certificate.
+- **<cert_key_ID>**: Client certificate and private key index. Only 0 is supported.
 
-- **<"key_file">**: The file name of the private key.
+- **<CA_ID>**: CA certificate index. Only 0 is supported.
 
-- **<"ca_file">**: The file name of CA used by the client to verify the server.
+- **<path>**: WebSocket resource path, up to 32 bytes. Use an empty string for TCP or TLS.
+
+- **<cert_file>**: Client certificate file name.
+
+- **<key_file>**: Client private key file name.
+
+- **<ca_file>**: CA certificate file name.
 
 .. note::
 
     - The length of the entire AT command should be less than 256 bytes.
 
-    - If <scheme> is configured to 3, 5, 8, or 10, in order to check the server certificate validity period, please make sure the device has obtained the current time before sending the AT+MQTTCONN command. (You can send AT+CIPSNTPCFG command to configure SNTP and obtain the current time, and send AT+CIPSNPTIME? command to query the current time.)
+    - When using certificate indices, store credentials as binary values (type 8) with `AT+SYSMFG`_.
 
+      - Client certificate in namespace ``mqtt_cert``, key ``mqtt_cert`` or ``mqtt_cert.0``.
+      - Client private key in namespace ``mqtt_key``, key ``mqtt_key`` or ``mqtt_key.0``.
+      - CA certificate in namespace ``mqtt_ca``, key ``mqtt_ca`` or ``mqtt_ca.0``.
+
+    - For server certificate verification, set the device clock before connecting.
+
+    - Schemes 6 to 10 are reserved. AT+MQTTCONN returns ``ERROR`` for these schemes.
+
+
+AT+MQTTLONGCLIENTID
+-------------------
+Set a long MQTT client ID.
+
+Set command
+^^^^^^^^^^^^^^^
+
+**Command**
+
+::
+
+    AT+MQTTLONGCLIENTID=<LinkID>,<length>
+
+**Response**
+
+.. container:: screenoutput
+
+ .. code::
+
+    OK
+
+    >
+
+After ``>``, send the specified number of client ID bytes without a line ending. AT returns ``OK`` when the setting is complete.
+
+**Parameters**
+
+- **<LinkID>**: Currently only supports link ID 0.
+
+- **<length>**: Client ID length in bytes. Range: [1,1024].
+
+.. note::
+
+    - Send this command after AT+MQTTUSERCFG succeeds and before AT+MQTTCONNCFG or AT+MQTTCONN.
+
+
+AT+MQTTLONGUSERNAME
+-------------------
+Set a long MQTT username.
+
+Set command
+^^^^^^^^^^^^^^^
+
+**Command**
+
+::
+
+    AT+MQTTLONGUSERNAME=<LinkID>,<length>
+
+**Response**
+
+.. container:: screenoutput
+
+ .. code::
+
+    OK
+
+    >
+
+After ``>``, send the specified number of username bytes without a line ending. AT returns ``OK`` when the setting is complete.
+
+**Parameters**
+
+- **<LinkID>**: Currently only supports link ID 0.
+
+- **<length>**: Username length in bytes. Range: [1,1024].
+
+.. note::
+
+    - Send this command after AT+MQTTUSERCFG succeeds and before AT+MQTTCONNCFG or AT+MQTTCONN.
+
+
+AT+MQTTLONGPASSWORD
+-------------------
+Set a long MQTT password.
+
+Set command
+^^^^^^^^^^^^^^^
+
+**Command**
+
+::
+
+    AT+MQTTLONGPASSWORD=<LinkID>,<length>
+
+**Response**
+
+.. container:: screenoutput
+
+ .. code::
+
+    OK
+
+    >
+
+After ``>``, send the specified number of password bytes without a line ending. AT returns ``OK`` when the setting is complete.
+
+**Parameters**
+
+- **<LinkID>**: Currently only supports link ID 0.
+
+- **<length>**: Password length in bytes. Range: [1,1024].
+
+.. note::
+
+    - Send this command after AT+MQTTUSERCFG succeeds and before AT+MQTTCONNCFG or AT+MQTTCONN.
 
 
 AT+MQTTCLIENTID
@@ -9545,7 +10131,7 @@ Set MQTT client ID.
 
 ::
 
-    AT+MQTTLONGCLIENTID=<LinkID>,<length>
+    AT+MQTTCLIENTID=<LinkID>,<length>
 
 **Response**
 
@@ -9832,7 +10418,7 @@ Set MQTT Application Layer Protocol Negotiation (ALPN).
 
 ::
 
-    AT+MQTTALPN=<LinkID>,<alpn_counts>[,<"alpn">][,<"alpn">][,<"alpn">]
+    AT+MQTTALPN=<LinkID>,<alpn_counts>[,<"alpn">...]
 
 **Response**
 
@@ -9847,7 +10433,7 @@ Set MQTT Application Layer Protocol Negotiation (ALPN).
 
 - **<LinkID>**: Currently only supports link ID 0.
 
-- **<alpn_counts>**: The number of <”alpn”> parameters. Range: [0,5].
+- **<alpn_counts>**: Number of ALPN strings, from 0 to 5. It must match the number of strings supplied.
 
    - 0: clean the MQTT ALPN configuration.
    - [1,5]: set the MQTT ALPN configuration.
@@ -9858,9 +10444,11 @@ Set MQTT Application Layer Protocol Negotiation (ALPN).
 
     - The length of the entire AT command should be less than 256 bytes.
 
-    - MQTT ALPN will be effective only if the MQTT connection is based on TLS or WSS.
+    - The MQTT client uses ALPN during the TLS handshake.
 
-    - You should set AT+MQTTALPN after setting the command AT+MQTTUSERCFG.
+    - Set ``AT+MQTTALPN`` after ``AT+MQTTUSERCFG`` succeeds and before running ``AT+MQTTCONNCFG`` or ``AT+MQTTCONN``.
+
+    - A successful ``AT+MQTTCLEAN`` clears the ALPN configuration.
 
 
 **Example**
@@ -9939,9 +10527,9 @@ Set MQTT Server Name Indication (SNI).
 
     - The length of the entire AT command should be less than 256 bytes.
 
-    - MQTT SNI will be effective only if the MQTT connection is based on TLS or WSS.
+    - MQTT SNI takes effect during the TLS handshake.
 
-    - You should set AT+MQTTSNI after setting the command AT+MQTTUSERCFG.
+    - Set ``AT+MQTTSNI`` after ``AT+MQTTUSERCFG`` and before ``AT+MQTTCONNCFG`` or ``AT+MQTTCONN``.
 
 
 **Example**
@@ -9983,7 +10571,7 @@ Query MQTT Brokers that have already been connected.
 
  .. code::
 
-    +MQTTCONN:<LinkID>,<state>,<scheme><"host">,<port>,<reconnect>
+    +MQTTCONN:<LinkID>,<state>,<scheme>,<"host">,<"port">,<"path">,<reconnect>
 
     OK
 
@@ -9997,7 +10585,7 @@ Connect to MQTT Brokers.
 
 ::
 
-    AT+MQTTCONN=<LinkID>,<"host">,<port>,<reconnect>
+    AT+MQTTCONN=<LinkID>,<"host">,<port>,<reconnect>[,<timeout_ms>]
 
 **Response**
 
@@ -10005,16 +10593,16 @@ Connect to MQTT Brokers.
 
  .. code::
 
-    OK
+    +MQTTCONNECTED:<LinkID>,<scheme>,<"host">,<"port">,<"path">,<reconnect>
 
-    +MQTT:CONNECTED,0
+    OK
 
 .. container:: screenoutput
 
  .. code::
 
 
-    +MQTT:DISCONNECTED,0
+    +MQTTDISCONNECTED:<LinkID>
 
 
 **Parameters**
@@ -10024,6 +10612,8 @@ Connect to MQTT Brokers.
 - **<"host">**: MQTT broker domain. Maximum length: 128 bytes.
 
 - **<port>**: MQTT broker port. Maximum: port 65535.
+
+- **<timeout_ms>**: Connection timeout in milliseconds. Range: [3000,60000]. Default: 15000.
 
 - **<reconnect>**:
 
@@ -10040,13 +10630,30 @@ Connect to MQTT Brokers.
     - 5: connected, but did not subscribe to any topic.
     - 6: connected, and subscribed to MQTT topics.
 
-- **<scheme>**:
+- **<scheme>**: Transport scheme defined for certificate indices in `AT+MQTTUSERCFG`_. Range: [1,10]. State 0 reports scheme 0.
 
-   - 0: MQTT over TCP.
-   - 1: MQTT over TLS (no certificate verify).
-   - 2: MQTT over TLS (verify server certificate).
-   - 3: MQTT over TLS (provide client certificate).
-   - 4: MQTT over TLS (verify server certificate and provide client certificate).
+- **<path>**: The path set by AT+MQTTUSERCFG. The query returns empty host, port, and path fields before connection.
+
+.. note::
+
+    - If a connection fails and the query reports state 2, use the current configuration to retry.
+
+    - With AT+SYSLOG=1, a connection timeout reports ``ERR CODE:0x010a6057`` followed by ``ERROR``.
+
+    - With AT+SYSLOG=1, the module can report ``+MQTTERR`` on a transport error or a rejected client ID.
+
+      .. container:: screenoutput
+
+       .. code::
+
+          +MQTTERR:<LinkID>,<error_type>,<connect_return_code>,<reserved>,<tls_err>,<cert_flags>,<sock_errno>
+
+      - **<error_type>**: 1 for transport error, 2 for connection refusal.
+      - **<connect_return_code>**: MQTT connection return code. A refused client ID returns ``0x2``.
+      - **<reserved>**: Reserved field. Always ``0x0``.
+      - **<tls_err>**: TLS error code.
+      - **<cert_flags>**: Certificate verification flags.
+      - **<sock_errno>**: Socket error code.
 
 
 AT+MQTTPUB
@@ -10064,7 +10671,7 @@ Publish MQTT messages in string to a defined topic. If the amount of data you pu
 
 ::
 
-    AT+MQTTPUB=<LinkID>,<"topic">,<"data">,<qos>,<retain>
+    AT+MQTTPUB=<LinkID>,<"topic">,<"data">,<qos>,<retain>[,<timeout_ms>]
 
 **Response**
 
@@ -10086,6 +10693,8 @@ Publish MQTT messages in string to a defined topic. If the amount of data you pu
 - **<qos>**: QoS of message, which can be set to 0, 1, or 2. Default: 0.
 
 - **<retain>**: retain flag.
+
+- **<timeout_ms>**: Publish timeout in milliseconds. Range: [3000,60000]. Default: 15000.
 
 
 .. note::
@@ -10131,7 +10740,7 @@ Publish long MQTT messages to a defined topic. If the amount of data you publish
 
 ::
 
-    AT+MQTTPUBRAW=<LinkID>,<"topic">,<length>,<qos>,<retain>
+    AT+MQTTPUBRAW=<LinkID>,<"topic">,<length>,<qos>,<retain>[,<timeout_ms>]
 
 **Response**
 
@@ -10143,7 +10752,7 @@ Publish long MQTT messages to a defined topic. If the amount of data you publish
 
     >
 
-The symbol > indicates that AT is ready for receiving serial data, and you can enter the data now. When the requirement of message length determined by the parameter <length> is met, the transmission starts.
+Wait for ``>`` before sending the payload. Publishing starts after AT receives ``length`` bytes.
 
 If the transmission is successful, AT returns:
 
@@ -10151,7 +10760,7 @@ If the transmission is successful, AT returns:
 
  .. code::
 
-    SEND OK
+    +MQTTPUB:OK
 
 Otherwise, it returns:
 
@@ -10159,7 +10768,7 @@ Otherwise, it returns:
 
  .. code::
 
-    SEND FAIL
+    +MQTTPUB:FAIL
 
 
 **Parameters**
@@ -10168,11 +10777,13 @@ Otherwise, it returns:
 
 - **<"topic">**: MQTT topic. Maximum length: 128 bytes.
 
-- **<length>**: The length of an MQTT message. Its maximum length is 1536.
+- **<length>**: MQTT payload length. The maximum depends on available memory and the MQTT packet size limit.
 
 - **<qos>**: QoS of the published message, which can be set to 0, 1, or 2. Default is 0.
 
 - **<retain>**: retain flag.
+
+- **<timeout_ms>**: Publish timeout in milliseconds. Range: [3000,60000]. Default: 15000. It starts after AT receives the payload.
 
 
 AT+MQTTSUB
@@ -10219,7 +10830,7 @@ Subscribe to defined MQTT topics with defined QoS. It supports subscribing to mu
 
 ::
 
-    AT+MQTTSUB=<LinkID>,<"topic">,<qos>
+    AT+MQTTSUB=<LinkID>,<"topic">,<qos>[,<timeout_ms>]
 
 **Response**
 
@@ -10235,7 +10846,7 @@ If the topic has been subscribed before, it will prompt:
 
  .. code::
 
-    +MQTTSUB,ALREADY_SUBSCRIBE
+    ALREADY SUBSCRIBE
 
     OK
 
@@ -10245,7 +10856,7 @@ When AT receives MQTT messages of the subscribed topic, it will prompt:
 
  .. code::
 
-    +MQTT:SUBRECV,<LinkID>,<topic_length>,<data_length>,<"topic">,<data>
+    +MQTTSUBRECV:<LinkID>,<"topic">,<data_length>,<data>
 
 **Parameters**
 
@@ -10265,6 +10876,13 @@ When AT receives MQTT messages of the subscribed topic, it will prompt:
 
 - **<qos>**: the QoS that's subscribed to.
 
+- **<timeout_ms>**: Subscription timeout in milliseconds. Range: [3000,60000]. Default: 15000.
+
+.. note::
+
+    - For QoS 0, AT returns ``OK`` after sending the subscription packet. For QoS 1 and 2, AT returns ``OK`` after receiving the broker's subscription acknowledgement.
+
+    - The maximum received packet length is 3072 bytes, including the topic and headers.
 
 
 AT+MQTTUNSUB
@@ -10282,7 +10900,7 @@ Unsubscribe the client from defined topics. This command can be called multiple 
 
 ::
 
-    AT+MQTTUNSUB=<LinkID>,<"topic">
+    AT+MQTTUNSUB=<LinkID>,<"topic">[,<timeout_ms>]
 
 **Response**
 
@@ -10292,13 +10910,13 @@ Unsubscribe the client from defined topics. This command can be called multiple 
 
     OK
 
-If the topic has been subscribed before, it will prompt:
+If the topic has no subscription, AT returns the following.
 
 .. container:: screenoutput
 
  .. code::
 
-    +MQTTUNSUB:NO_UNSUBSCRIBE
+    NO UNSUBSCRIBE
 
     OK
 
@@ -10309,6 +10927,11 @@ If the topic has been subscribed before, it will prompt:
 
 - **<topic>**: MQTT topic. Maximum length: 128 bytes.
 
+- **<timeout_ms>**: Unsubscribe timeout in milliseconds. Range: [3000,60000]. Default: 15000.
+
+.. note::
+
+    - If a publish, subscribe, or unsubscribe command times out waiting for an MQTT acknowledgement, the command fails and the connection remains open.
 
 
 AT+MQTTCLEAN
@@ -10341,9 +10964,449 @@ Close the MQTT connection and release the resource.
 - **<LinkID>**: Currently only supports link ID 0.
 
 
+=====================
+WebSocket AT commands
+=====================
+.. table::
+    :widths: 40,100
+    :width: 100%
+    :align: center
+
+    +-----------------------+--------------------------------------------------------+
+    | Instruction           | Description                                            |
+    +=======================+========================================================+
+    | `AT+WSCFG`_           | Set WebSocket connection parameters                    |
+    +-----------------------+--------------------------------------------------------+
+    | `AT+WSHEAD`_          | Query/set WebSocket request headers                    |
+    +-----------------------+--------------------------------------------------------+
+    | `AT+WSOPEN`_          | Query/open WebSocket connections                       |
+    +-----------------------+--------------------------------------------------------+
+    | `AT+WSSEND`_          | Send WebSocket data                                    |
+    +-----------------------+--------------------------------------------------------+
+    | `AT+WSDATAFMT`_       | Set the WebSocket data report format                   |
+    +-----------------------+--------------------------------------------------------+
+    | `AT+WSCLOSE`_         | Close a WebSocket connection                           |
+    +-----------------------+--------------------------------------------------------+
+
+WebSocket AT command description
+================================
+
+AT+WSCFG
+--------
+Set WebSocket connection parameters.
+
+Set command
+^^^^^^^^^^^^^^^
+
+**Command**
+
+::
+
+    AT+WSCFG=<link_id>,<ping_intv_sec>,<ping_timeout_sec>[,<buffer_size>[,<auth_mode>[,<pki_number>,<ca_number>]]]
+
+**Response**
+
+.. container:: screenoutput
+
+ .. code::
+
+    OK
+
+**Parameters**
+
+- **<link_id>**: Connection ID. Range: [0,2].
+- **<ping_intv_sec>**: Ping interval in seconds. Range: [1,7200].
+- **<ping_timeout_sec>**: Pong timeout in seconds. Range: [1,7200].
+- **<buffer_size>**: Buffer size in bytes. Range: [1,16384]. Default: 1024.
+- **<auth_mode>**: WSS certificate authentication mode. Default: 0.
+
+   - 0: No certificate authentication.
+   - 1: Use a client certificate and private key.
+   - 2: Verify the server certificate with a CA certificate.
+   - 3: Use a client certificate, private key, and CA certificate.
+
+- **<pki_number>**: Client certificate and private key index. Use 0 in mode 2.
+- **<ca_number>**: CA certificate index. Use 0 in mode 1.
+
+.. note::
+
+    - Omit both certificate indices in mode 0. Specify both indices in modes 1 to 3. Store certificates with `AT+SYSMFG`_.
+    - Authentication settings apply to the next WSS connection.
+    - The ping interval, pong timeout, and buffer size parameters are reserved.
+
+
+AT+WSHEAD
+---------
+Query/set global WebSocket request headers.
+
+Query command
+^^^^^^^^^^^^^^^
+
+**Command**
+
+::
+
+    AT+WSHEAD?
+
+**Response**
+
+.. container:: screenoutput
+
+ .. code::
+
+    +WSHEAD:<index>,"<header>"
+
+    OK
+
+Set command
+^^^^^^^^^^^^^^^
+
+**Command**
+
+::
+
+    AT+WSHEAD=<req_header_len>
+
+**Response**
+
+.. container:: screenoutput
+
+ .. code::
+
+    OK
+
+    >
+
+After receiving ``>``, send one header of the specified length without a line ending. The command returns ``OK`` on success.
+
+**Parameters**
+
+- **<req_header_len>**: Header length in bytes. Use 0 to clear all request headers and return ``OK`` immediately.
+- **<index>**: Header index, starting at 0.
+- **<header>**: Request header in the form ``Name: value``.
+
+.. note::
+
+    - Settings apply to subsequent WebSocket connections. The handshake request must fit in the handshake buffer.
+
+
+AT+WSOPEN
+---------
+Query/open WebSocket connections.
+
+Query command
+^^^^^^^^^^^^^^^
+
+**Command**
+
+::
+
+    AT+WSOPEN?
+
+**Response**
+
+.. container:: screenoutput
+
+ .. code::
+
+    +WSOPEN:<link_id>,<state>,"<uri>"
+
+    OK
+
+Set command
+^^^^^^^^^^^^^^^
+
+**Command**
+
+::
+
+    AT+WSOPEN=<link_id>,<"uri">[,<"subprotocol">][,<timeout_ms>][,<"auth">]
+
+**Response**
+
+.. container:: screenoutput
+
+ .. code::
+
+    +WS_CONNECTED:<link_id>
+
+    OK
+
+**Parameters**
+
+- **<link_id>**: Connection ID. Range: [0,2].
+- **<state>**: Connection state. 0 indicates disconnected and 2 indicates connected.
+- **<uri>**: WebSocket URI with the ``ws://`` or ``wss://`` scheme.
+- **<subprotocol>**: WebSocket subprotocol.
+- **<timeout_ms>**: Connection wait time in milliseconds. Range: [1,180000]. Default: 15000.
+- **<auth>**: Value of the ``Authorization`` request header. Specify ``<timeout_ms>`` with this parameter.
+
+
+AT+WSSEND
+---------
+Send WebSocket data.
+
+Set command
+^^^^^^^^^^^^^^^
+
+**Command**
+
+::
+
+    AT+WSSEND=<link_id>,<length>[,<opcode>][,<timeout_ms>][,<fin>]
+
+**Response**
+
+.. container:: screenoutput
+
+ .. code::
+
+    OK
+
+    >
+
+After receiving ``>``, send the specified number of bytes. The command returns ``SEND OK`` on success.
+
+**Parameters**
+
+- **<link_id>**: Connection ID. Range: [0,2].
+- **<length>**: Data length in bytes. Range: [0,16384]. Use 0 to send an empty frame immediately.
+- **<opcode>**: Frame opcode. Range: [0,15]. Default: 1. 0 indicates a continuation frame, 1 a text frame, and 2 a binary frame.
+- **<timeout_ms>**: Send timeout in milliseconds. Range: [0,60000]. Default: 10000.
+- **<fin>**: Final frame flag. Range: [0,1]. Default: 1.
+
+.. note::
+
+    - Set the final frame flag to 1 for opcodes greater than 2.
+    - Set ``<length>`` to 0, ``<opcode>`` to 0, and ``<fin>`` to 1 for the final continuation frame.
+
+
+AT+WSDATAFMT
+------------
+Set the WebSocket data report format.
+
+Set command
+^^^^^^^^^^^^^^^
+
+**Command**
+
+::
+
+    AT+WSDATAFMT=<link_id>,[<meta_data_level>],[<meta_data_mask>]
+
+**Response**
+
+.. container:: screenoutput
+
+ .. code::
+
+    OK
+
+**Parameters**
+
+- **<link_id>**: Connection ID. Range: [0,2].
+- **<meta_data_level>**: Report level. Range: [0,2]. Default: 0. This parameter is reserved.
+- **<meta_data_mask>**: Report field mask. Range: [1,63]. Default: 48 (0x30).
+
+   - 0x01: Opcode, reserved.
+   - 0x02: Final frame flag.
+   - 0x04: Total frame payload length, reserved.
+   - 0x08: Frame payload offset, reserved.
+   - 0x10: Length of the data in this report, in bytes.
+   - 0x20: Append CR-LF to the report.
+
+.. note::
+
+    - To restore the default format, leave both optional fields empty and retain the commas.
+    - The data report format is ``+WS_DATA:<link_id>[,<fin>][,<length>],<data>``.
+
+
+AT+WSCLOSE
+----------
+Close a WebSocket connection and clear its configuration.
+
+Set command
+^^^^^^^^^^^^^^^
+
+**Command**
+
+::
+
+    AT+WSCLOSE=<link_id>
+
+**Response**
+
+.. container:: screenoutput
+
+ .. code::
+
+    OK
+
+**Parameters**
+
+- **<link_id>**: Connection ID. Range: [0,2].
+
+.. note::
+
+    - This command closes the transport connection directly.
+
+
+=============================
+Classic Bluetooth AT commands
+=============================
+
+Enable ``CONFIG_ATMODULE_BT_CLASSIC`` to build the Classic Bluetooth commands.
+``CONFIG_ATMODULE_BT_SPP`` enables the Serial Port Profile (SPP) commands.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 50 50
+
+   * - Command
+     - Description
+   * - ``AT+BTINIT?``, ``AT+BTINIT=<enable>``
+     - Query or enable (1) or disable (0) Classic Bluetooth.
+   * - ``AT+BTNAME?``, ``AT+BTNAME="<name>"``
+     - Query or set the device name, up to 32 bytes. ``AT+SYSSTORE=1`` saves changes.
+   * - ``AT+BTSCANMODE=<mode>``
+     - Select disabled (0), connectable (1), discoverable and connectable (2), or discoverable (3).
+   * - ``AT+BTSTARTDISC=<mode>,<duration>,<count>``
+     - Discover nearby devices using general (0) or limited (1) inquiry.
+       Duration is 1 to 48 units of 1.28 seconds. Results are reported before ``OK``, with at most
+       16 results per inquiry. A count of 0 uses the full result cache.
+   * - ``AT+BTCOD=<major>,<minor>,<service>``
+     - Set the Class of Device. The field ranges are 0–31, 0–63, and 0–2047.
+   * - ``AT+BTTXPWR=<br_power>,<edr_power>``
+     - Set the BR and EDR transmit power targets in dBm after enabling Classic Bluetooth.
+       BR accepts 0–10 and EDR accepts 0–8. Use ``0xFF`` (255) to keep the current setting for either
+       parameter. Setting both parameters to ``0xFF`` returns ``ERROR``.
+   * - ``AT+BTSECPARAM?``, ``AT+BTSECPARAM=<io_cap>,<pin_type>,"<pin>"``
+     - Query or set the Classic Bluetooth pairing parameters. The query returns
+       ``+BTSECPARAM:<io_cap>,<pin_type>,"<pin>"``.
+   * - ``AT+BTKEYREPLY=0,<passkey>``
+     - Reply to ``+BTKEYREQ`` with a decimal passkey from 0 to 999999.
+   * - ``AT+BTPINREPLY=0,"<pin>"``
+     - Reply to ``+BTPINREQ`` with a legacy PIN of 1 to 16 bytes.
+   * - ``AT+BTSECCFM=0,<accept>``
+     - Accept (1) or reject (0) the pairing request reported by ``+BTCFMREQ``.
+   * - ``AT+BTENCDEV?``
+     - List Classic Bluetooth bonds as ``+BTENCDEV:<index>,"<address>"``.
+   * - ``AT+BTENCCLEAR=<index>``, ``AT+BTENCCLEAR``
+     - Remove one Classic Bluetooth bond by index or clear all Classic Bluetooth bonds.
+   * - ``AT+BTSPPINIT?``, ``AT+BTSPPINIT=<role>``
+     - Query or set disabled (0), client (1), or server (2). Disable SPP before changing roles.
+   * - ``AT+BTSPPSTART``
+     - Accept SPP connections in server role. Set ``AT+BTSCANMODE=2`` to make the device discoverable and connectable.
+   * - ``AT+BTSPPCONN?``, ``AT+BTSPPCONN=0,<security>,"<address>"``
+     - Query the current SPP link or connect as a client. Security values are 0 (no encryption
+       requirement), 0x0036 (54, link encryption required), and 0x3000 (12288, link encryption and
+       authentication required). Authentication requires a suitable link key or pairing method.
+   * - ``AT+BTSPPDISCONN=0``
+     - Disconnect the SPP link.
+   * - ``AT+BTSPPSEND=0,<length>``, ``AT+BTSPPSEND``
+     - Send exactly the specified number of bytes after the ``>`` prompt, or enter serial passthrough.
+
+Enable Classic Bluetooth with ``AT+BTINIT=1`` before issuing security commands.
+The IO capability values are 0 (display only), 1 (display with yes/no input),
+2 (keyboard only), and 3 (no input or output). PIN type 0 requests a PIN at
+pairing time and ignores the configured PIN string. Type 1 automatically
+supplies the configured PIN of 1 to 16 bytes. Authenticated legacy pairing
+requires a 16-byte PIN. The pairing settings reset when Classic Bluetooth is disabled.
+
+BLE and Classic Bluetooth share authentication callbacks. When both are enabled,
+initialize BLE and set its IO capability before configuring Classic Bluetooth.
+For example, both can use a display with yes/no input. An incompatible setting returns
+``ERROR``. Before configuring Classic Bluetooth, the query reports the IO
+capability derived from the current callbacks.
+
+Pairing reports identify the next action.
+
+- ``+BTKEYREQ:"<address>"`` requests ``AT+BTKEYREPLY``.
+- ``+BTPINREQ:"<address>"`` requests ``AT+BTPINREPLY``.
+- ``+BTCFMREQ:"<address>",<passkey>`` requests ``AT+BTSECCFM``.
+  A Just Works confirmation reports a passkey of ``000000``.
+- ``+BTKEYNTF:0,<passkey>`` displays the passkey to enter on the peer.
+
+Bond indexes start at 0 and may change after removal. Query the list before
+removing a bond by index. Bond removal may disconnect the affected Classic
+Bluetooth link.
+
+``AT+BTSPPCONN`` acknowledges the request with ``OK``. The client waits for the
+requested security level before opening RFCOMM. Send a pairing reply as soon
+as its report arrives. The result of the SPP connection attempt arrives
+asynchronously.
+
+SPP uses connection index 0. The connection and disconnection events are
+``+BTSPPCONN:0,"<address>"`` and ``+BTSPPDISCONN:0,"<address>"``.
+Failures are reported as ``+BTSPPCONN:0,-1`` or ``+BTSPPDISCONN:-1``.
+In command mode, received data is framed as ``+BTDATA:<length>,<data>``.
+In passthrough mode, the serial port emits the raw payload. Send ``+++`` by itself
+to return to command mode. A disconnect also returns the serial port to command mode.
+
+
+A2DP audio
+~~~~~~~~~~
+
+Build with ``CONFIG_ATMODULE_BT_A2DP`` and send ``AT+BTINIT=1`` to enable
+Classic Bluetooth. A2DP uses SBC and connection index ``0``.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 45 55
+
+   * - Command
+     - Description
+   * - ``AT+BTA2DPINIT?``, ``AT+BTA2DPINIT=<role>``
+     - Query or select the A2DP role. The query returns ``+BTA2DPINIT:<role>``.
+       Use ``0`` to disable A2DP, ``1`` for Source, and ``2`` for Sink.
+       Disconnect classic Bluetooth links before disabling A2DP. Disable A2DP before switching roles.
+   * - ``AT+BTA2DPCONN?``, ``AT+BTA2DPCONN=0,"<address>"``
+     - Query or connect to a peer. A connection request returns ``OK``,
+       followed by ``+BTA2DPCONN:0,"<address>"`` on success or
+       ``+BTA2DPCONN:0,-1`` on failure. An active connection uses the same
+       address format in a query. A query with no active connection returns
+       ``+BTA2DPCONN:-1``. Inbound connections also report the address.
+   * - ``AT+BTA2DPDISCONN=0``
+     - Disconnect A2DP. The command returns ``OK``, followed by
+       ``+BTA2DPDISCONN:0,"<address>"`` after disconnection. Existing SPP links
+       can continue transferring data.
+   * - ``AT+BTA2DPSRC?``, ``AT+BTA2DPSRC=0,"<url>"``
+     - Query or set the Source MP3 URL. Changes take effect the next time
+       the source opens. The query returns ``+BTA2DPSRC:<url>,mp3`` when a URL
+       is set, or ``+BTA2DPSRC:NULL,NULL`` when no URL is set.
+   * - ``AT+BTA2DPCTRL=0,<control>``
+     - Control playback. The operation depends on the active role.
+
+For Source, ``<control>`` is ``0`` to stop, ``1`` to play or resume, and
+``2`` to pause. The audio URL supports ``http://``, ``https://``, and
+``flash://spiffs/<path>``. Network audio plays as it downloads. HTTPS uses
+the firmware root certificate bundle to verify the server. Flash audio
+uses the mounted AT filesystem. For example, ``flash://spiffs/music.mp3``
+opens ``/music.mp3``. Playing after a stop starts at the beginning.
+The connected peer can also pause or resume playback using AVRCP.
+
+Sink requires ``CONFIG_ATMODULE_BT_A2DP_SINK`` and a local audio codec.
+It plays incoming SBC audio through the audio output. When the AVRCP
+connection is ready, ``<control>`` is ``0`` to stop, ``1`` to play, ``2``
+to skip forward, ``3`` to skip backward, ``4`` to press fast forward,
+and ``5`` to release fast forward.
+
+The following sequence connects a Source to a speaker and plays a file::
+
+    AT+BTINIT=1
+    AT+BTA2DPINIT=1
+    AT+BTA2DPCONN=0,"12:34:56:78:9A:BC"
+    AT+BTA2DPSRC=0,"http://192.168.1.100/music.mp3"
+    AT+BTA2DPCTRL=0,1
+
+Replace the address and URL with your own values. Send the playback command
+after the connection success report arrives.
+
+
 =========================
 BLE AT commands
 =========================
+
 .. table::
     :widths: 60,100
     :width: 100%
@@ -10452,6 +11515,129 @@ BLE AT commands
     +----------------------------+------------------------------------------------------------------------------------+
     | `AT+BLESETGAPAPPEARANCE`_  | BLE Set GAP APPEARANCE                                                             |
     +----------------------------+------------------------------------------------------------------------------------+
+
+Using BLE
+=========
+
+Use ``AT+CMD?`` to list the BLE commands and forms enabled in the installed firmware.
+
+Enable ``CONFIG_ATMODULE_V2_0`` and ``CONFIG_BLUETOOTH_APP`` for BLE commands.
+``CONFIG_ATMODULE_BLE_OTA`` enables BLE OTA and ``CONFIG_ATMODULE_BLUFI`` enables
+provisioning. Bond persistence requires ``CONFIG_BT_SETTINGS``,
+``CONFIG_PARTITION``, ``CONFIG_BFLB_MTD`` and ``CONFIG_LITTLEFS``.
+
+- ``AT+BLEINIT=0/1/2/3`` means deinitialize, client, server and dual role,
+  respectively. Connection indices start at zero and follow ``CONFIG_BT_MAX_CONN``.
+  Discovered attributes and default GATT services use one-based indices. Rediscover GATT
+  attributes after reconnecting.
+- ``AT+BLECFGMTU?`` reports the negotiated MTU. With exactly one BLE connection,
+  use ``AT+BLECFGMTU=<conn_index>,<mtu>`` to request an MTU. The maximum MTU depends on
+  the build configuration. Passthrough data written to UART in one operation must fit in
+  the negotiated ATT MTU minus three bytes.
+- ``AT+BLEGATTSSRVCRE`` creates the default GATT services. Use
+  ``AT+BLEGATTSSRVSTART[=<srv_index>]`` and ``AT+BLEGATTSSRVSTOP[=<srv_index>]``
+  to start or stop all services or a specific service. ``AT+BLESRVCHG=<conn_index>``
+  sends a Service Changed indication to a subscribed peer.
+- Use ``AT+BLEGATTCPRIMSRV=<conn_index>``, then
+  ``AT+BLEGATTCCHAR=<conn_index>,<srv_index>`` to discover the attributes.
+  ``AT+BLEGATTCINCLSRV=<conn_index>,<srv_index>`` lists included services.
+- ``AT+BLEGATTCWR=<conn_index>,<srv_index>,<char_index>,[<desc_index>,]<length>``,
+  ``AT+BLEGATTSSETATTR=<srv_index>,<char_index>,[<desc_index>,]<length>`` and
+  the four-argument ``AT+BLEGATTSNTFY`` / ``AT+BLEGATTSIND`` forms for default services accept raw
+  bytes after ``>`` and return ``OK`` on success. For a characteristic, omit the
+  descriptor argument or leave it empty.
+- ``AT+BLESPPCFG=1,<tx_srv>,<tx_char>,<rx_srv>,<rx_char>[,<auto_conn>]``
+  configures the GATT paths. ``AT+BLESPP`` enters passthrough in client or server
+  mode. ``AT+SAVETRANSLINK=2,<role>,<tx_srv>,<tx_char>,<rx_srv>,<rx_char>,"<peer_addr>"``
+  saves the link for startup. The saved client connects to a public peer address.
+  Use ``+++`` with the guard interval to exit passthrough, then
+  ``AT+SAVETRANSLINK=0`` to clear the saved link.
+- ``AT+BLEENCDEV?`` lists bonded devices. Use ``AT+BLEENCCLEAR=<index>`` to
+  remove an entry or ``AT+BLEENCCLEAR`` to remove all entries.
+
+UART event formats
+------------------
+
+Text lines end in ``\r\n``. Read exactly ``<len>`` bytes for a binary payload
+before consuming the trailing ``\r\n``. The payload can contain commas, NULs
+and line endings.
+
+.. code-block:: text
+
+    +BLESCAN:"<addr>",<rssi>,<adv_data>,<scan_rsp_data>,<addr_type>
+    +BLESCANDONE
+    +BLECONN:<conn_index>,"<addr>"
+    +BLEDISCONN:<conn_index>,"<addr>"
+    +BLECONN:<conn_index>,-1
+    +BLECONNPARAM: <conn_index>,-1
+    +READ:<conn_index>,"<addr>"
+    +WRITE:<conn_index>,<srv_index>,<char_index>,[<desc_index>],<len>,<value>
+    +BLEGATTCRD:<conn_index>,<len>,<value>
+    +NOTIFY:<conn_index>,<srv_index>,<char_index>,<len>,<value>
+    +INDICATE:<conn_index>,<srv_index>,<char_index>,<len>,<value>
+    +BLESECREQ:<conn_index>
+    +BLESECNTFYKEY:<conn_index>,<passkey>
+    +BLESECKEYREQ:<conn_index>
+    +BLEAUTHCMPL:<conn_index>,<result>
+
+``+READ`` and the ``+WRITE`` format above apply to the default GATT services.
+A characteristic write leaves the descriptor field empty. A subscription
+write includes the CCC descriptor index and two little-endian bytes.
+``+BLECONNPARAM: <conn_index>,-1`` precedes ``ERROR`` if the host rejects the
+connection parameter request at submission. In BLE passthrough mode, ``SYSMSG``
+bit 2 enables ``+BLE_TT_MODE`` before ``>`` and the short ``+WRITE:<conn_index>``
+subscription report. The connection-parameter, data-length and MTU update
+events are suppressed during passthrough.
+
+Provisioning and OTA
+--------------------
+
+- ``AT+BLUFI?`` reports provisioning status. ``AT+BLUFI=1[,<auth_floor>]``
+  starts Wi-Fi provisioning and ``AT+BLUFI=0`` stops it. Use a Bouffalo BLE
+  provisioning client. The AT port reports ``+SSID:<ssid>`` and
+  ``+PASSWORD:<password>``. After a successful connection, credentials use the
+  Wi-Fi AT settings for reconnect on startup. ``AT+BLUFINAME?`` queries the
+  advertising name and ``AT+BLUFINAME="<name>"`` sets it for the next session.
+  The default is ``BLUFI_DEVICE`` and the maximum name length is 26 bytes.
+  Custom BluFi data and ``AT+BLUFISEND`` remain TODO.
+- ``AT+BLEOTA?`` reports OTA status. ``AT+BLEOTA=1`` starts the Bouffalo OAD
+  service and ``AT+BLEOTA=0`` stops it. ``AT+BLEOTANAME?`` queries the OTA
+  advertising name and ``AT+BLEOTANAME="<name>"`` sets it for the next session.
+  The default name is ``BFLB-OTA``. The maximum name length is 29 bytes.
+  Transfer ``build/build_out/<firmware>.xz.hash`` with a Bouffalo OAD
+  client. The OAD data consists of the XZ image and its 32-byte SHA-256.
+  After an interruption, start a new transfer from offset zero.
+- Stop provisioning before starting OTA or initializing ordinary BLE.
+  Provisioning and OTA use a single advertising instance.
+
+BLE HID
+-------
+
+Enable ``CONFIG_BLE_HOGP_DEVICE`` and ``CONFIG_ATMODULE_BLE_HID`` to build
+the HID commands. HID runs in a separate mode from ordinary BLE, Wi-Fi
+provisioning and BLE OTA. Stop those modes before enabling HID.
+
+- ``AT+BLEHIDINIT?`` returns ``+BLEHIDINIT:0`` or ``+BLEHIDINIT:1``,
+  followed by ``OK``. ``AT+BLEHIDINIT=1`` starts connectable advertising as
+  ``BFLB-HID`` and accepts one HID host at a time. ``AT+BLEHIDINIT=0`` stops
+  advertising, disconnects the host and unregisters the service.
+- ``AT+BLEHIDKB=<modifiers>,<key_1>,<key_2>,<key_3>,<key_4>,<key_5>,<key_6>[,<hold>]``
+  sends an 8-bit modifier mask and six 8-bit key usages. Use zero for each
+  unused key slot. With ``hold=0`` (default), the six keys are released
+  immediately and the modifier mask is retained. With ``hold=1``, the report
+  remains in effect until the next keyboard command. Send
+  ``AT+BLEHIDKB=0,0,0,0,0,0,0`` to release all keys and modifiers.
+- ``AT+BLEHIDMUS=<buttons>,<x>,<y>,<wheel>`` sends a mouse report. Bits 0–2
+  represent the left, right and middle buttons. The relative movements and
+  wheel value range from −127 to 127. Use a zero wheel value in Boot Protocol.
+- ``AT+BLEHIDCONSUMER=<usage>`` sends a Consumer Page usage from 0 to 4095
+  in Report Protocol and automatically releases it. A value of 0 sends a
+  release report.
+
+Report commands return ``OK`` when the report is queued. They require an
+encrypted connection and a host subscription to the corresponding report.
+The AT port reports ``+BLEHIDCONN`` when a host connects and
+``+BLEHIDDISCONN`` when it disconnects.
 
 BLE AT command description
 ==========================
@@ -10789,7 +11975,7 @@ Enable/disable scanning.
 
  .. code::
 
-    +BLE:SCAN:<addr>,<rssi>,<adv_data>,<scan_rsp_data>,<addr_type>
+    +BLESCAN:"<addr>",<rssi>,<adv_data>,<scan_rsp_data>,<addr_type>
     OK
 
 **Parameters**
@@ -11100,7 +12286,7 @@ If the connection is established successfully, it will prompt:
 
  .. code::
 
-   +BLE:CONNECTED:<conn_index>,<remote_address>,<conn_role>
+   +BLECONN:<conn_index>,"<remote_address>"
     OK
 
 If the connection fails, it will prompt:
@@ -11243,7 +12429,7 @@ End the BLE connection.
  .. code::
 
     OK  // The AT+BLEDISCONN command is received.
-    +BLE:DISCONNECTED:<conn_index>,<remote_address>  // The command is successful.
+    +BLEDISCONN:<conn_index>,"<remote_address>"  // The command is successful.
 
 **Parameters**
 
@@ -11648,7 +12834,9 @@ Notify the characteristic value from the server to a client.
 
 ::
 
-    AT+BLEGATTSNTFY=<srv_index>,<char_index>,<length>,<conn_index>
+    AT+BLEGATTSNTFY=<srv_index>,<char_index>,<length>[,<conn_index>]
+
+For the default GATT services, use ``AT+BLEGATTSNTFY=<conn_index>,<srv_index>,<char_index>,<length>``. This form returns ``OK`` after sending the data. The following response applies to custom services.
 
 **Response**
 
@@ -11706,7 +12894,9 @@ Indicate the characteristic value from the server to a client.
 
 ::
 
-    AT+BLEGATTSIND=<srv_index>,<char_index>,<length>,<conn_index>
+    AT+BLEGATTSIND=<srv_index>,<char_index>,<length>[,<conn_index>]
+
+For the default GATT services, use ``AT+BLEGATTSIND=<conn_index>,<srv_index>,<char_index>,<length>``. This form returns ``OK`` after sending the data. The following response applies to custom services.
 
 **Response**
 
@@ -11934,7 +13124,7 @@ GATTC writes characteristics.
 
 ::
 
-    AT+BLEGATTCWR=<conn_index>,<srv_index>,<char_index>,<length>
+    AT+BLEGATTCWR=<conn_index>,<srv_index>,<char_index>,[<desc_index>,]<length>
 
 **Response**
 
@@ -11944,7 +13134,7 @@ GATTC writes characteristics.
 
     >
 
-The symbol > indicates that AT is ready for receiving serial data, and you can enter data now. When the requirement of data length determined by the parameter <length> is met, the notification starts.
+The symbol > indicates that AT is ready for receiving serial data, and you can enter data now. The client starts the write when it receives <length> bytes.
 
 If the data transmission is successful, AT returns:
 
@@ -11952,18 +13142,19 @@ If the data transmission is successful, AT returns:
 
  .. code::
 
-    Recv <length> bytes
-    SEND OK
+    OK
 
 **Parameters**
 
-- <conn_index>: index of BLE connection. Range: [0,9].
+- <conn_index>: index of BLE connection. The range depends on the build configuration.
 
 - <srv_index>: service's index starting from 1.
 
 - <char_index>: characteristic's index starting from 1.
 
-- <length>: maximum data length is 244.
+- <desc_index>: optional descriptor index starting from 1.
+
+- <length>: number of bytes to write.
 
 **Example**
 
@@ -11992,7 +13183,7 @@ GATTC read characteristics.
 
 ::
 
-    AT+BLEGATTCRD=<conn_index>,<srv_index>,<char_index>
+    AT+BLEGATTCRD=<conn_index>,<srv_index>,<char_index>[,<desc_index>]
 
 **Response**
 
@@ -12000,18 +13191,20 @@ GATTC read characteristics.
 
  .. code::
 
-    +BLE:GATTREAD:<conn_index>,<srv_index>,<char_index>,<length>
+    +BLEGATTCRD:<conn_index>,<len>,<value>
     OK
 
 **Parameters**
 
-- <conn_index>: index of BLE connection. Range: [0,9].
+- <conn_index>: index of BLE connection. The range depends on the build configuration.
 
 - <srv_index>: service's index starting from 1.
 
 - <char_index>: characteristic's index starting from 1.
 
-- <length>: data length
+- <desc_index>: optional descriptor index starting from 1.
+
+- <len>: number of raw value bytes in the response.
 
 **Example**
 
@@ -12480,7 +13673,7 @@ If error in pairing
 
     +BLE:PAIRINGFAILED: <addr>
 
-    +BLE:DISCONNECTED:<conn_index>,<addr>
+    +BLEDISCONN:<conn_index>,<addr>
 
 **Parameters**
 

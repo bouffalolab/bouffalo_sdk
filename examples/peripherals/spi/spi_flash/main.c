@@ -101,7 +101,6 @@ static void spi_flash_read(void)
 
 int main(void)
 {
-    board_init();
     board_spi0_gpio_init();
 
     spi0 = bflb_device_get_by_name("spi0");

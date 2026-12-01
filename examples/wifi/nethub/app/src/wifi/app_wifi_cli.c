@@ -634,8 +634,6 @@ int app_pm_init(void)
 #endif
 
     HBN_Enable_RTC_Counter();
-    pm_sys_init();
-    bl_lp_init();
     bl_lp_sys_callback_register(lp_enter, NULL, lp_exit, NULL);
 
     if (pm_helper_cli_init(&helper_cfg) != 0) {

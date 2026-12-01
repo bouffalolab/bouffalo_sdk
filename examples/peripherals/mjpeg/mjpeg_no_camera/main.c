@@ -82,8 +82,6 @@ void mjpeg_compress(uint8_t *yuv, uint8_t *jpeg, uint32_t size)
 
 int main(void)
 {
-    board_init();
-
     mjpeg_init(X, Y, NULL, NULL, 0, MJPEG_QUALITY);
 
     /* compress one pic */

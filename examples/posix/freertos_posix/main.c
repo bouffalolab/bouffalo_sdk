@@ -125,8 +125,6 @@ SHELL_CMD_EXPORT_ALIAS(cmd_posix_test_single, posix_test_single, Run single POSI
 
 int main(void)
 {
-    board_init();
-
     printf("\r\n========================================\r\n");
     printf("  FreeRTOS POSIX Test Application\r\n");
     printf("========================================\r\n");
@@ -138,10 +136,5 @@ int main(void)
     /* Initialize shell task */
     struct bflb_device_s *uart0 = bflb_device_get_by_name("uart0");
     shell_init_with_task(uart0);
-
-    vTaskStartScheduler();   /* starts scheduler, never returns */
-
-    while (1) {
-        /* Should never reach here */
-    }
+    return 0;
 }

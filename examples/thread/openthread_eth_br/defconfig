@@ -8,8 +8,6 @@ CONFIG_LWIP                  =y
 CONFIG_RF                    =y
 CONFIG_PING                  =y
 
-CONFIG_BFLB_MTD              =y
-CONFIG_PARTITION             =y
 CONFIG_LITTLEFS              =y
 
 CONFIG_VSNPRINTF_NANO        =y
@@ -50,3 +48,7 @@ CONFIG_LMAC154_DBG_ALL	     =n
 CONFIG_OTBR                  =y
 CONFIG_IPV6                  =y
 CONFIG_COREDUMP              =y
+
+# FreeRTOS kernel settings
+CONFIG_FREERTOS_TIMER_TASK_STACK_DEPTH = 1024
+CONFIG_FREERTOS_TICK_HOOK = y

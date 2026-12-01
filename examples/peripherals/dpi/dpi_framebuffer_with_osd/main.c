@@ -197,7 +197,6 @@ int main(void)
     };
     uint32_t i;
 
-    board_init();
     board_dpi_gpio_init();
 
     dpi = bflb_device_get_by_name(BFLB_NAME_DPI);

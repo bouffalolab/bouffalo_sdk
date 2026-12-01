@@ -34,3 +34,5 @@ source "$BL_SDK_BASE/components/wireless/wifi4/Kconfig"
 # zigbee ships out-of-tree in external releases; tolerate its absence there
 osource "$BL_SDK_BASE/components/wireless/zigbee/Kconfig"
 osource "$BL_SDK_BASE/components/wireless/bluetooth/Kconfig"
+
+osource "$BL_SDK_BASE/components/bflb_matter/Kconfig"

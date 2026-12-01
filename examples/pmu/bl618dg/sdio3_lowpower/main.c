@@ -666,8 +666,6 @@ SHELL_CMD_EXPORT_ALIAS(dump_regs, dump_regs, dump regs [addr] [count]);
 int main(void)
 {
 
-    board_init();
-
     board_sdio_gpio_init();
 
     LOG_I("sdio3 lowpower test case\r\n");

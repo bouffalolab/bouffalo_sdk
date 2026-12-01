@@ -10,9 +10,7 @@
 
 #include "bl_fw_api.h"
 
-#if defined(CONFIG_FHOST)
-#include "fhost_api.h"
-#elif defined(CONFIG_WL80211)
+#if defined(CONFIG_WL80211)
 /* lwip/sockets.h above already defined struct iovec; tell wl80211.h to skip it */
 #define IOVEC_DEFINED
 #include "wl80211.h"
@@ -149,30 +147,6 @@ static void wl_lp_auto_shell_task(void *pvParameters)
 }
 #endif
 
-#if defined(CONFIG_WL80211)
-/* wl80211 path: fhost's platform_post_event lazy-inits async_event for us,
- * but wl80211 does not go through that path, so we must init it ourselves.
- */
-static void async_event_handler(void *arg1, uint32_t arg2)
-{
-    vTaskSuspendAll();
-    async_event_loop();
-    xTaskResumeAll();
-}
-
-static void async_event_loop_wake(void)
-{
-    BaseType_t xReturn;
-    TickType_t wait = portMAX_DELAY;
-
-    if (xTimerGetTimerDaemonTaskHandle() == xTaskGetCurrentTaskHandle()) {
-        wait = 0;
-    }
-
-    xReturn = xTimerPendFunctionCall(async_event_handler, (void *)NULL, 0, wait);
-    configASSERT(xReturn == pdPASS);
-}
-#endif
 
 void vApplicationGetIdleTaskMemory(StaticTask_t **ppxIdleTaskTCBBuffer, StackType_t **ppxIdleTaskStackBuffer, uint32_t *pulIdleTaskStackSize)
 {
@@ -197,38 +171,15 @@ void vApplicationGetIdleTaskMemory(StaticTask_t **ppxIdleTaskTCBBuffer, StackTyp
 
 void wifi_start_firmware_task(void *param)
 {
-    LOG_I("Starting wifi ...\r\n");
+    (void)param;
 
 #if defined(BL616)
     /* BL616 needs the BLE controller EM mapping restored after wakeup/init. */
     GLB_Set_EM_Sel(GLB_WRAM160KB_EM0KB);
 #endif
 
-    if (0 != rfparam_init(0, NULL, 0)) {
-        LOG_I("PHY RF init failed!\r\n");
-        vTaskDelete(NULL);
-    }
-
-    LOG_I("PHY RF init success!\r\n");
-
     async_register_event_filter(EV_WIFI, wifi_event_handler, NULL);
 
-
-    wifi_task_create();
-
-#if defined(CONFIG_FHOST)
-    LOG_I("Starting fhost ...\r\n");
-    fhost_init();
-#elif defined(CONFIG_WL80211)
-    LOG_I("Starting wl80211 ...\r\n");
-    /* Without this, async_post_event() from inside wl80211_init() calls a
-     * NULL notify_cb -> instruction access fault at PC=0.
-     */
-    async_event_init(async_event_loop_wake);
-    vTaskDelay(pdMS_TO_TICKS(500));
-    wl80211_init();
-    wifi_mgmr_init();
-#endif
     vTaskDelete(NULL);
 }
 
@@ -242,9 +193,6 @@ void wifi_event_handler(async_input_event_t ev, void *priv)
     switch (code) {
         case CODE_WIFI_ON_INIT_DONE: {
             LOG_I("[APP] [EVT] %s, CODE_WIFI_ON_INIT_DONE\r\n", __func__);
-#if defined(CONFIG_FHOST)
-            wifi_mgmr_task_start();
-#endif
         } break;
         case CODE_WIFI_ON_MGMR_DONE: {
             LOG_I("[APP] [EVT] %s, CODE_WIFI_ON_MGMR_DONE\r\n", __func__);
@@ -346,8 +294,8 @@ int cmd_wifi_lp(int argc, char **argv)
     int ret = 0;
     printf("enter wireless low power!\r\n");
 
-    bl_lp_init();
     // bl_lp_fw_init();
+    lpfw_cfg.wifi_rx_buff = export_get_rx_buffer1_addr();
     bl_lp_sys_callback_register(lp_enter, NULL, lp_exit, NULL);
 
     while (1) {
@@ -576,19 +524,10 @@ static void proc_hellow_entry(void *pvParameters)
 }
 #endif
 
-
-void tcpip_init_done(void *arg)
-{
-}
-
 int main(void)
 {
-    board_init();
-
     uart0 = bflb_device_get_by_name("uart0");
     shell_init_with_task(uart0);
-
-    tcpip_init(tcpip_init_done, NULL);
 
     /* wl80211 init path needs a larger stack than fhost (ieee80211 attach + wpa_sm_init) */
 #if defined(CONFIG_WL80211)
@@ -598,13 +537,8 @@ int main(void)
 #endif
 
     HBN_Enable_RTC_Counter();
-#if defined(BL616)
-    pm_rc32k_auto_cal_init();
-#endif
 
 #ifdef CONFIG_LPAPP
-    pm_sys_init();
-    bl_lp_init();
     bl_lp_sys_callback_register(lp_enter, NULL, lp_exit, NULL);
 #endif
     ci_pm_test_init();
@@ -625,9 +559,5 @@ int main(void)
 #if 0
  xTaskCreate(usage_task, (char *)"usage_task", 512, NULL, configMAX_PRIORITIES - 6, &usage_handle);
 #endif
-
-    vTaskStartScheduler();
-
-    while (1) {
-    }
+    return 0;
 }

@@ -14,14 +14,19 @@
 extern "C" {
 #endif
 
-#if defined(CONFIG_BLUETOOTH_APP) || defined(CONFIG_ATMODULE_FULL_FEAT)
+#if defined(CONFIG_ATMODULE_NETWORK)
+#define AT_THROUGH_MAX_LEN (2920)
+#elif defined(CONFIG_BLUETOOTH_APP) || defined(CONFIG_ATMODULE_FULL_FEAT)
 #define AT_THROUGH_MAX_LEN (1*1536)
 #else
 #define AT_THROUGH_MAX_LEN (256)
 #endif
 #define AT_THROUGH_EXIT_CMD "+++"
+#define AT_THROUGH_INPUT_EXIT (-3)
 
-void at_through_escape_reset(void);
+void at_through_set_transport(int (*send)(uint8_t *data, int len), void (*exit)(void));
+void at_through_enter(void);
+void at_through_exit(void);
 
 /* Read timeout in RTOS ticks. */
 uint32_t at_through_read_timeout(void);

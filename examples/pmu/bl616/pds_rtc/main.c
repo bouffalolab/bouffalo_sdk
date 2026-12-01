@@ -10,7 +10,6 @@
 int main(void)
 {
     uint32_t tmpVal = 0;
-    board_init();
 
     /* rf808_usb20_psw_rref output off */
     tmpVal = BL_RD_REG(PDS_BASE, PDS_USB_PHY_CTRL);

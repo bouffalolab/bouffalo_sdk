@@ -112,6 +112,9 @@ enum {
 	 */
 	BT_GATT_WRITE_FLAG_CMD = BIT(1),
 
+	/** A committed Prepare Write fragment; cancelled writes are not delivered. */
+	BT_GATT_WRITE_FLAG_EXECUTE = BIT(2),
+
 #if defined(BFLB_BLE_PATCH_SIGNED_WRITE)
 	/** Attribute signed-write flag
 	 *

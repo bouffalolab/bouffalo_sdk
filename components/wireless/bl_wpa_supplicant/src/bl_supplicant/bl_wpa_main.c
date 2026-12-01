@@ -64,12 +64,13 @@ int wpa_get_key(uint8_t *ifx, int *alg, u8 *addr, int *key_idx, u8 *key,
  * been completed successfully since WPA-PSK does not use EAP state machine.
  */
 
-static void wpa_pkt_free(void *opaque) {
+static void wpa_pkt_free(void *opaque, bool is_success) {
   struct bl_custom_tx_cfm *tx_cfm = opaque;
 
   if (tx_cfm) {
     if (tx_cfm->cb) {
-      tx_cfm->cb(tx_cfm->cb_arg, true);
+      tx_cfm->cb(tx_cfm->cb_arg,
+                 is_success ? BL_TX_ACKED : BL_TX_COMPLETED_UNACKED);
     }
     free(opaque);
   }
@@ -84,7 +85,7 @@ void wpa_sendto_wrapper(bool is_sta, void *buffer, u16 len,
     if (cfm == NULL) {
       printf("wpa sendto failed!\n");
       if (tx_cfm->cb) {
-        tx_cfm->cb(tx_cfm->cb_arg, false);
+        tx_cfm->cb(tx_cfm->cb_arg, BL_TX_SUBMIT_FAILED);
       }
       return;
     }
@@ -99,7 +100,7 @@ void wpa_sendto_wrapper(bool is_sta, void *buffer, u16 len,
                is_sta ? "sta" : "ap", len, ret);
     if (cfm) {
       if (cfm->cb) {
-        cfm->cb(cfm->cb_arg, false);
+        cfm->cb(cfm->cb_arg, BL_TX_SUBMIT_FAILED);
       }
       free(cfm);
     }

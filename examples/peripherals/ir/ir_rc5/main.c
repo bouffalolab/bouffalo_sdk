@@ -19,8 +19,6 @@ struct bflb_device_s *irrx;
 /* main */
 int main(void)
 {
-    board_init();
-
     printf("IR RC-5 case:\r\n");
 
     board_ir_gpio_init();

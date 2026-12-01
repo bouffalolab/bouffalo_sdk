@@ -91,8 +91,6 @@ void vAssertCalled(void)
 
 int main(void)
 {
-    board_init();
-
     struct bflb_device_s *uart0 = bflb_device_get_by_name("uart0");
     if (uart0 != NULL) {
         shell_init_with_task(uart0);
@@ -103,8 +101,6 @@ int main(void)
     wave_player_hw_cfg_t audio_hw_cfg = {
         .i2s_dev_name = "i2s0",
         .i2c_dev_name = "i2c0",
-        .dma_tx_dev_name = "dma0_ch0",
-        .dma_rx_dev_name = "dma0_ch1",
         .capture_layout = {
             .mic_mask = CONFIG_BOARD_AUDIO_CAPTURE_MIC_MASK,
             .ref_mask = CONFIG_BOARD_AUDIO_CAPTURE_REF_MASK,
@@ -121,7 +117,5 @@ int main(void)
 
     printf("i2s_codec ready. use speaker_vol, speaker_mute, mic_vol, mic_gain_db, mic_mute; "
            "see help for player and recorder commands\r\n");
-    vTaskStartScheduler();
-
-    while (1) {}
+    return 0;
 }

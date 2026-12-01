@@ -161,8 +161,6 @@ typedef struct {
 typedef struct {
     const char *i2s_dev_name;
     const char *i2c_dev_name;
-    const char *dma_tx_dev_name;
-    const char *dma_rx_dev_name;
     const char *audac_dev_name;
     const char *auadc_dev_name;
     wave_player_backend_t playback_backend;
@@ -183,7 +181,9 @@ typedef struct {
  * A successful init is retained across stop/start and recording sessions;
  * another init returns -1 without changing that instance. deinit is not
  * implemented. On failure, no RTOS objects/tasks are retained and init may be
- * retried; board/codec writes are reapplied, not undone. No DMA is started by
+ * retried; board/codec writes are reapplied, not undone. DMA channels are
+ * requested by backend (I2S/AUDAC/AUADC) and retained for the engine lifetime;
+ * failed initialization returns them. No DMA is started by
  * init. Do not call start/recording APIs unless init returned 0. */
 #if !defined(CONFIG_BSP_AUDIO_PCM)
 int wave_player_init(const wave_player_hw_cfg_t *hw_cfg);

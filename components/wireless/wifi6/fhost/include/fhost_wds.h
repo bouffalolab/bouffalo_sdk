@@ -1,5 +1,6 @@
 #ifndef FHOST_WDS_H
 #define FHOST_WDS_H
+
 /* WDS declarations live here. A release drops fhost/src, and customer wpa and the adapter still include this header. */
 
 #include <stdbool.h>

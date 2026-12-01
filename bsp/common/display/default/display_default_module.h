@@ -159,7 +159,8 @@ extern const display_dcs_module_t display_default_custom_module;
 #if defined(CONFIG_DISPLAY_DEFAULT_VIDEO_JD9165BA_1024X600)
 #include "panel/video_jd9165ba/display_jd9165ba.h"
 #endif
-#if defined(CONFIG_DISPLAY_DEFAULT_VIDEO_RGB_800X480) || defined(CONFIG_DISPLAY_DEFAULT_VIDEO_RGB_1024X600)
+#if defined(CONFIG_DISPLAY_DEFAULT_VIDEO_RGB_800X480) || defined(CONFIG_DISPLAY_DEFAULT_VIDEO_RGB_1024X600) || \
+    defined(CONFIG_DISPLAY_DEFAULT_VIDEO_SRGB_480X272)
 #include "panel/video_standard/display_video_standard.h"
 #endif
 
@@ -235,6 +236,10 @@ extern const display_dcs_module_t display_default_custom_module;
 #define DEFAULT_MODULE               &display_module_rgb_1024x600
 #define DISPLAY_DEFAULT_VIDEO_WIDTH  1024
 #define DISPLAY_DEFAULT_VIDEO_HEIGHT 600
+#elif defined(CONFIG_DISPLAY_DEFAULT_VIDEO_SRGB_480X272)
+#define DEFAULT_MODULE               &display_module_srgb_480x272
+#define DISPLAY_DEFAULT_VIDEO_WIDTH  480
+#define DISPLAY_DEFAULT_VIDEO_HEIGHT 272
 #else
 #error "select a video panel in default/Kconfig"
 #endif

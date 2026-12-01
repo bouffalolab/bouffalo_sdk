@@ -20,6 +20,13 @@ void board_init(void) __attribute__((deprecated("handled by SYSINIT; will be rem
 void board_early_init(void);
 void board_late_init(void);
 
+/* Initialize the BOOT GPIO as an active-high input; return 0 or a negative error. */
+int board_button_gpio_init(void);
+/* Pressed-button bitmap; each bit identifies a board-defined button.
+ * Zero means none pressed or not initialized. Applications define the
+ * actions for each bit and handle debounce. */
+uint32_t board_button_pressed(void);
+
 enum bflb_rtc_32k_clk_type board_get_rtc_32k_clk_type(void);
 
 void board_acomp_init(void);

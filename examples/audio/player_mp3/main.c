@@ -21,7 +21,6 @@ extern void app_main_entry(void *arg);
 int main(void)
 {
     TaskHandle_t xHandle;
-    board_init();
 
     // configASSERT((configMAX_PRIORITIES > 4));
 
@@ -29,10 +28,6 @@ int main(void)
     shell_init_with_task(uart0);
 
     xTaskCreate(app_main_entry, (char *)"app_main", APP_MAIN_STACK_SIZE, NULL, APP_MAIN_TASK_PRIORITY, &xHandle);
-
-    vTaskStartScheduler();
-
-    while (1) {
-    }
+    return 0;
 }
 

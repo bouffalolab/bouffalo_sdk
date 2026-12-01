@@ -36,3 +36,10 @@ add_subdirectory(wireless)
 sdk_add_subdirectory_ifdef(CONFIG_MULTIMEDIA multimedia)
 sdk_add_subdirectory_ifdef(CONFIG_IPC ipc)
 sdk_add_subdirectory_ifdef(CONFIG_FOTA fota)
+
+# Optional external Matter integration; AP services can be built without CHIP.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/bflb_matter/CMakeLists.txt")
+    add_subdirectory(bflb_matter)
+elseif(CONFIG_BFLB_MATTER OR CONFIG_MATTER_RPC OR CONFIG_RADIO_CONTROL)
+    message(FATAL_ERROR "Install the bflb_matter repository in components/bflb_matter")
+endif()

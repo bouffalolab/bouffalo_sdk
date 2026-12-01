@@ -8,7 +8,6 @@ CONFIG_SCANF_FLOAT          =y
 CONFIG_SCANF_FLOAT_EX       =y
 
 CONFIG_BFLB_MTD                 =y
-CONFIG_PARTITION                =y
 CONFIG_BFLB_LOG                 =n
 CONFIG_FREERTOS                 =y
 CONFIG_SHELL                    =y
@@ -30,3 +29,8 @@ CONFIG_WRAM_FOR_AP_SIZE = 0x28000
 ifeq ($(CONFIG_PSRAM_XIP),y)
 CONFIG_OVERRIDE_PTFILE=psram_xip.toml
 endif
+
+# FreeRTOS kernel settings
+CONFIG_FREERTOS_TIMER_TASK_STACK_DEPTH = 1024
+CONFIG_FREERTOS_TLS_POINTERS = 1
+CONFIG_FREERTOS_TLS_DELETE_CALLBACKS = y

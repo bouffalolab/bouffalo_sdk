@@ -18,7 +18,6 @@ void app_entry(void *param)
 
 int main(void)
 {
-    board_init();
     configASSERT((configMAX_PRIORITIES > 4));
     uart0 = bflb_device_get_by_name("uart0");
     shell_init();
@@ -26,10 +25,7 @@ int main(void)
     shell_init_with_task(uart0);
     
     xTaskCreate(app_entry, (char *)"init", 2048, NULL, 15, NULL);
-
-    vTaskStartScheduler();
-    while (1) {
-    }
+    return 0;
 }
 
 int shell_test(int argc, char **argv)

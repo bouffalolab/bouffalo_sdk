@@ -43,7 +43,6 @@ struct bflb_wo_cfg_s cfg = {
 
 int main(void)
 {
-    board_init();
     wo = bflb_device_get_by_name("wo");
     bflb_wo_init(wo, &cfg);
     printf("fifo available cnt: %d\n", bflb_wo_get_fifo_available_cnt(wo));

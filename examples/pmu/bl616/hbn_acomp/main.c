@@ -11,8 +11,6 @@
 
 int main(void)
 {
-    board_init();
-
     printf("init acomp\r\n");
     board_acomp_init();
 

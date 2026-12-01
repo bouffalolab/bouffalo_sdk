@@ -128,7 +128,6 @@ int bflb_spi_poll_exchange_test(uint32_t data_width)
 /* main */
 int main(void)
 {
-    board_init();
     board_spi0_gpio_init();
 
     struct bflb_spi_config_s spi_cfg = {

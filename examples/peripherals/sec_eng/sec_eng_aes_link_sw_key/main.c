@@ -319,8 +319,6 @@ ATTR_NOCACHE_NOINIT_RAM_SECTION uint8_t aes_dec_buf[512];
 
 int main(void)
 {
-    board_init();
-
     struct bflb_device_s *aes;
 
     aes = bflb_device_get_by_name(BFLB_NAME_SEC_AES);

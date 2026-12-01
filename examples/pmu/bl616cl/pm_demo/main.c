@@ -485,7 +485,6 @@ int main(void)
     int ch;
     int ret;
 
-    board_init();
 #if defined(CONFIG_EXAMPLE_PM_HBN_WDT)
     pm_demo_hbn_wdt_boot_latch();
 #endif

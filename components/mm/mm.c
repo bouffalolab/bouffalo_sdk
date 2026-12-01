@@ -440,38 +440,32 @@ mm_heap_t *mm_find_heap_by_addr(void *addr)
     return NULL;
 }
 
-/**
- * @brief kmalloc core implementation - optimized version
- *
- * Intelligent heap selection, supports automatic polling and specified heap allocation
- * Optimized loop range and statistics update logic
- *
- * @param size Allocation size
- * @param flags Allocation flags
- * @return Allocated memory address, NULL on failure
- */
 void *kmalloc(size_t size, uint32_t flags)
+{
+    return kmalloc_prefer(size, &flags, 1);
+}
+
+void *kmalloc_prefer(size_t size, const uint32_t *flag_list, size_t count)
 {
     mem_manager_t *manager = &g_mem_manager;
     mm_heap_t *heap;
     const mm_allocator_t *allocator;
     void *ptr = NULL;
-    uint32_t heap_id;
     uintptr_t irq_flags;
+    size_t i;
+    size_t order_idx = 0;
+    uint32_t flags;
+    uint32_t heap_id;
+#if IS_ENABLED(CONFIG_MM_ENABLE_MIN_FREE_TRACKING)
+    size_t free_size;
+#endif
 
-    if (size == 0) {
+    if (size == 0 || flag_list == NULL || count == 0) {
         return NULL;
     }
 
     if (!manager->initialized) {
         LOG_E("Memory manager not initialized\r\n");
-        return NULL;
-    }
-
-    /* Parse allocation parameters. */
-    heap_id = (flags & MM_FLAG_HEAP_MASK) >> MM_FLAG_HEAP_SHIFT;
-    if (heap_id != MM_FLAG_HEAP_ANY && heap_id >= CONFIG_MM_HEAP_COUNT) {
-        LOG_E("Invalid heap ID in flags: %u\r\n", heap_id);
         return NULL;
     }
 
@@ -489,46 +483,40 @@ void *kmalloc(size_t size, uint32_t flags)
     }
 #endif
 
-    if (heap_id != MM_FLAG_HEAP_ANY) {
-        heap = manager->heaps[heap_id];
-        if (heap && heap->is_active) {
-            allocator = manager->allocators[heap->allocator_id];
-            if (allocator) {
-                ptr = allocator->malloc(heap, size, flags);
-#if IS_ENABLED(CONFIG_MM_ENABLE_TRACKING)
-                if (mm_track_is_started() && ptr != NULL) {
-                    mm_track_malloc(ptr, allocator->get_block_size(heap, ptr));
-                }
-#endif
+    for (i = 0; i < count;) {
+        flags = flag_list[i];
+        heap_id = (flags & MM_FLAG_HEAP_MASK) >> MM_FLAG_HEAP_SHIFT;
+        if (heap_id == MM_FLAG_HEAP_ANY) {
+            heap_id = manager->heap_alloc_order[order_idx++];
+            if (order_idx == CONFIG_MM_HEAP_COUNT) {
+                order_idx = 0;
+                i++;
+            }
+        } else {
+            i++;
+            if (heap_id >= CONFIG_MM_HEAP_COUNT) {
+                LOG_E("Invalid heap ID in flags: %u\r\n", heap_id);
+                mm_unlock_restore(irq_flags);
+                return NULL;
             }
         }
-    } else {
-        /* Automatic selection mode: follow configured heap priority order. */
-        for (uint32_t order_idx = 0; order_idx < CONFIG_MM_HEAP_COUNT; order_idx++) {
-            uint32_t ordered_heap_id = manager->heap_alloc_order[order_idx];
-            if (ordered_heap_id == 0) {
-                continue;
-            }
 
-            heap = manager->heaps[ordered_heap_id];
-            if (!heap || !heap->is_active) {
-                continue;
-            }
-
-            allocator = manager->allocators[heap->allocator_id];
-            if (!allocator) {
-                continue;
-            }
-
-            ptr = allocator->malloc(heap, size, flags);
+        heap = manager->heaps[heap_id];
+        if (!heap || !heap->is_active) {
+            continue;
+        }
+        allocator = manager->allocators[heap->allocator_id];
+        if (!allocator) {
+            continue;
+        }
+        ptr = allocator->malloc(heap, size, flags);
+        if (ptr) {
 #if IS_ENABLED(CONFIG_MM_ENABLE_TRACKING)
-            if (mm_track_is_started() && ptr != NULL) {
+            if (mm_track_is_started()) {
                 mm_track_malloc(ptr, allocator->get_block_size(heap, ptr));
             }
 #endif
-            if (ptr != NULL) {
-                break;
-            }
+            break;
         }
     }
 
@@ -543,7 +531,7 @@ void *kmalloc(size_t size, uint32_t flags)
 
 #if IS_ENABLED(CONFIG_MM_ENABLE_MIN_FREE_TRACKING)
     /* Track runtime free-memory watermark after each malloc attempt. */
-    const size_t free_size = kfree_size(0);
+    free_size = kfree_size(0);
     if (free_size < manager->min_free_size) {
         manager->min_free_size = free_size;
     }

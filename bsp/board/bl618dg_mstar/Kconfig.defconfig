@@ -1,3 +1,14 @@
+config PSRAM_LENGTH
+    default 0x1000000
+
+if SOLN_UTILS && SOLN_VIDEO_GROUP && SOLN_FBQ_VID_JPEG_LOCAL_EN
+
+config SOLN_VID_UVC_JPEG_EN
+    depends on !SOLN_VID_JPEG_ENC_EN && !SOLN_VID_DVP_JPEG_ENC_EN
+    default y
+
+endif
+
 # JY6166/JY6311 capture slot roles on the BL618DG MStar board.
 if BSP_AUDIO_CODEC
 
@@ -21,11 +32,25 @@ endchoice
 config DISPLAY_DEFAULT_DSI_LANES
     default 2
 
+choice DISPLAY_DEFAULT_VIDEO_FORMAT
+    default DISPLAY_DEFAULT_VIDEO_FORMAT_RGB565
+endchoice
+
 config DISPLAY_DEFAULT_RESET_USED
     default y
 
 config DISPLAY_DEFAULT_RESET_PIN
     default 2
+
+choice DISPLAY_DEFAULT_BACKLIGHT_MODE
+    default DISPLAY_DEFAULT_BACKLIGHT_NONE
+endchoice
+
+config PSRAM
+    default y if DISPLAY_DEFAULT_TYPE_VIDEO && (LVGL8_PORT_DISP || LVGL9_PORT_DISP)
+
+config PSRAM_FOR_AP_SIZE
+    default 0x400000 if DISPLAY_DEFAULT_TYPE_VIDEO && (LVGL8_PORT_DISP || LVGL9_PORT_DISP)
 
 endif
 

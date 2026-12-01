@@ -84,10 +84,6 @@ int main(void)
 
     // UART1 GPIO conflicts with SPI pins, only one can be used
     //board_uartx_gpio_init();
-
-    vTaskStartScheduler();
-
-    while (1) {
-    }
+    return 0;
 }
 

@@ -1,9 +1,10 @@
 #include "bflb_mtimer.h"
-#include "bflb_dma.h"
+#include "dma_mgr.h"
 #include "bflb_l1c.h"
 #include "board.h"
 
 #define DMA_BUFFER_LENGTH 4100
+#define DMA_RELEASE_TIMEOUT_US 100000U
 
 static __attribute((aligned(32))) uint8_t src1_buffer[DMA_BUFFER_LENGTH];
 static __attribute((aligned(32))) uint8_t src2_buffer[DMA_BUFFER_LENGTH];
@@ -15,11 +16,11 @@ static __attribute((aligned(32))) uint8_t dst3_buffer[DMA_BUFFER_LENGTH];
 
 static volatile uint8_t dma_tc_flag0 = 0;
 
-struct bflb_device_s *dma0_ch0;
+static struct bflb_device_s *dma_channel;
 
 struct bflb_dma_channel_lli_pool_s lli[20]; /* max trasnfer size 4064 * 20 */
 
-void dma0_ch0_isr(void *arg)
+static void dma_channel_isr(void *arg)
 {
     dma_tc_flag0++;
     printf("tc done\r\n");
@@ -52,12 +53,20 @@ int main(void)
     uint32_t i;
     uint64_t start_time;
 
-    board_init();
-
     sram_init();
 
     printf("dma memory case:\r\n");
-    dma0_ch0 = bflb_device_get_by_name("dma0_ch0");
+    const dma_mgr_request_t request = {
+        .flags = DMA_MGR_FLAG_OPTIONAL_PERFORMANCE,
+        .performance = DMA_MGR_PERF_128B,
+        .periph = NULL,
+    };
+    int ret = dma_mgr_request(&request, &dma_channel);
+    if (ret < 0) {
+        printf("DMA allocation failed: %d\r\n", ret);
+        return ret;
+    }
+    printf("allocated %s\r\n", dma_channel->name);
 
     struct bflb_dma_channel_config_s config;
 
@@ -70,9 +79,9 @@ int main(void)
     config.dst_burst_count = DMA_BURST_INCR1;
     config.src_width = DMA_DATA_WIDTH_32BIT;
     config.dst_width = DMA_DATA_WIDTH_32BIT;
-    bflb_dma_channel_init(dma0_ch0, &config);
+    bflb_dma_channel_init(dma_channel, &config);
 
-    bflb_dma_channel_irq_attach(dma0_ch0, dma0_ch0_isr, NULL);
+    bflb_dma_channel_irq_attach(dma_channel, dma_channel_isr, NULL);
 
     struct bflb_dma_channel_lli_transfer_s transfers[3];
 
@@ -90,11 +99,24 @@ int main(void)
 
     start_time = bflb_mtimer_get_time_us();
 
-    bflb_dma_channel_lli_reload(dma0_ch0, lli, 20, transfers, 3);
-    bflb_dma_channel_start(dma0_ch0);
+    ret = bflb_dma_channel_lli_reload(dma_channel, lli, 20, transfers, 3);
+    if (ret <= 0) {
+        printf("DMA LLI setup failed: %d\r\n", ret);
+        (void)dma_mgr_release(dma_channel);
+        return -1;
+    }
+    bflb_dma_channel_start(dma_channel);
     while (dma_tc_flag0 != 3) {
     }
     printf("copy finished with time=%dus\r\n", (int)(bflb_mtimer_get_time_us() - start_time));
+
+    bflb_dma_channel_stop(dma_channel);
+    ret = dma_mgr_release_timeout(dma_channel, DMA_RELEASE_TIMEOUT_US);
+    if (ret < 0) {
+        printf("DMA release failed: %d\r\n", ret);
+        return ret;
+    }
+    dma_channel = NULL;
 
     /* Check data */
     bflb_l1c_dcache_invalidate_range(dst1_buffer, sizeof(dst1_buffer));

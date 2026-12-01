@@ -36,8 +36,6 @@
 #else
 #include <wifi_pkt_hooks.h>
 #include <net_pkt_filter.h>
-#include <net_al.h>
-#include <fhost.h>
 #endif
 
 #ifdef CONFIG_ATMODULE
@@ -52,9 +50,6 @@
 
 /* External function declarations */
 extern int wifi_mgmr_sta_mac_get(uint8_t mac[6]);
-#ifndef CONFIG_WL80211
-extern int fhost_tx_start(struct netif *net_if, struct pbuf *p, void *payload, void *data);
-#endif
 
 #define CONFIG_BYPASS_TX    (0)
 #define CONFIG_BYPASS_TX2   (0)
@@ -364,11 +359,9 @@ err_t _wl80211_output(wl80211_vif_type vif, struct pbuf *buf)
 int portwifi_eth_tx(trans_desc_t *msg, bool is_sta)
 {
     struct pbuf *p = (struct pbuf *)msg;
-#ifdef CONFIG_WL80211
     struct netif *net_if;
+#ifdef CONFIG_WL80211
     struct netif *net_if_sta, *net_if_ap;
-#else
-    net_al_if_t *net_if;
 #endif
 
 #if (CONFIG_BYPASS_TX == 1)
@@ -386,16 +379,12 @@ int portwifi_eth_tx(trans_desc_t *msg, bool is_sta)
     net_if_sta = (struct netif *)wl80211_mac_vif[WL80211_VIF_STA];
     net_if_ap  = (struct netif *)wl80211_mac_vif[WL80211_VIF_AP];
 #else
-    if (is_sta) {
-        net_if = (net_al_if_t *)fhost_env.vif[0].net_if;
-    } else {
-        if (fhost_to_mac_vif(MGMR_VIF_AP) == NULL) {
-            ecm_print("ap mac_vif invalid, drop frame\r\n");
-            pbuf_free(p);
-            return -1;
-        }
-        net_if = (net_al_if_t *)fhost_env.vif[1].net_if;
+    if (!is_sta && !wifi_mgmr_ap_state_get()) {
+        ecm_print("ap disabled, drop frame\r\n");
+        pbuf_free(p);
+        return -1;
     }
+    net_if = wifi_mgmr_netif_get(is_sta ? MGMR_VIF_STA : MGMR_VIF_AP);
 #endif
 
     if (!net_if) {
@@ -434,7 +423,7 @@ int portwifi_eth_tx(trans_desc_t *msg, bool is_sta)
 #ifdef CONFIG_WL80211
     if (0 != _wl80211_output(is_sta ? WL80211_VIF_STA : WL80211_VIF_AP, p)) {
 #else
-    if (0 != fhost_tx_start((struct netif *)net_if, p, NULL, NULL)) {
+    if (0 != wifi_mgmr_eth_tx(net_if, p, NULL, NULL)) {
 #endif
         //printf("  tx error.\r\n");
     }

@@ -5,8 +5,6 @@ struct bflb_device_s *gpio;
 
 int main(void)
 {
-    board_init();
-
     gpio = bflb_device_get_by_name("gpio");
     printf("gpio output\r\n");
     bflb_gpio_init(gpio, GPIO_PIN_0, GPIO_OUTPUT | GPIO_PULLUP | GPIO_SMT_EN | GPIO_DRV_0);

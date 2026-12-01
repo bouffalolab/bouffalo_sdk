@@ -198,8 +198,6 @@ static esp_err_t ensure_wave_hw_ready(void)
     memset(&hw_cfg, 0, sizeof(hw_cfg));
     hw_cfg.i2s_dev_name = "i2s0";
     hw_cfg.i2c_dev_name = "i2c0";
-    hw_cfg.dma_tx_dev_name = "dma0_ch0";
-    hw_cfg.dma_rx_dev_name = "dma0_ch1";
 
     if (wave_player_init(&hw_cfg) != 0) {
         ESP_LOGE(TAG, "wave_player_init failed");

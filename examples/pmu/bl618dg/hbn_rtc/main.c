@@ -12,8 +12,6 @@ int main(void)
     uint32_t rtc_val_high;
     uint32_t rtc_val_low;
 
-    board_init();
-
     // AON_Power_On_Xtal_32K();
     // HBN_32K_Sel(HBN_32K_XTAL);
 

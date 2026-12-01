@@ -101,7 +101,6 @@ static void main_init_task(void *param)
 int main(void)
 {
     /* board init */
-    board_init();
 
 #if IS_ENABLED(BL616) || IS_ENABLED(BL616L)
     /* Improve CPU performance */
@@ -109,8 +108,6 @@ int main(void)
 #endif
 
     xTaskCreate(main_init_task, (char *)"main_init", 1024, NULL, configMAX_PRIORITIES - 2, NULL);
-    vTaskStartScheduler();
 
-    LOG_E("Scheduler start failed!\r\n");
-    return -1;
+    return 0;
 }

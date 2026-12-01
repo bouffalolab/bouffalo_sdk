@@ -1,3 +1,14 @@
+config PSRAM_LENGTH
+    default 0x400000
+
+if SOLN_UTILS && SOLN_VIDEO_GROUP && SOLN_FBQ_VID_JPEG_LOCAL_EN
+
+config SOLN_VID_DVP_JPEG_ENC_EN
+    depends on !SOLN_VID_JPEG_ENC_EN
+    default y
+
+endif
+
 # ES8388 DMA slot roles for the AVE V10 board. Keep the shared JY6316
 # profile when that external audio board is selected instead.
 if BSP_AUDIO_PLAYER

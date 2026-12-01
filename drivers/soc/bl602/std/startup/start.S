@@ -78,10 +78,6 @@ __start:
     /* start load code to itcm like. */
     call start_load
 
-#if defined(BFLB_USE_PICOLIBC) && !defined(BFLB_BOOT2)
-    call bflb_picolibc_init_boot_tls
-#endif
-
     call System_Post_Init
 
     /* At this point we can enter the C runtime's startup file.  The arguments

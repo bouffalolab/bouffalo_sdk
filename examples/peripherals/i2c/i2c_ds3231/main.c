@@ -7,7 +7,6 @@ int main(void)
 {
     uint8_t year, month, date, week, hour, min, sec;
 
-    board_init();
     board_i2c0_gpio_init();
 
     static struct bflb_device_s *uart0;

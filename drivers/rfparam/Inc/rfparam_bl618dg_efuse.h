@@ -19,6 +19,10 @@ typedef enum {
     RFPARAM_DG_POWER_TYPE_MAX,
 } rfparam_bl618dg_power_type_t;
 
+#define RFPARAM_BL618DG_TRIM_VALUE_COUNT 8
+
+uint8_t rfparam_bl618dg_poweroffset_count(rfparam_bl618dg_power_type_t type);
+
 enum {
     RFPARAM_DG_OK = 0,
     RFPARAM_DG_EMPTY = 1,

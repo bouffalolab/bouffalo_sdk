@@ -216,13 +216,6 @@ static void app_init_task(void *param)
     (void)param;
     app_init_handle = xTaskGetCurrentTaskHandle();
 
-#if APP_NETWORK_ENABLED
-    int rf_ready = rfparam_init(0, NULL, 0);
-    if (rf_ready != 0) {
-        LOG_E("RF parameter initialization failed: %d\r\n", rf_ready);
-    }
-    tcpip_init(NULL, NULL);
-#endif
     if (dpi_manager_init() != 0) {
         LOG_E("dpi_manager_init failed\r\n");
         vTaskDelete(NULL);
@@ -315,8 +308,6 @@ task_fail:
 
 int main(void)
 {
-    board_init();
-
 #if CONFIG_LVGL_V9_WITH_OSD_USB_VIDEO
     /* USB DP/DM are GPIO40/41 on BL618DG; mux them before CherryUSB starts. */
     board_usb_gpio_init();
@@ -345,9 +336,5 @@ int main(void)
         while (1) {
         }
     }
-
-    vTaskStartScheduler();
-
-    while (1) {
-    }
+    return 0;
 }

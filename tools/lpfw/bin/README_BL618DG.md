@@ -1,3 +1,101 @@
+Current Binary Integration (2026-11-25)
+
+- Target is BL618DG B0 AP with `examples/pmu/wl_ble_lp`.
+- The APP owns the period and next RTC deadline. Standard HCI commands
+  enable and disable the directed advertising session. The Controller
+  manages each window and LPFW sends successive windows while the APP
+  sleeps. On CONNECT_IND, LPFW retains the received request and wakes the
+  APP. Its controller schedules the connection using the original RX timing.
+  A directed window timeout (-4) or hardware error (-7) wakes the APP.
+  The APP reports the fault and keeps the activity reserved until controller reset.
+  The demo defaults to a 10000 ms period and a 45000 us window.
+- Use SYS ABI 32 (Gerrit 12632) and the Bluetooth Controller handoff
+  (Gerrit 12633). The SDK blestack also needs Gerrit 12341 to release
+  the Host timer when directed advertising stops without a connection.
+- SYS change 12632 uses the PDS timer for the first directed window and
+  keeps the HBN RTC compare available for the APP deadline.
+- After a directed window, LPFW advances the RTC target by one period
+  and programs the radio to sleep for the time remaining until that target.
+  The BLE task selects the earlier of the directed window and any pending
+  Controller maintenance deadline. It applies the RTC ppm correction to
+  the remaining time and schedules an immediate wake if the deadline is due.
+  If the APP returns earlier, it calls `btble_controller_directed_request_wakeup()`
+  from Controller change 12633 before reclaiming the advertising reservation.
+- The bundled LPFW was rebuilt on SDK base `d76428a8` with Bouffalo GCC
+  14.3.0 (`riscv64-unknown-elf-`). Its size is 49920 bytes. SHA256 is
+  `172312db4af5c43a00a42ef4c0a518bae88a36f9a03bdd880656f48c0cbaa79f`.
+- With LPFW `0f2d393b` on COM28, a 10 s directed advertising period, and a 23.5 s APP timer, Controller
+  alarms set for 14.5 s, 16.5 s and 21.5 s fired 9.185 ms, 15.198 ms
+  and 19.226 ms late, respectively. Each callback ran once.
+
+Build LPFW from `examples/pmu/lp_fw/bl618dg`.
+
+    make CHIP=bl618dg BOARD=bl618dg_lpfw_board CPU_ID=ap CPU_MODEL=b0 MAKE_LPFW=y LOG_SEL=2 CONFIG_ROMAPI=y CROSS_COMPILE=riscv64-unknown-elf- BUILD_DIR=build_ble_directed
+
+Copy `build_ble_directed/build_out/lp_fw_bl618dg_ap.bin` to
+`tools/lpfw/bin/bl618dg_lp_fw.bin`, then build the APP from
+`examples/pmu/wl_ble_lp`.
+
+    make CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap CPU_MODEL=b0 CONFIG_BLE_ENABLE=y CONFIG_ROMAPI=y CROSS_COMPILE=riscv64-unknown-elf- BUILD_DIR=build_ble_directed
+
+With image `e3764a10` on COM28, consecutive 6 s, 6 s and 20 s APP timers returned
+in 6.005 s, 6.005 s and 20.006 s. LPFW completed 0, 1 and 2 windows,
+respectively, with zero losses. A separate 31.5 s run completed three
+windows. Windows also connected through LPFW and read the GAP name and
+appearance. Two 6 s runs of ordinary advertising completed 29 events each.
+
+LPFW applies the ISOCNT sleep correction on every BLE controller wake.
+Ordinary and directed advertising use the same event classification. On
+COM28 with image `dc57d791`, both passed a connection request from LPFW to the APP. Windows
+read the GAP name and appearance on each connection.
+
+With image `a9e20aa3`, across 6 s PDS tests on COM28, the measured BTS and slot-clock increments
+differed by 0.12–0.61 ms in ordinary advertising and 1.22–1.71 ms
+while connected. Two connected PDS cycles preserved the link and five
+GATT name reads succeeded after each. Three 10 s / 45 ms directed windows
+completed with zero misses and Windows observed directed advertising.
+
+With the previous image (`61523f48`), 6 s and 11.1 s APP
+timers returned after zero and one LPFW window respectively. With a 1 s
+period and a 45 ms window, six timers due near a window all returned to
+the APP. Each session stopped successfully with zero lost or missed
+windows. Windows observed directed advertising.
+
+With the previous image (SHA256 prefix `0d2028d9`), three 6 s
+timer runs reported 114–115 ms of APP active time (previously 13 ms
+before the first window). After an early return, a stop command
+completed in 33 ms. In one directed session, consecutive 6 s, 6 s and
+20 s sleeps completed 0, 1 and 2 LPFW windows with no misses. Windows
+observed directed advertising and, in a separate connection test, read
+the GAP name and appearance after LPFW handed the connection to the APP.
+Ordinary advertising completed 29 events in each of two 6 s sleeps with
+zero losses, and directed advertising restarted after stopping it.
+
+With the previous image (SHA256 prefix `1c34e71c`), a 6 s APP deadline
+returned before the first 10 s directed window. In four separate 11.1 s sleeps, LPFW completed one window each
+with zero missed windows. Windows observed two of these four windows.
+LPFW handled
+three 10 s / 45 ms directed windows during a 30.5 s sleep with zero
+missed windows. Windows observed directed advertising from the DUT.
+After switching to 200 ms ordinary advertising, two consecutive 6 s
+sleeps completed 29 and 30 advertising events with zero losses. Directed
+advertising restarted successfully after ordinary advertising stopped.
+With the previous 50368-byte image on the same SDK base, across three
+consecutive directed connections, LPFW handed CONNECT_IND
+back to the APP and Windows read the GAP name and appearance each time.
+A connection established through ordinary advertising stayed up through
+two 6 s PDS tests. Windows read the device name five times after each.
+
+Historical validation on SDK base `715e7460` used the ABI 32 handoff and the
+separate Host timer fix for unconnected advertising exits. COM28 ran
+for 4 h 44 min with a 10 s period and a 45 ms window. LPFW handled
+1704 of 1706 windows and the APP handled two. The missed-window count
+remained zero. Windows verified directed connections and GATT reads.
+
+TX power and active LDOSOC use SDK defaults.
+
+Historical Release Metadata: 2026-10-23
+
 Release Date: 2026-10-23
 Release Author: whuan
 Git Commit Version: dc95dd702df08cd2fd5f21602694d14aab1853dd

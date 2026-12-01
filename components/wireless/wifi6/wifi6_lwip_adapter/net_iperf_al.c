@@ -34,6 +34,7 @@
 #include "net_def.h"
 #include "net_iperf_al_priv.h"
 #include "net_iperf_al.h"
+#include "wifi_iperf_status.h"
 #include "wifi_mgmr_ext.h"
 
 #include <assert.h>
@@ -1513,9 +1514,8 @@ static err_t net_iperf_pcb_config(void *pcb, struct fhost_iperf_stream *stream)
  ****************************************************************************************
  * @brief Create Protocol Control Block and configure it
  *
- * For client test, it first ensure that server is reachable by sending ARP request if
- * needed.
- * It then creates and configures the the connection PCB (TCP or UDP).
+ * For client tests, check the route and resolve the next hop with ARP if needed.
+ * Then create and configure the connection PCB (TCP or UDP).
  *
  * @param[in] stream  Pointer to iperf stream
  * @return Active Protocol Control Block
@@ -1549,6 +1549,13 @@ static void* net_iperf_init(struct fhost_iperf_stream* stream)
             UNLOCK_TCPIP_CORE();
             fhost_printf("IPERF: no route to host %s\r\n", ip_str);
             return NULL;
+        }
+
+        /* IPv4 multicast maps directly to a destination MAC address. */
+        if (stream->iperf_settings.flags.is_udp && ip4_addr_ismulticast(ip_2_ip4(&rip)))
+        {
+            UNLOCK_TCPIP_CORE();
+            goto create_pcb;
         }
 
         /* ARP resolves the next hop. Use the configured gateway for off-link destinations. */
@@ -1593,6 +1600,7 @@ static void* net_iperf_init(struct fhost_iperf_stream* stream)
         }
     }
 
+ create_pcb:
     LOCK_TCPIP_CORE();
     if (stream->iperf_settings.flags.is_udp)
     {
@@ -2269,7 +2277,7 @@ static void fhost_iperf_snprintf(char *out_str, uint32_t len, float amount, char
         case 'a':
             is_bit_value = true;
             for (float tmp_amount = amount * 8;
-                 tmp_amount >= 1000.0 && conv <= CONV_GIGA;
+                 tmp_amount >= 1000.0 && conv < CONV_GIGA;
                  conv++)
             {
                 tmp_amount /= 1000.0;
@@ -2277,7 +2285,7 @@ static void fhost_iperf_snprintf(char *out_str, uint32_t len, float amount, char
             break;
         case 'A':
             for (float tmp_amount = amount;
-                 tmp_amount >= 1024.0 && conv <= CONV_GIGA;
+                 tmp_amount >= 1024.0 && conv < CONV_GIGA;
                  conv++)
             {
                 tmp_amount /= 1024.0;
@@ -2561,4 +2569,13 @@ int fhost_iperf_sigkill_handler(rtos_task_handle iperf_handle)
 rtos_task_handle fhost_iperf_msg_handle_get(void)
 {
     return iperf_handle;
+}
+
+enum wifi_iperf_status wifi_iperf_status_get(void)
+{
+    rtos_task_handle task = iperf_handle;
+
+    if (!task)
+        return WIFI_IPERF_IDLE;
+    return task == rtos_get_task_handle() ? WIFI_IPERF_CURRENT_TASK : WIFI_IPERF_RUNNING;
 }

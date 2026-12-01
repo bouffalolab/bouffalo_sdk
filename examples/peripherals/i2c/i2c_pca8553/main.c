@@ -182,7 +182,6 @@ int main(void)
     uint64_t time_pre = 0;
     uint64_t time_now = 0;
 
-    board_init();
     board_i2c0_gpio_init();
 
     i2c = bflb_device_get_by_name("i2c0");

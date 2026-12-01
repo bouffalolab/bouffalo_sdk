@@ -663,17 +663,23 @@ static int msp_app_bt_a2dp_init()
     if (a2dp_init_flag) {
         return 0;
     }
-    a2dp_init_flag = 1;
+
+    if (msp_mutex_new(&s_a2dp_mutex)) {
+        return -1;
+    }
 
     bt_prf_a2dp_register_callback(_bt_app_a2d_cb);
     bt_prf_a2dp_sink_register_data_callback(_bt_app_a2d_data_cb);
-    bt_prf_a2dp_sink_init();
+    bt_stack_status_t status = bt_prf_a2dp_sink_init();
+    if (status != BT_STACK_STATUS_SUCCESS) {
+        msp_mutex_free(&s_a2dp_mutex);
+        return -status;
+    }
 
     /* initialize AVRCP controller */
     bt_prf_avrcp_ct_init();
     bt_prf_avrcp_ct_register_callback(_bt_app_avrcp_ct_cb);
 
-    msp_mutex_new(&s_a2dp_mutex);
     // msp_avrc_rn_evt_cap_mask_t evt_set;
 
     /* volume sync setup for IOS volume control */
@@ -683,13 +689,13 @@ static int msp_app_bt_a2dp_init()
     // bt_stack_io_cap_t bt_io_cap  = BT_STACK_IO_CAP_NONE;
     // bt_stack_set_io_capability(bt_io_cap);
 
+    a2dp_init_flag = 1;
     return 0;
 }
 
 static int bt_a2dp_init(void)
 {
-    msp_app_bt_a2dp_init();
-    return 0;
+    return msp_app_bt_a2dp_init();
 }
 
 static int bt_a2dp_deinit(void)
@@ -772,9 +778,11 @@ static int bt_a2dp_vol_down(int vol)
 
 int8_t smtaudio_register_bt_a2dp(uint8_t min_vol, uint8_t *aef_conf, size_t aef_conf_size, float speed, int resample)
 {
-    int8_t ret;
-    ret = smtaudio_ops_register(&ctrl_bt_a2dp);
-    ctrl_bt_a2dp.init();
-    return ret;
+    int ret = ctrl_bt_a2dp.init();
+    if (ret) {
+        return ret;
+    }
+
+    return smtaudio_ops_register(&ctrl_bt_a2dp);
 }
 #endif

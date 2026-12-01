@@ -20,7 +20,11 @@
 #if defined(BFLB_BLE)
 #include <stdlib.h>
 #if defined(CONFIG_BT_SETTINGS)
+#if defined(CONFIG_IOT_SDK)
+#include "easyflash.h"
+#else
 #include "lfs_kv.h"
+#endif
 #endif
 #include <FreeRTOS.h>
 #include "portable.h"
@@ -234,16 +238,51 @@ K_WORK_DEFINE(save_id_work, save_id);
 #endif //!BFLB_BLE
 #if defined (BFLB_BLE)
 #if defined(CONFIG_BT_SETTINGS)
+#if defined(CONFIG_IOT_SDK)
+static int bt_check_if_ef_ready(void)
+{
+    static bool ready;
+    int err = 0;
+
+    if (!ready) {
+        err = easyflash_init();
+        if (!err) {
+            ready = true;
+        }
+    }
+
+    return err;
+}
+#endif
+
 int bt_settings_set_bin(const char *key, const uint8_t *value, size_t length)
 {    
+#if defined(CONFIG_IOT_SDK)
+    int err = bt_check_if_ef_ready();
+
+    if (err) {
+        return err;
+    }
+    return ef_set_env_blob(key, value, length);
+#else
     return lfs_kv_set_blob(key, value, length);
+#endif
 }
 
 int bt_settings_get_bin(const char *key, u8_t *value, size_t exp_len, size_t *real_len)
 {
     size_t rlen;
 
+#if defined(CONFIG_IOT_SDK)
+    int err = bt_check_if_ef_ready();
+
+    if (err) {
+        return err;
+    }
+    rlen = ef_get_env_blob(key, value, exp_len, NULL);
+#else
     rlen = lfs_kv_get_blob(key, value, exp_len, NULL);
+#endif
 
     if(real_len)
         *real_len = rlen;
@@ -253,6 +292,17 @@ int bt_settings_get_bin(const char *key, u8_t *value, size_t exp_len, size_t *re
 
 int settings_delete(const char *key)
 {
+#if defined(CONFIG_IOT_SDK)
+#if (EF_SW_VERSION_NUM == 0x40099)
+    struct env_node_obj env;
+
+    if (!ef_get_env_obj(key, &env)) {
+        BT_DBG("Not found %s in settings", key);
+        return 0;
+    }
+#endif
+    return ef_del_env(key);
+#else
     size_t len = 0;
 
     if (lfs_kv_get_blob(key, NULL, 0, &len) == 0) {
@@ -261,6 +311,7 @@ int settings_delete(const char *key)
     }
 
     return lfs_kv_del(key);
+#endif
 }
 
 int settings_save_one(const char *key, const u8_t *value, size_t length)

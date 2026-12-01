@@ -3,7 +3,6 @@
 
 #include <lwip/tcpip.h>
 
-#include "fhost_api.h"
 #include "wifi_mgmr_ext.h"
 
 #include "bflb_uart.h"
@@ -38,10 +37,10 @@ static void wifi_event_handler(async_input_event_t ev, void *priv)
     switch (ev->code) {
         case CODE_WIFI_ON_INIT_DONE:
             LOG_I("wifi init done\r\n");
-            wifi_mgmr_init(&conf);
             break;
         case CODE_WIFI_ON_MGMR_DONE:
             LOG_I("wifi manager ready\r\n");
+            wifi_mgmr_set_country_code(conf.country_code);
             break;
         case CODE_WIFI_ON_CONNECTED:
             LOG_I("wifi connected\r\n");
@@ -68,35 +67,16 @@ static void wifi_start_firmware_task(void *param)
 
     async_register_event_filter(EV_WIFI, wifi_event_handler, NULL);
 
-    wifi_task_create();
-    fhost_init();
-
     vTaskDelete(NULL);
 }
 
 int main(void)
 {
-    board_init();
-
     uart0 = bflb_device_get_by_name("uart0");
     shell_init_with_task(uart0);
-
-    if (rfparam_init(0, NULL, 0) != 0) {
-        LOG_E("PHY RF init failed\r\n");
-        return 0;
-    }
-
-    bflb_mtd_init();
-    lfs_kv_init();
-
-    tcpip_init(NULL, NULL);
 
     mimiclaw_app_init();
 
     xTaskCreate(wifi_start_firmware_task, "wifi_init", 1024, NULL, 10, NULL);
-
-    vTaskStartScheduler();
-
-    while (1) {
-    }
+    return 0;
 }

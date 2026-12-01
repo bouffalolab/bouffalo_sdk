@@ -14,14 +14,7 @@ static void proc_hellow_entry(void *pvParameters)
 
 int main(void)
 {
-    board_init();
-
-
     puts("[OS] Starting proc_hellow_entry task...\r\n");
     xTaskCreate(proc_hellow_entry, (char*)"hellow", 2048, NULL, 6, NULL);
-
-    vTaskStartScheduler();
-
-    while (1) {
-    }
+    return 0;
 }

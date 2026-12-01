@@ -54,7 +54,6 @@ int main(void)
 {
     bflb_efuse_device_info_type device_info;
 
-    board_init();
     mm_heap_unregister_all();
 
     char memsuffix = 'B';

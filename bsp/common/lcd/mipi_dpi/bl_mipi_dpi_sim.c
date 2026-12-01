@@ -30,7 +30,7 @@
 #include "bl_mipi_dpi_sim.h"
 #include "bflb_gpio.h"
 #include "bflb_l1c.h"
-#include "bflb_dma.h"
+#include "dma_mgr.h"
 
 #include "hardware/dma_reg.h"
 
@@ -159,7 +159,13 @@ int lcd_mipi_dpi_sim_init(lcd_mipi_dpi_sim_init_t *dpi_para)
     next_disp_buffer = screen_last;
 
     /* init DMA */
-    sim_dpi_dma_handle = bflb_device_get_by_name(LCD_SIM_DPI_DMA_NAME);
+    if (!sim_dpi_dma_handle) {
+        const dma_mgr_request_t request = { 0 };
+        int ret = dma_mgr_request(&request, &sim_dpi_dma_handle);
+        if (ret < 0) {
+            return ret;
+        }
+    }
     struct bflb_dma_channel_config_s tx_config = {
         .direction = DMA_MEMORY_TO_PERIPH,
         .src_req = DMA_REQUEST_NONE,

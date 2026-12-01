@@ -90,7 +90,6 @@ void start_task(void *param)
 int main(void)
 {
     /* Initialize board */
-    board_init();
 
     bflb_mtimer_delay_ms(100);
 
@@ -98,10 +97,7 @@ int main(void)
 
     /* Create and start initial task */
     xTaskCreate(start_task, (char *)"start_task", 1024, NULL, configMAX_PRIORITIES - 2, &start_task_hd);
-    vTaskStartScheduler();
 
     /* Should never reach here */
-    while (1) {
-        bflb_mtimer_delay_ms(5000);
-    }
+    return 0;
 }

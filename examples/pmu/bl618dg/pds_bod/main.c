@@ -46,7 +46,6 @@ int main(void)
 {
     uint32_t tmpVal = 0;
 
-    board_init();
     HBN_32K_Sel(HBN_32K_RC);
 
     tmpVal = BL_RD_REG(HBN_BASE, HBN_RSV0);

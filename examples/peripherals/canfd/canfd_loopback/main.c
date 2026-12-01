@@ -35,7 +35,6 @@ struct bflb_canfd_message_header_s rx_head;
 
 int main(void)
 {
-    board_init();
     canfd = bflb_device_get_by_name(BFLB_NAME_CAN0);
     printf("canfd_%d = 0x%08lX\r\n", canfd->idx, canfd);
     for (int i = 0; i < sizeof(tx_buffer); i++) {

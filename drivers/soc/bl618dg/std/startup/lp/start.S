@@ -37,10 +37,6 @@ __start:
     /* start load code to itcm like. */
     call     start_load
 
-#if defined(BFLB_USE_PICOLIBC) && !defined(BFLB_BOOT2)
-    call    bflb_picolibc_init_boot_tls
-#endif
-
     call     System_Post_Init
 
     call     main
@@ -49,4 +45,3 @@ __start:
 
 __exit:
     j      __exit
-

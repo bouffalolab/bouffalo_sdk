@@ -707,7 +707,6 @@ int main(void)
     uint32_t last_fps_frame_count = 0;
     uint64_t last_fps_time_us;
 
-    board_init();
     framebuffers_init();
     cam_lcd_mipi_dsi_gpio_init();
     screen = display_default_get();

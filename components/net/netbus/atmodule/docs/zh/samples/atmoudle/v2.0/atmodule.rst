@@ -91,10 +91,10 @@ AT会报告系统中的重要状态变化或消息。
        - 有站点从AT的Wi-Fi软AP接口断开连接
      * - +CW:SCAN_DONE
        - Wi-Fi扫描完成事件
-     * - +CIP:[<conn_id>,]CONNECTED
-       - 已建立ID为``<conn_id>``的网络连接（默认ID=0）
-     * - +CIP:[<conn_id>,]DISCONNECTED
-       - ID为``<conn_id>``的网络连接已终止（默认ID=0）
+     * - CONNECT / <link_id>,CONNECT
+       - 网络连接已建立。单连接模式输出 ``CONNECT``，多连接模式输出 ``<link_id>,CONNECT``
+     * - CLOSED / <link_id>,CLOSED
+       - 网络连接已关闭。单连接模式输出 ``CLOSED``，多连接模式输出 ``<link_id>,CLOSED``
      * - +LINK_CONN
        - TCP/UDP/SSL的详细连接信息
      * - >
@@ -103,19 +103,25 @@ AT会报告系统中的重要状态变化或消息。
        - AT已从AT命令端口接收``<xxx>``字节数据
      * - +IPD
        - 在非透传模式下，AT已从网络接收数据。具体数据格式见下表
-     * - +MQTT:CONNECTED,<linkid>
+     * - +MQTTCONNECTED:<LinkID>,<scheme>,<"host">,<"port">,<"path">,<reconnect>
        - MQTT已连接至代理服务器
-     * - +MQTT:DISCONNECTED,<linkid>
+     * - +MQTTDISCONNECTED:<LinkID>
        - MQTT已与代理服务器断开连接
-     * - +MQTT:SUBRECV,<LinkID>,<topic_length>,<data_length>,<"topic">,<data>
-       - AT接收到已订阅主题的MQTT消息时
+     * - +MQTTSUBRECV:<LinkID>,<"topic">,<data_length>,<data>
+       - AT已收到订阅主题的MQTT消息
+     * - +WS_CONNECTED:<link_id>
+       - WebSocket连接已建立
+     * - +WS_DISCONNECTED:<link_id>
+       - WebSocket连接已断开
+     * - +WS_DATA:<link_id>,...
+       - AT已收到WebSocket数据，格式由 `AT+WSDATAFMT`_ 设置
      * - Data in passthrough mode
        - 在透传模式下，已从网络或蓝牙接收数据
      * - SEND CANCELLED
        - 取消Wi-Fi普通传输模式下的数据发送
-     * - +BLE:CONNECTED
+     * - +BLECONN
        - 已建立蓝牙低功耗连接
-     * - +BLE:DISCONNECTED
+     * - +BLEDISCONN
        - 蓝牙低功耗连接已终止
      * - +BLE:CONNPARAM
        - 蓝牙低功耗连接参数更新
@@ -154,14 +160,18 @@ AT会报告系统中的重要状态变化或消息。
 
     在非透传模式下，AT从网络接收数据的格式：
 
-    - 若AT+CIPMUX=0且AT+CIPRECVTYPE=1，输出：+IPD:<length>
-    - 若AT+CIPMUX=1且AT+CIPRECVTYPE=<link_id>,1，输出：+IPD:<link_id>,<length>
-    - 若AT+CIPMUX=0、AT+CIPRECVTYPE=0且AT+CIPDINFO=0，输出：+IPD:<length>,<data>
-    - 若AT+CIPMUX=1、AT+CIPRECVTYPE=<link_id>,0且AT+CIPDINFO=0，输出：+IPD:<link_id>,<length>,<data>
-    - 若AT+CIPMUX=0、AT+CIPRECVTYPE=0且AT+CIPDINFO=1，输出：+IPD:<length>,<"remote_ip">,<remote_port>,<data>
-    - 若AT+CIPMUX=1、AT+CIPRECVTYPE=<link_id>,0且AT+CIPDINFO=1，输出：+IPD:<link_id>,<length>,<"remote_ip">,<remote_port>,<data>
+    - 若AT+CIPMUX=0且AT+CIPRECVTYPE=1，输出：+IPD,<length>
+    - 若AT+CIPMUX=1且AT+CIPRECVTYPE=<link_id>,1，输出：+IPD,<link_id>,<length>
+    - 若AT+CIPMUX=0、AT+CIPRECVTYPE=0且AT+CIPDINFO=0，输出：+IPD,<length>:<data>
+    - 若AT+CIPMUX=1、AT+CIPRECVTYPE=<link_id>,0且AT+CIPDINFO=0，输出：+IPD,<link_id>,<length>:<data>
+    - 若AT+CIPMUX=0、AT+CIPRECVTYPE=0且AT+CIPDINFO=1，输出：+IPD,<length>,"<remote_ip>",<remote_port>:<data>
+    - 若AT+CIPMUX=1、AT+CIPRECVTYPE=<link_id>,0且AT+CIPDINFO=1，输出：+IPD,<link_id>,<length>,"<remote_ip>",<remote_port>:<data>
 
     其中，link_id表示连接ID，length表示数据长度，remote_ip表示远程IP地址，remote_port表示远程端口号，data表示数据内容。
+
+    主动接收时，TCP/SSL 每帧最多包含 2920 字节。UDP 每个报文对应一帧，载荷最多 5760 字节，超限时整包丢弃。实际可接收长度还受套接字缓冲区和传输接口限制。载荷后不额外追加换行。
+
+    被动接收通知以 CR-LF 结束，同一连接在读取前只通知一次。
 
     当为SSL连接时，在被动接收模式（AT+CIPRECVTYPE=1）下，AT命令返回的长度可能与实际可读的SSL数据长度不一致。这是因为AT优先返回SSL层的可读数据长度。若SSL层的可读数据长度为0，AT将返回套接字层的可读数据长度。
 
@@ -630,6 +640,8 @@ AT+SLEEP
      - 启用 Wi-Fi Modem-sleep。Station 连接和重新连接时应用当前省电设置。
    * - 2
      - 启用 tickless 低功耗，系统空闲时可进入轻度睡眠。需要启用 ``CONFIG_USE_LPAPP=y``，GPIO 唤醒通过 ``AT+SLEEPWKCFG`` 配置。
+   * - 3
+     - 按监听间隔唤醒的 Modem-sleep，暂不支持。
 
 示例
 """"""""
@@ -1711,6 +1723,7 @@ AT+SYSMFG
 - ``module_name`` 在执行 ``AT+GMR`` 时读取，修改后下次查询生效；读取失败或类型不符时使用编译时指定的板卡名称。
 - UART 配置在启动时加载。启动时优先加载已保存的 ``UART_DEF`` 参数；未保存时使用出厂波特率，出厂波特率读取失败时使用 2000000，配置值必须大于 0。端口、TX 和 RX 读取失败时分别取 -1；端口为 -1 时初始化失败，TX/RX 为 -1 时不配置对应引脚。
 - 国家码和信道范围在启动时加载，采用固定策略（``country_policy=1``）；配置缺失或无效时使用 WW 自动策略（``country_policy=0``）。``AT+CWCOUNTRY`` 修改当前配置，不保存到 Flash；重启后重新加载出厂配置。
+- 使用 FHOST 的 Wi-Fi 6 设备只需提供已支持的出厂国家码。SDK 根据国家码选择 2.4 GHz 范围和双频设备的 5 GHz 信道列表。注册新国家码时才需要有效的出厂信道参数，用于创建 2.4 GHz 配置。
 - ``sys_store`` 在启动时加载，读取失败时使用 1。``AT+SYSSTORE`` 修改当前存储模式，重启后重新加载出厂值。
 
 ``AT+RESTORE`` 清除已保存的运行配置，保留 ``user_kv`` 分区中的数据。重新烧录 ``user_kv.bin`` 会覆盖该分区中的数据。
@@ -1751,7 +1764,7 @@ AT+SYSMFG
      - ``ble_data``
      - ``cfg0``、``cfg1``、``cfg2`` 等
 
-证书和私钥使用 binary 类型（8）；BLE GATT 属性定义使用 string 类型（7），每个 ``cfgN`` 保存一行定义。当前版本支持数据存储、读取和删除，协议连接及 BLE 服务暂不支持从此分区加载这些数据。
+证书和私钥使用二进制类型（8）。SSL 客户端、HTTPS、MQTT 和 WSS 分别通过 ``AT+CIPSSLCCONF``、``AT+HTTPCFG``、``AT+MQTTUSERCFG`` 和 ``AT+WSCFG`` 设置证书索引。BLE GATT 属性定义使用字符串类型（7），每个 ``cfgN`` 保存一行定义。
 
 **预置数据：**
 
@@ -2511,7 +2524,7 @@ AT+FS
 
 ::
 
-    AT+FS=<type>,<operation>,<filename>[,<offset>][,<length>]
+    AT+FS=<type>,<operation>[,<filename>][,<offset>,<length>]
 
 **响应：**
 
@@ -2522,20 +2535,23 @@ AT+FS
 参数
 """"""""
 
-- **<type>**: 当前仅支持LittleFS。
+- **<type>** 必须与 Kconfig 中编译时选定的文件系统一致。默认选择 LittleFS。
+  文件系统未挂载时，先执行 ``AT+FSMOUNT=1`` 再进行文件操作。
 
-    - 0: LittleFS
+    - 0: FatFs，需要名为 ``fatfs`` 的分区。
+    - 1: LittleFS。
 
 - **<operation>**:
 
     - 0: 删除文件。
-    - 1: 创建文件。
-    - 2: 写入文件。
-    - 3: 读取文件。
-    - 4: 查询文件大小。
-    - 5: 列出特定目录中的文件。当前仅支持根目录。
+    - 1: 写入文件。
+    - 2: 读取文件。
+    - 3: 查询文件大小。
+    - 4: 列出根目录中的文件。
+    - 5: 计算文件的 MD5。
+    - 6: 查询空闲空间和总空间。
 
-- **<filename>**: 需要操作的文件名。
+- **<filename>**: 操作 0 至 5 需要的文件名或目录名。
 
 - **<offset>**: 仅适用于写入和读取操作。
 
@@ -2547,12 +2563,9 @@ AT+FS
 ::
 
     // 查询当前目录'.'中的文件列表
-    AT+FS=0,5,"."
+    AT+FS=1,4,"."
 
     // 响应
-    +FS:LIST
-    .
-    ..
     ca_1.crt
     ca_1.key
     ca_2.crt
@@ -2567,6 +2580,12 @@ AT+FS
     server_2.key
 
     OK
+
+
+AT+FSMOUNT
+^^^^^^^^^^^
+使用 ``AT+FSMOUNT=<mount>`` 挂载或卸载 Kconfig 中编译时选定的文件系统。
+``<mount>`` 为 1 时挂载，为 0 时卸载。
 
 
 AT+GMAC
@@ -2919,6 +2938,8 @@ WiFi命令
      - 描述
    * - `AT+WIFISP`_
      - 查询/设置启用/禁用WLAN射频
+   * - `AT+CWINIT`_
+     - 查询或设置 Wi-Fi 驱动初始化状态（暂不支持）
    * - `AT+CWMODE`_
      - 设置Wi-Fi模式
    * - `AT+CWNETMODE`_
@@ -2973,6 +2994,10 @@ WiFi命令
      - 查询/设置站点模式的802.11 b/g/n/ax协议标准
    * - `AT+CWAPPROTO`_
      - 查询/设置SoftAP模式的802.11 b/g/n/ax协议标准
+   * - `AT+CWBANDWIDTH`_
+     - 查询/设置SoftAP带宽
+   * - `AT+CWCONFIG`_
+     - 查询/设置Wi-Fi非活动时间和监听间隔
    * - `AT+WPS`_
      - 启用WPS功能
    * - `AT+CWANTENABLE`_
@@ -2985,10 +3010,6 @@ WiFi命令
      - 设置 Wi-Fi/BLE 共存占空比
    * - `AT+CWCOEXEN`_
      - 启用/禁用 Wi-Fi/BLE 共存模式
-   * - `AT+CSIDMASTART`_
-     - 启动 CSI DMA 采集
-   * - `AT+CSIDMASTOP`_
-     - 停止 CSI DMA 采集
 
 WiFi命令说明
 ~~~~~~~~~~~~
@@ -3043,6 +3064,11 @@ AT+WIFISP
 
    -  0: 禁用WLAN射频。
    -  1: 启用WLAN射频。
+
+
+AT+CWINIT
+^^^^^^^^^
+当前固件暂不支持通过 AT 指令查询或设置 Wi-Fi 驱动初始化状态。
 
 
 AT+CWMODE
@@ -3186,13 +3212,13 @@ AT+CWSTATE
 
 -  **<state>**: 当前Wi-Fi状态。
 
-   -  0: 站点未启动任何Wi-Fi连接。
+   -  0: 站点空闲，尚未配置目标AP。
    -  1: 站点已连接到AP，但尚未获取IPv4地址。
    -  2: 站点已连接到AP，并获取了IPv4地址。
    -  3: 站点处于Wi-Fi连接或重新连接状态。
-   -  4: 站点处于Wi-Fi断开状态。
+   -  4: 站点已配置目标AP，当前处于断开状态。
 
--  **<\"ssid\">**: 目标AP的SSID。
+-  **<\"ssid\">**: 已配置的目标AP的SSID。断开后仍可查询该SSID，未配置目标AP时为空字符串。
 
 注意事项
 """"""""
@@ -3220,7 +3246,7 @@ AT+CWJAP
 
 ::
 
-    +CWJAP:<ssid>,<bssid>,<channel>,<rssi>,<wep_en>
+    +CWJAP:<ssid>,<bssid>,<channel>,<rssi>,<pci_en>,<reconn_interval>,<listen_interval>,<scan_mode>,<pmf>
 
     OK
 
@@ -3235,36 +3261,23 @@ AT+CWJAP
 
 ::
 
-    AT+CWJAP=[<ssid>],[<pwd>][,<bssid>][,<wep_en>]
+    AT+CWJAP=[<"ssid">],[<"pwd">][,<"bssid">][,<authmode>][,<reconn_interval>][,<listen_interval>][,<scan_mode>][,<jap_timeout>][,<pmf>]
 
 注意事项
 """"""""
 
--  在这些参数中，'ssid'和'pwd'是必需输入，其他参数可选。
--  +CW:GOTIP后的详细网络信息（IP、Gateway、Mask、DNS）仅在AT+SYSLOG设置为1时才会打印。当AT+SYSLOG设置为0时，仅打印+CW:GOTIP，不会显示额外的网络详细信息。
+-  同时省略SSID和密码时复用上次配置，例如 ``AT+CWJAP=,``。没有历史SSID时返回ERROR。
+-  显式提供的SSID长度为1～32字节。指定SSID后，可省略密码或使用 ``""`` 连接开放网络。
+-  获取IPv4地址后才返回OK；连接通知不附带IP、Gateway、Mask或DNS行。地址可通过AT+CIPSTA?查询。
 
 **响应：**
 
 ::
 
-    +CW:CONNECTED
-    +CW:GOTIP
-    IP:<"ip">
-    Gateway:<"gateway">
-    Mask:<"netmask">
-    DNS:<"dns">
+    WIFI CONNECTED
+    WIFI GOT IP
 
     OK
-
-或
-
-::
-
-    +CW:CONNECTING
-
-    OK
-
-    +CW:ERROR,<reason_code>
 
 或
 
@@ -3290,12 +3303,8 @@ AT+CWJAP
 
 ::
 
-    +CW:CONNECTED
-    +CW:GOTIP
-    IP:<"ip">
-    Gateway:<"gateway">
-    Mask:<"netmask">
-    DNS:<"dns">
+    WIFI CONNECTED
+    WIFI GOT IP
 
     OK
 
@@ -3317,10 +3326,15 @@ AT+CWJAP
 -  **<bssid>**: 目标AP的MAC地址。当多个AP具有相同SSID时，不可省略。
 -  **<channel>**: 信道。
 -  **<rssi>**: 信号强度。
--  **<wep_en>**: 连接的AP是否使用WEP加密？
-
-   -  0: 非WEP加密。
-   -  1: 是WEP加密。
+-  **<pci_en>**: 查询字段。设置WPA或更高认证门槛时为1，其余情况为0。
+-  **<authmode>** 指定最低认证等级，取值范围为 0～16，默认值为 0（按 SSID 和密码选择）。
+   WiFi6 FHOST 支持 0、1 或 2（WPA）、3（WPA2）和 6（WPA3）。WiFi4 支持 0、1 和 2。wl80211 支持 0。
+   认证等级在上述范围内但设备不支持时，依次返回 ``+CWJAP:4`` 和 ``ERROR``。
+-  **<reconn_interval>**: 重连间隔，范围0～7200秒，设置命令省略时为1秒。0关闭重连，重试次数与AT+CWRECONNCFG共用。
+-  **<listen_interval>**: 以AP beacon周期为单位的监听间隔，AT接受1～100，默认3。WiFi6 FHOST驱动实际支持1～20。
+-  **<scan_mode>**：0 为快速扫描（默认），1 为全信道扫描。WiFi4 和 FHOST 的普通连接会应用此设置。wl80211 和启用静态天线分集的 FHOST 连接按驱动策略扫描。
+-  **<jap_timeout>** 指定等待 IPv4 就绪的最长时间，范围为 3～600 秒。设置命令省略此参数时默认使用 15 秒。
+-  **<pmf>**: 0禁用，1支持（默认），2或3要求受保护管理帧。查询时，要求PMF显示为3。
 
 -  **<error code>**: （仅供参考）
 
@@ -3330,42 +3344,14 @@ AT+CWJAP
    -  4: 连接失败。
    -  其他: 发生未知错误。
 
--  **<reason_code>**:
-
-   - 1: 传输认证帧时内存分配失败。
-   - 2: 认证过程失败。
-   - 3: 认证算法未被接受或失败。
-   - 4: 传输关联帧时内存分配失败。
-   - 5: 与接入点的关联过程失败。
-   - 6: 未连接时接入点发起去认证。
-   - 7: 连接时接入点发起去认证。
-   - 8: 四次握手期间超时，可能由于PSK（预共享密钥）问题。
-   - 9: 四次握手期间传输去认证帧失败。
-   - 10: 四次握手期间去认证帧内存分配失败。
-   - 11: 等待认证或关联响应超时。
-   - 12: 扫描过程中未找到BSSID或信道。
-   - 13: 尝试加入网络时创建信道上下文失败。
-   - 14: 加入网络失败。
-   - 15: 向网络添加站点（STA）失败。
-   - 16: 信标丢失，可能导致断开连接。
-   - 17: 网络安全设置不匹配。
-   - 18: 由于WEP密钥长度错误导致的错误。
-   - 19: 用户通过去认证发起断开连接。
-   - 20: 用户未发送去认证帧发起断开连接。
-   - 21: 固件未能发送节能空帧导致断开连接。
-   - 22: 检测到流量丢失。
-   - 23: 切换到新信道失败。
-   - 24: 认证或关联响应确认失败。
-   - 25: 重新关联过程开始。
 
 注意事项
 """"""""
 
--  如果AT+SYSSTORE=1，配置更改将保存在easyflash区域。
+-  AT+SYSSTORE=1时，设置命令在发起连接前保存STA配置和重连间隔。凭据缓存仍在关联成功后更新。
 -  此命令需要启用站点模式。
--  此命令的参数``<reconn_interval>``与命令AT+CWRECONNCFG的``<interval_second>``相同。因此，如果运行此命令时省略``<reconn_interval>``，Wi-Fi重新连接的间隔将使用默认值1。
--  如果省略``<ssid>``和``<password>``参数，AT将使用上次的配置。
--  执行命令与设置命令的最大超时时间相同。默认值为15秒，但可以通过设置参数``<jap_timeout>``更改。
+-  未获取 IPv4 地址时，执行命令使用上次配置连接，并沿用其中的 ``<jap_timeout>``。IPv4 已就绪时直接返回 OK。
+-  收到连接失败事件后，设备可按配置在剩余等待时间内重试。连接错误码按驱动报告的原因映射，原因不明的超时返回1，其他无法细分的连接失败返回4。
 
 示例
 """"""""
@@ -3420,7 +3406,7 @@ AT+CWRECONNCFG
 
 ::
 
-    AT+CWRECONNCFG=<interval_second>,<repeat_count>
+    AT+CWRECONNCFG=<interval_second>,<repeat_count>[,<reconnect_now>]
 
 **响应：**
 
@@ -3441,6 +3427,11 @@ AT+CWRECONNCFG
    -  0: 站点将始终尝试重新连接到AP。
    -  [1,1000]: 站点将尝试重新连接到AP指定的次数。
 
+-  **<reconnect_now>** 控制设置完成后是否主动启动重连流程。STA 已关联 AP 时会保留当前连接，包括仍在等待 IPv4 地址的情况。
+
+   -  ``0`` 为默认值，应用配置时不主动启动重连。
+   -  ``1`` 在 STA 已断开且有 AP 连接配置时启动重连。等待设定的间隔后先尝试连接一次。后续重试次数由 ``<repeat_count>`` 决定。此时 ``<interval_second>`` 必须大于 0。
+
 示例
 """"""""
 
@@ -3452,15 +3443,29 @@ AT+CWRECONNCFG
     // 站点断开连接后不会重新连接到AP。
     AT+CWRECONNCFG=0,0
 
+    // 先尝试连接一次，失败后以 2 秒为间隔最多重试 50 次。
+    AT+CWRECONNCFG=2,50,1
+
 注意事项
 """"""""
 
+-  ``AT+SYSSTORE=1`` 时保存重连间隔和次数。``<reconnect_now>`` 仅对本次设置生效。
 -  此命令的参数``<interval_second>``与命令AT+CWJAP的参数``[<reconn_interval>]``相同。
 -  此命令适用于被动断开AP连接、Wi-Fi模式切换和上电后Wi-Fi自动连接的场景。
 
 AT+CWLAPOPT
 ^^^^^^^^^^^
 功能：设置AT+CWLAP命令的配置。
+
+查询命令
+""""""""
+
+::
+
+    AT+CWLAPOPT?
+
+    +CWLAPOPT:<sort_enable>,<print_mask>,<rssi_filter>,<authmode_mask>,<max_count>
+    OK
 
 设置命令
 """"""""
@@ -3469,7 +3474,7 @@ AT+CWLAPOPT
 
 ::
 
-    AT+CWLAPOPT=<sort_enable>,<print mask>[,<rssi filter>][,<authmode mask>][,<max_count>]
+    AT+CWLAPOPT=[<sort_enable>][,<print_mask>][,<rssi_filter>][,<authmode_mask>][,<max_count>]
 
 **响应：**
 
@@ -3486,8 +3491,8 @@ AT+CWLAPOPT
 参数
 """"""""
 
--  **<sort_enable>**: 启用/禁用按RSSI排序扫描结果（默认排序）。
--  **<print mask>**: 决定AT+CWLAP结果中是否显示以下参数。默认值：0x7FF。设置为1表示显示对应参数，设置为0表示不显示。
+-  **<sort_enable>** 为保留参数，取值为 ``0`` 或 ``1``，默认值为 ``0``。扫描结果始终按 RSSI 降序排列。
+-  **<print_mask>** 决定扫描结果显示哪些字段。范围为 ``0`` 到 ``0x7FF``，默认值为 ``0x7FF``。设为 ``0`` 时，每个符合筛选条件的 AP 输出一行 ``+CWLAP:()``。
 
    -  位0: 决定是否显示<ecn>。
    -  位1: 决定是否显示<ssid>。
@@ -3498,31 +3503,26 @@ AT+CWLAPOPT
    -  位6: 决定是否显示<freqcal_val>。
    -  位7: 决定是否显示<pairwise_cipher>。
    -  位8: 决定是否显示<group_cipher>。
-   -  位9: 决定是否显示<bgn>。
+   -  位9: 决定是否显示<wifi_protocol>。
    -  位10: 决定是否显示<wps>。
 
--  **[<rssi filter>]**: 决定AT+CWLAP结果是否根据``rssi filter``过滤。即信号强度低于``rssi filter``的AP将不出现在结果中。单位：dBm。默认值：–100。范围：[–100,40]。
--  **[<authmode mask>]**: 决定AT+CWLAP结果中是否显示具有以下认证模式的AP。默认值：0xFFFF。设置``位x``为1表示显示对应认证模式的AP，设置为0表示不显示。
+-  **<rssi_filter>** 是结果中 AP 的最低 RSSI，单位为 dBm。范围为 ``-100`` 到 ``40``，默认值为 ``-100``。
+-  **<authmode_mask>** 用于筛选 AP 认证模式。位 0～15 对应 ``AT+CWLAP`` 响应中相同编号的 ``<ecn>``。取值范围为 ``0``～``0xFFFF``，上电默认值为 ``0xFFFF``。
 
-   -  位0: 决定是否显示认证模式为``OPEN``的AP。
-   -  位1: 决定是否显示认证模式为``WEP``的AP。
-   -  位2: 决定是否显示认证模式为``WPA_PSK``的AP。
-   -  位3: 决定是否显示认证模式为``WPA2_PSK``的AP。
-   -  位4: 决定是否显示认证模式为``WPA_WPA2_PSK``的AP。
-   -  位5: 决定是否显示认证模式为``WPA2_ENTERPRISE``的AP。
-   -  位6: 决定是否显示认证模式为``WPA3_PSK``的AP。
-   -  位7: 决定是否显示认证模式为``WPA2_WPA3_PSK``的AP。
+   -  设置命令省略第四项时，掩码设为 ``0x3FFFF``。
+   -  第四项留空且带有第五项时，保留当前掩码。第四项留空且为最后一项时返回 ``ERROR``。
 
--  **[<max_count>]**: 扫描到的WiFi网络最大数量默认为50，即CWLAP命令响应最多包含50条扫描结果。范围：(0,50]。
+-  **<max_count>** 限制最多输出的 AP 数量，范围为 ``1`` 到 ``50``，上电默认值为 ``50``。省略或留空时沿用当前值。
+
+整数支持十进制和以 ``0x`` 开头的十六进制。前三项省略或留空时使用各自默认值。``AT+CWLAPOPT=`` 等同于省略所有参数。扫描选项在重启后恢复默认值。
 
 示例
 """"""""
 
 ::
 
-    // 第一个参数为1，表示AT+CWLAP结果将按RSSI排序；
-    // 第二个参数为31（即0x1F），表示<print mask>对应位设为1，AT+CWLAP结果将显示所有参数。
-    AT+CWLAPOPT=1,31
+    // 使用默认扫描顺序，仅显示前五个字段。
+    AT+CWLAPOPT=,0x1F
     AT+CWLAP
 
     // 仅显示认证模式为OPEN的AP
@@ -3544,7 +3544,7 @@ AT+CWLAP
 
 ::
 
-    AT+CWLAP=[<scan_type>,<ssid>,<mac>,<channel>,<scan_time_min>,<scan_time_max>]
+    AT+CWLAP=[<"ssid">][,<"mac">][,<channel>][,<scan_type>][,<scan_time_min>][,<scan_time_max>][,<2ghz_channel_bitmap>][,<5ghz_channel_bitmap>]
 
 执行命令
 """"""""
@@ -3563,7 +3563,7 @@ AT+CWLAP
 
 ::
 
-    +CWLAP:<ecn>,<ssid>,<rssi>,<mac>,<channel>,<freq_offset>,<freqcal_val>,<pairwise_cipher>,<group_cipher>,<bgn>,<wps>
+    +CWLAP:(<ecn>,<"ssid">,<rssi>,<"mac">,<channel>,<freq_offset>,<freqcal_val>,<pairwise_cipher>,<group_cipher>,<wifi_protocol>,<wps>)
 
     OK
 
@@ -3577,9 +3577,17 @@ AT+CWLAP
    -  2: WPA_PSK
    -  3: WPA2_PSK
    -  4: WPA_WPA2_PSK
-   -  5: WPAx_ENTERPRISE
+   -  5: WPA2_ENTERPRISE
    -  6: WPA3_PSK
    -  7: WPA2_WPA3_PSK
+   -  8: WAPI_PSK
+   -  9: OWE
+   -  10: WPA3_ENT_192
+   -  11: WPA3_EXT_PSK
+   -  12: WPA3_EXT_PSK_MIXED_MODE
+   -  13: DPP
+   -  14: WPA3_ENTERPRISE
+   -  15: WPA2_WPA3_ENTERPRISE
 
 -  **<scan_type>**: Wi-Fi扫描类型：
 
@@ -3589,11 +3597,13 @@ AT+CWLAP
 -  **<ssid>**: 表示AP的SSID的字符串参数。
 -  **<rssi>**: 信号强度。
 -  **<mac>**: 表示AP的MAC地址的字符串参数。
--  **<channel>**: 信道。
--  **<scan_time_min>**: 每信道主动扫描的最小时间。单位：毫秒。范围[0,1500]。扫描类型为被动时，此参数无效。
--  **<scan_time_max>**: 每信道主动扫描的最大时间。单位：毫秒。范围[0,1500]。若此参数为0，固件将使用默认时间：主动扫描120毫秒；被动扫描360毫秒。
--  **<freq_offset>**: 频率偏移（保留项）。
--  **<freqcal_val>**: 频率校准值（保留项）。
+-  **<channel>** 指定单个信道。非零时优先于两个信道位图。
+-  **<scan_time_min>** 指定主动扫描每个信道的最短时长，范围为 0～1500 毫秒。被动扫描校验范围后忽略此参数。
+-  **<scan_time_max>** 指定每个信道的最长扫描时长，范围为 0～1500 毫秒。省略或填 ``0`` 时使用默认时长，主动扫描为 120 毫秒，被动扫描为 360 毫秒。主动扫描显式传入本项时，其取值须大于或等于 ``<scan_time_min>``。
+-  **<2ghz_channel_bitmap>** 选择 2.4 GHz 信道，位 1～14 对应信道 1～14。
+-  **<5ghz_channel_bitmap>** 选择 5 GHz 信道。位 1～28 依次对应信道 36、40、44、48、52、56、60、64、100、104、108、112、116、120、124、128、132、136、140、144、149、153、157、161、165、169、173、177。
+-  **<freq_offset>** 为保留项，输出 ``-1``。
+-  **<freqcal_val>** 为保留项，输出 ``-1``。
 -  **<pairwise_cipher>**: 成对密码类型。
 
    -  0: None
@@ -3603,30 +3613,45 @@ AT+CWLAP
    -  4: CCMP
    -  5: TKIP和CCMP
    -  6: AES-CMAC-128
-   -  7: Unknown
+   -  7: SMS4
+   -  8: GCMP
+   -  9: GCMP-256
+   -  10: AES-GMAC-128
+   -  11: AES-GMAC-256
+   -  12: Unknown
 
--  **<group_cipher>**: 组密码类型，枚举值与``<pairwise_cipher>``相同。
--  **<bgn>**: 802.11 b/g/n/ax。对应位为1表示启用相应模式，为0表示禁用。
+-  **<group_cipher>** 使用与 ``<pairwise_cipher>`` 相同的枚举值。扫描无法识别组密码时输出 ``12``。
+-  **<wifi_protocol>** 的各位表示扫描记录识别到的协议。
 
    -  位0: 标识是否启用802.11b模式
    -  位1: 标识是否启用802.11g模式
    -  位2: 标识是否启用802.11n模式
-   -  位3: 标识是否启用802.11ax模式
+   -  位3: 802.11 LR，固定为 ``0``。
+   -  位4: 802.11ax
+   -  位5: 802.11a
+   -  位6: 802.11ac
 
 -  **<wps>**: WPS标志。
 
    - 0: WPS禁用
    - 1: WPS启用
 
+整数参数支持十进制和以 ``0x`` 开头的十六进制。可用空字段跳过可选参数，两个位图均省略或为 ``0`` 时扫描全部可用信道。``AT+CWLAP=`` 使用默认扫描参数。
+
+支持在 Station 或 Station+SoftAP 模式下扫描。可用信道由芯片和当前国家码决定。主动扫描使用固定的单信道扫描时长，``<scan_time_min>`` 须为 ``0`` 或等于实际采用的 ``<scan_time_max>``。违反此条件或在不支持 5 GHz 的芯片上请求扫描 5 GHz 时，返回 ``ERROR``。
+
 示例
 """"""""
 
 ::
 
-    AT+CWLAP=0,"Wi-Fi","ca:d7:19:d8:a6:44",6,0,400,1000
+    AT+CWLAP="Wi-Fi","ca:d7:19:d8:a6:44",6,0,0,400
 
     // 搜索指定SSID的AP:
-    AT+CWLAP=0,"Wi-Fi"
+    AT+CWLAP="Wi-Fi"
+
+    // 只扫描 2.4 GHz 信道 1 和 6
+    AT+CWLAP=,,,,,,0x42
 
 AT+CWQAP
 ^^^^^^^^
@@ -3634,19 +3659,6 @@ AT+CWQAP
 
 执行命令
 """"""""
-
-**命令：**
-
-::
-
-    AT+CWQAP=[<restore>]
-
-**响应：**
-
-::
-
-    OK
-
 
 **命令：**
 
@@ -3661,13 +3673,29 @@ AT+CWQAP
     OK
 
 
+设置命令
+""""""""
+
+**命令：**
+
+::
+
+    AT+CWQAP=<restore>
+
+**响应：**
+
+::
+
+    OK
+
+
 参数
 """"""""
 
--  **可选<restore>**: 擦除保存的SSID和密码信息的标志。
+-  **<restore>**: 是否删除 Flash 中保存的普通 STA 连接配置。
 
-   -  0: 不擦除保存的SSID和密码信息（默认）。
-   -  1: 擦除保存的SSID和密码信息。
+   -  0: 与无参执行命令相同，断开连接并保留保存的配置。
+   -  1: 删除保存的配置后断开连接。
 
 AT+CWCREDADD
 ^^^^^^^^^^^^
@@ -3921,7 +3949,7 @@ AT+CWSAP
 
 ::
 
-    +CWSAP:<ssid>,<pwd>,<channel>,<ecn>,<max conn>,<ssid hidden>
+    +CWSAP:<"ssid">,<"pwd">,<channel>,<ecn>,<max conn>,<ssid hidden>
 
     OK
 
@@ -3936,7 +3964,7 @@ AT+CWSAP
 
 ::
 
-    AT+CWSAP=<ssid>,<pwd>,<chl>,<ecn>[,<max conn>][,<ssid hidden>]
+    AT+CWSAP=<"ssid">,<"pwd">,<chl>,<ecn>[,<max conn>][,<ssid hidden>]
 
 **响应：**
 
@@ -3947,17 +3975,19 @@ AT+CWSAP
 参数
 """"""""
 
--  **<ssid>**: 表示AP的SSID的字符串参数。
--  **<pwd>**: 表示密码的字符串参数。长度：8~64字节ASCII。
--  **<channel>**: 信道ID。
+-  **<ssid>**: AP 的 SSID，长度为 1～32 字节。
+-  **<pwd>**: 加密热点的密码字段可输入 8～64 字节。FHOST 的 WPA/WPA2 口令支持 8～63 字节。开放热点可填 ``""`` 或留空此字段。
+-  **<channel>** 表示 SoftAP 信道。可用信道由设备和国家码决定。BL618DG 的 FHOST 固件支持在允许的 5 GHz 信道上启动 SoftAP。
 -  **<ecn>**: 加密方式；不支持WEP。
 
    -  0: OPEN
    -  2: WPA_PSK
    -  3: WPA2_PSK
-   -  4: WPA3_PSK
+   -  4: WPA_WPA2_PSK
+   -  6: WPA3_PSK
+   -  7: WPA2_WPA3_PSK
 
--  **[<max conn>]**: SoftAP可连接的最大站点数。范围：[1,4]。
+-  **[<max conn>]** 表示 SoftAP 允许连接的最大站点数，范围为 1 到设备支持的上限，省略时取上限。
 -  **[<ssid hidden>]**:
 
    -  0: 广播SSID（默认）。
@@ -3966,8 +3996,10 @@ AT+CWSAP
 注意事项
 """"""""
 
--  此命令仅在AT+CWMODE=2或AT+CWMODE=3时生效。
--  如果AT+SYSSTORE=1，配置更改将保存在easyflash区域。
+-  此命令仅在 ``AT+CWMODE=2`` 或 ``AT+CWMODE=3`` 时生效。设置成功后，若 ``AT+SYSSTORE=1``，配置将保存到 Flash。
+-  Wi-Fi 4 和 WL80211 固件仅支持认证模式 0 和 3。WL80211 仅支持广播 SSID。设置设备不支持的值时返回 ``ERROR``，SoftAP 保持原配置。
+-  查询返回密码明文，开放热点返回 ``""``。热点运行时优先返回实际工作信道，AP+STA 模式下该信道随已连接的 STA 工作信道变化。
+-  更新运行中的热点会重启 SoftAP，已连接的客户端会断开。
 
 AT+CWLIF
 ^^^^^^^^
@@ -4072,7 +4104,9 @@ AT+CWDHCP
 
 ::
 
-  <state>
+    +CWDHCP:<state>
+
+    OK
 
 设置命令
 """"""""
@@ -4101,10 +4135,11 @@ AT+CWDHCP
    -  0: 禁用
    -  1: 启用
 
--  **<mode>**:
+-  **<mode>**: 位掩码，取值为 1～7。设置只涉及所选接口。
 
    -  位0: 站点DHCP
    -  位1: SoftAP DHCP
+   -  位2: Ethernet DHCP。包含此位的设置返回 ``ERROR``，查询时此位为 ``0``。
 
 -  **<state>**: DHCP状态
 
@@ -4120,12 +4155,12 @@ AT+CWDHCP
 
 注意事项
 """"""""
--  如果AT+SYSSTORE=1，配置更改将保存在easyflash区域。
--  此设置命令与设置静态IP的命令（如AT+CIPSTA和AT+CIPAP）相关联：
-
-   -  启用DHCP时，静态IP地址将被禁用；
-   -  启用静态IP地址时，DHCP将被禁用；
-   -  最后一次配置将覆盖前一次配置。
+-  如果AT+SYSSTORE=1，配置更改将保存在非易失存储区域；保存失败返回ERROR。
+-  Station DHCP与AT+CIPSTA设置的静态IP互斥，最后一次配置生效。
+-  SoftAP DHCP控制地址分配服务，不修改SoftAP自身的IP地址。
+-  FHOST支持已连接Station的DHCP客户端启停；未连接时，配置在后续连接时生效。
+-  WiFi4和WL80211仅支持未连接Station时修改DHCP配置；连接中改变其状态返回ERROR。
+-  SoftAP运行时立即切换DHCP服务；未启动时，配置在后续启动时生效。
 
 示例
 """"""""
@@ -4156,7 +4191,7 @@ AT+CWDHCPS
 
 ::
 
-    +CWDHCPS=<lease time>,<start IP>,<end IP>
+    +CWDHCPS:<lease time>,<start IP>,<end IP>
 
     OK
 
@@ -4171,7 +4206,8 @@ AT+CWDHCPS
 
 ::
 
-    AT+CWDHCPS=<enable>,<lease time>,<start IP>,<end IP>
+    AT+CWDHCPS=0
+    AT+CWDHCPS=1,<lease time>,<"start IP">,<"end IP">
 
 **响应：**
 
@@ -4184,19 +4220,23 @@ AT+CWDHCPS
 
 -  **<enable>**:
 
-   -  1: 启用DHCP服务器设置，需设置以下参数。
-   -  0: 禁用DHCP服务器设置，使用默认IP地址范围。
+   -  1: 自定义DHCP服务器配置，必须提供以下全部参数。
+   -  0: 恢复默认租约时间和IP地址范围，不带其他参数。此操作不关闭DHCP服务器。
 
--  **<lease time>**: 租约时间，单位：分钟。范围[1,2880]。
+-  **<lease time>** 表示租约时间配置，范围为 1～2880 分钟，默认值为 120 分钟。此项可设置和查询，实际租约使用 DHCP 服务器的默认值。
 -  **<start IP>**: 可从SoftAP DHCP服务器获取的IP地址范围起始IP。
 -  **<end IP>**: 可从SoftAP DHCP服务器获取的IP地址范围结束IP。
 
 注意事项
 """"""""
 
--  如果AT+SYSSTORE=1，配置更改将保存在easyflash区域。
--  此AT命令仅在设备启用SoftAP和DHCP服务器时生效。
--  IP地址需与SoftAP的IP地址处于同一网段。
+-  如果AT+SYSSTORE=1，配置更改将保存在非易失存储中。
+-  自定义配置要求处于SoftAP或Station+SoftAP模式。DHCP服务器关闭时可保存配置，重新开启后使用；本命令不改变DHCP开关状态，开关由AT+CWDHCP控制。
+-  DHCP服务器关闭时，查询返回FAIL；其他情况下返回已配置的租约时间和地址范围，IP地址不带引号。
+-  仅支持 255.255.255.0（/24）子网。地址池须位于 SoftAP 所在子网，排除网络地址、广播地址和 SoftAP 地址。起始地址小于结束地址，起始地址的末字节须大于 1，地址总数最多为 100。
+-  默认地址池根据 SoftAP 地址生成。SoftAP 地址为 ``192.168.4.1`` 时，默认范围为 ``192.168.4.2`` 到 ``192.168.4.101``。
+-  ``AT+CIPAP`` 修改 /24 地址后，原地址池超出新子网或包含新 SoftAP 地址时，设备重新生成默认地址池。
+-  ``OK`` 表示已接受配置。参数解析错误返回 ``ERROR``，地址池校验失败返回 ``FAIL``。
 
 示例
 """"""""
@@ -4237,7 +4277,7 @@ AT+CWAUTOCONN
 注意事项
 """"""""
 
--  配置更改将保存在easyflash区域。
+-  启用配置存储时，此设置会持久保存，不受AT+SYSSTORE影响。
 
 示例
 """"""""
@@ -4267,7 +4307,7 @@ AT+CIPSTAMAC
 
 ::
 
-    +CIPSTAMAC:<mac>
+    +CIPSTAMAC:<"mac">
 
     OK
 
@@ -4282,7 +4322,7 @@ AT+CIPSTAMAC
 
 ::
 
-    AT+CIPSTAMAC=<mac>
+    AT+CIPSTAMAC=<"mac">
 
 **响应：**
 
@@ -4299,7 +4339,7 @@ AT+CIPSTAMAC
 """"""""
 
 -  如果AT+SYSSTORE=1，配置更改将保存在easyflash区域。
--  SoftAP的MAC地址与站点相同，设置站点MAC时，SoftAP的MAC也将自动更新。
+-  站点和SoftAP的MAC地址独立设置，不能设置为相同地址。
 -  MAC地址的第0位不能为1。例如，MAC地址可以是"1a:…"，但不能是"15:…"。
 -  FF:FF:FF:FF:FF:FF和00:00:00:00:00:00是无效MAC地址，无法设置。
 
@@ -4330,7 +4370,7 @@ AT+CIPAPMAC
 
 ::
 
-    +CIPAPMAC:<mac>
+    +CIPAPMAC:<"mac">
 
     OK
 
@@ -4345,7 +4385,7 @@ AT+CIPAPMAC
 
 ::
 
-    AT+CIPAPMAC=<mac>
+    AT+CIPAPMAC=<"mac">
 
 **响应：**
 
@@ -4362,7 +4402,7 @@ AT+CIPAPMAC
 """"""""
 
 -  如果AT+SYSSTORE=1，配置更改将保存在easyflash区域。
--  SoftAP的MAC地址与站点相同，设置SoftAP MAC时，站点的MAC也将自动更新。
+-  站点和SoftAP的MAC地址独立设置，不能设置为相同地址。
 -  MAC地址的第0位不能为1。例如，MAC地址可以是"18:…"，但不能是"15:…"。
 -  FF:FF:FF:FF:FF:FF和00:00:00:00:00:00是无效MAC地址，无法设置。
 
@@ -4397,7 +4437,6 @@ AT+CIPSTA
     +CIPSTA:ip:<"ip">
     +CIPSTA:gateway:<"gateway">
     +CIPSTA:netmask:<"netmask">
-    +CIPSTA:dns:<"dns">
     +CIPSTA:ip6ll:<"ipv6 addr">
     +CIPSTA:ip6gl:<"ipv6 addr">
     OK
@@ -4413,7 +4452,7 @@ AT+CIPSTA
 
 ::
 
-    AT+CIPSTA=<"ip">[,<"gateway">,<"netmask">,<"dns">]
+    AT+CIPSTA=<"ip">[,<"gateway">[,<"netmask">]]
 
 **响应：**
 
@@ -4425,15 +4464,18 @@ AT+CIPSTA
 """"""""
 
 -  **<\"ip\">**: 表示站点IPv4地址的字符串参数。
--  **<\"gateway\">**: 网关。
--  **<\"netmask\">**: 子网掩码。
+-  **<\"gateway\">**: 网关。省略时取所设IP地址的前三段，末段为1。
+-  **<\"netmask\">**: 子网掩码。省略或设为0.0.0.0时使用255.255.255.0。
 -  **<”ipv6 addr”>**: 表示BFLB站点IPv6地址的字符串参数。
 
 注意事项
 """"""""
 
 -  查询命令仅在站点连接到AP或配置静态IP地址后可查询IP地址。
--  如果AT+SYSSTORE=1，配置更改将保存在easyflash区域。
+-  地址须为四段十进制IPv4格式，各段范围为0～255，多位数字不得以0开头；IP和显式指定的网关不能为0.0.0.0或255.255.255.255。
+-  参数必须按顺序提供，不支持空参数或第4个DNS参数；DNS通过AT+CIPDNS设置。
+-  查询不输出DNS；启用IPv6且网卡已启动时，仅输出有效首选的链路本地地址和首个全局地址。
+-  如果AT+SYSSTORE=1，IP配置和DHCP状态将持久保存，重启后恢复。
 -  此设置命令与设置DHCP的命令（如AT+CWDHCP）相关联：
 
    -  启用静态IP地址时，DHCP将被禁用；
@@ -4471,6 +4513,8 @@ AT+CIPAP
     +CIPAP:ip:<"ip">
     +CIPAP:gateway:<"gateway">
     +CIPAP:netmask:<"netmask">
+    +CIPAP:ip6ll:<"ipv6 addr">
+    +CIPAP:ip6gl:<"ipv6 addr">
 
     OK
 
@@ -4485,7 +4529,7 @@ AT+CIPAP
 
 ::
 
-    AT+CIPAP=<"ip">[,<"gateway">,<"netmask">]
+    AT+CIPAP=<"ip">[,<"gateway">[,<"netmask">]]
 
 **响应：**
 
@@ -4503,12 +4547,13 @@ AT+CIPAP
 注意事项
 """"""""
 
--  如果AT+SYSSTORE=1，配置更改将保存在easyflash区域。
--  此设置命令与设置DHCP的命令（如AT+CWDHCP）相关联：
-
-   -  启用静态IP地址时，DHCP将被禁用；
-   -  启用DHCP时，静态IP地址将被禁用；
-   -  最后一次配置将覆盖前一次配置。
+-  如果AT+SYSSTORE=1，配置更改将掉电保存。
+-  参数须连续提供，不支持中间空位。省略gateway时，使用ip的前三段并将末段设为1；省略netmask或设置为0.0.0.0时，使用255.255.255.0。
+-  地址必须为四段十进制，每段为0至255，不允许多位前导零。ip和gateway不能为0.0.0.0或255.255.255.255。
+-  SoftAP运行时，新地址立即生效，无须重启SoftAP；未运行时，配置用于下次启动。
+-  更新地址时临时停止DHCP服务器，完成后按原配置恢复；已关闭的DHCP服务器保持关闭。
+-  新掩码为/24时，原DHCP地址池若不属于新网段或包含新的SoftAP地址，则重新生成默认地址池；否则保留原范围。租约时间不变，AT+SYSSTORE=1时一并保存地址池。SoftAP未运行或DHCP关闭时也会更新待用配置。
+-  查询运行中的SoftAP时返回网卡的实际地址，否则返回已配置的地址。启用IPv6后，仅在相应地址可用时返回ip6ll和ip6gl。
 
 示例
 """"""""
@@ -4606,7 +4651,7 @@ AT+CWCOUNTRY
 
 ::
 
-    +CWCOUNTRY:<country_policy>,<country_code>
+    +CWCOUNTRY:<country_policy>,<"country_code">,<start_channel>,<total_channel_count>
 
     OK
 
@@ -4621,7 +4666,7 @@ AT+CWCOUNTRY
 
 ::
 
-    AT+ CWCOUNTRY=<country_policy>,<country_code>
+    AT+CWCOUNTRY=<country_policy>,<"country_code">,<start_channel>,<total_channel_count>
 
 **响应：**
 
@@ -4635,14 +4680,20 @@ AT+CWCOUNTRY
 -  **<country_policy>**:
 
    -  0: 国家代码将与设备连接的AP所在国家代码一致。
-   -  1: 国家代码不改变，始终为命令设置的值。
+   -  1: 始终使用本命令设置的国家代码和信道范围。
 
--  **<country_code>**: 国家代码，最大长度3个字符。
+-  **<country_code>**: 国家代码，长度为2或3个字符，使用前两个字符，不区分大小写。
+-  **<start_channel>**: 起始信道，范围为1～14。
+-  **<total_channel_count>**: 连续信道数量，至少为1，且结束信道（起始信道 + 信道数量 - 1）不能超过14。
 
 注意事项
 """"""""
 
 -  配置更改不保存到闪存。
+-  查询返回当前生效的国家代码和信道范围。
+-  自动策略根据AP国家代码选择本地信道配置，不采用AP宣告的自定义信道范围。
+-  非预定义国家代码最多支持5项临时配置。
+-  使用 FHOST 的 Wi-Fi 6 设备按已支持的国家码选择已有信道配置。起始信道和信道数量仅用于注册新国家码时设置 2.4 GHz 范围。该命令未提供新国家码的 5 GHz 信道列表。
 
 示例
 """"""""
@@ -4650,7 +4701,7 @@ AT+CWCOUNTRY
 ::
 
     AT+CWMODE=3
-    AT+CWCOUNTRY=1,"CN"
+    AT+CWCOUNTRY=1,"CN",1,13
 
 
 AT+CWMONITOR
@@ -4758,7 +4809,7 @@ AT+CWSTAPROTO
 参数
 """"""""
 
--  **<enable>**:
+-  **<protocol>** 为 2.4 GHz 协议位图。
 
    - 位0: 802.11b协议标准。
 
@@ -4766,13 +4817,14 @@ AT+CWSTAPROTO
 
    - 位2: 802.11n协议标准。
 
-   - 位3: 802.11ax协议标准。
+   - 位3: 802.11 LR。置位时返回 ``ERROR``。
 
+   - 位4: 802.11ax协议标准。
 
 注意事项
 """"""""
 
--  仅在下一次连接时生效。
+-  设置成功后，协议在下一次连接时生效。
 
 -  默认情况下，BFLB的PHY模式为802.11bgn/ax模式。
 
@@ -4842,7 +4894,7 @@ AT+CWAPPROTO
 参数
 """"""""
 
--  **<enable>**:
+-  **<protocol>** 为 2.4 GHz 协议位图。
 
    - 位0: 802.11b协议标准。
 
@@ -4850,7 +4902,9 @@ AT+CWAPPROTO
 
    - 位2: 802.11n协议标准。
 
-   - 位3: 802.11ax协议标准。
+   - 位3: 802.11 LR。置位时返回 ``ERROR``。
+
+   - 位4: 802.11ax协议标准。
 
 
 注意事项
@@ -4878,6 +4932,141 @@ AT+CWAPPROTO
     ...
 
 
+AT+CWBANDWIDTH
+^^^^^^^^^^^^^^
+查询/设置SoftAP带宽。
+
+查询命令
+""""""""
+
+::
+
+    AT+CWBANDWIDTH?
+
+**响应：**
+
+::
+
+    +CWBANDWIDTH:1,<bandwidth_2ghz>,<bandwidth_5ghz>
+
+    OK
+
+设置命令
+""""""""
+
+::
+
+    AT+CWBANDWIDTH=<netif>,<bandwidth_2ghz>[,<bandwidth_5ghz>]
+
+**响应：**
+
+::
+
+    OK
+
+参数
+""""""""
+
+- **<netif>** 选择 0（Station）或 1（SoftAP）。设置 Station 带宽时返回 ``ERROR``。
+- **<bandwidth_2ghz>**、**<bandwidth_5ghz>**：对应频段的带宽配置。
+
+  - 0：设置时保持当前配置；查询时表示该频段不支持。
+  - 1：20 MHz。
+  - 2：40 MHz。
+
+注意事项
+""""""""
+
+- 此命令需要启用完整 Wi-Fi 指令。查询返回 SoftAP 的配置带宽。设置非零带宽前，需启用 SoftAP 功能并切换到 SoftAP 或 Station+SoftAP 模式。
+- FHOST 默认使用支持的最大带宽，最高为 40 MHz。BL616/BL618 支持 2.4 GHz 的 20 MHz 和 40 MHz。Wi-Fi 4 和 WL80211 固件仅支持 2.4 GHz 的 20 MHz。不支持的频段须填 ``0``。
+- 设置 40 MHz 前，固件需在 Wi-Fi 启动时启用 HT40。启用完整 Wi-Fi 指令和 SoftAP 功能的 FHOST UART Wi-Fi 示例已配置 HT40。
+- 修改运行中的 SoftAP 带宽会重启 SoftAP，客户端需重新连接。
+- 启用配置存储且 ``AT+SYSSTORE=1`` 时保存到系统配置，重启后恢复；恢复出厂设置会清除此配置。
+
+示例
+""""""""
+
+::
+
+    AT+CWMODE=2
+    OK
+
+    AT+CWBANDWIDTH=1,2
+    OK
+
+    AT+CWBANDWIDTH?
+    +CWBANDWIDTH:1,2,0
+    OK
+
+
+AT+CWCONFIG
+^^^^^^^^^^^
+查询/设置Wi-Fi非活动时间和监听间隔。
+
+查询命令
+""""""""
+
+**命令：**
+
+::
+
+    AT+CWCONFIG?
+
+**响应：**
+
+::
+
+    +CWCONFIG:<ap_inactive_time>,<sta_inactive_time>,<listen_interval>
+
+    OK
+
+设置命令
+""""""""
+
+**命令：**
+
+::
+
+    AT+CWCONFIG=[<ap_inactive_time>][,<sta_inactive_time>][,<listen_interval>]
+
+**响应：**
+
+::
+
+    OK
+
+参数
+""""""""
+
+- **<ap_inactive_time>** 表示 SoftAP 客户端非活动超时，范围为 10～3600 秒，默认值为 300 秒。启用 SoftAP 功能的 FHOST 固件支持此项，其他固件查询返回 ``0``、设置返回 ``ERROR``。
+- **<sta_inactive_time>** 表示 Station 未收到路由器信标的超时配置，范围为 3～600 秒，默认值为 6 秒。此项可设置和查询，实际断开时间使用设备默认值。
+- **<listen_interval>** 表示 Station 的监听间隔，以路由器的信标周期为单位，默认值为 3。Wi-Fi 4 和 WL80211 支持 1～100，FHOST 支持 1～20。
+
+注意事项
+""""""""
+
+- 需要启用完整 Wi-Fi 指令。设置监听间隔还需启用 Station 功能。
+- 留空的参数保持原值。设置超出设备支持范围的值时，整条命令返回 ``ERROR``。
+- 修改运行中的 SoftAP 客户端超时会重启 SoftAP，客户端需重新连接。
+- 监听间隔在下一次 Station 连接时生效。``AT+CWJAP`` 和 ``AT+CWJAPS`` 使用当前间隔。通过 ``AT+CWJAP`` 指定间隔时更新同一配置。
+- 启用配置存储且 ``AT+SYSSTORE=1`` 时保存到系统配置，重启后恢复；恢复出厂设置会清除此配置。
+
+示例
+""""""""
+
+::
+
+    AT+CWCONFIG?
+    +CWCONFIG:300,6,3
+    OK
+
+    AT+CWCONFIG=600,,5
+    OK
+
+    AT+CWCONFIG=,6
+    OK
+
+
 AT+WPS
 ^^^^^^^^
 启用WPS功能
@@ -4893,7 +5082,8 @@ AT+WPS
 
 ::
 
-    AT+WPS=<enable>[,<auth floor>]
+    AT+WPS=1[,<auth floor>]
+    AT+WPS=0
 
 **响应：**
 
@@ -4908,9 +5098,9 @@ AT+WPS
 
    - 1: 启用使用PBC（按钮配置）模式的WPS（Wi-Fi保护设置）。
 
-   - 0: 禁用使用PBC模式的WPS。
+   - 0: 取消进行中的WPS配网，保留已建立的STA连接。
 
--  **<auth floor>**:
+-  **<auth floor>**: 配网允许的最低认证模式。当前固件支持0～4。
 
    - 0: 开放认证（默认）。
 
@@ -5239,134 +5429,6 @@ AT+CWCOEXEN
     OK
 
 
-AT+CSIDMASTART
-^^^^^^^^^^^^^^
-功能：启动 CSI（Channel State Information）DMA 采集。
-
-设置命令
-""""""""
-
-**功能：**
-
-配置一个 CSI DMA 缓冲区，用于采集目标设备的数据包信道估计信息。首次启动时会创建 CSI 工作任务，并通过 AT 口输出 ``+CSIDMA`` 报告。
-
-注意事项
-""""""""
-
--  只有设备处于 monitor/sniffer 模式，并收到源 MAC 与 ``<mac>`` 匹配的帧时，才会产生 CSI 数据。执行 AT+CSIDMASTART 后，还需要使用 `AT+CWMONITOR`_ 进入目标 AP 所在信道。
--  使用 CSI 采集时，建议 AT+CWMONITOR 的 ``<output>`` 参数设置为 0，以关闭原始十六进制 ``+CWMONITOR`` 输出。例如：``AT+CWMONITOR=1,11,,,0``。
--  ``<mac>`` 应设置为正在目标信道上发包的 AP/路由器 BSSID。
--  当前仅支持 802.11g legacy 模式。
-
-**命令：**
-
-::
-
-    AT+CSIDMASTART=<mac>[,<buf>][,<mode>][,<ts>][,<interval>][,<ready>]
-
-**响应：**
-
-::
-
-    OK
-
-    +CSIDMA:<timestamp>, <port>, <mac>, <rssi>, <noise>, <cfo>, <agc>, <format>, <rate>, <mcs>, <beamformed>, <smoothing>, <nsts>, <nsc>, <csi data...>
-    ...
-
-参数
-""""""""
-
--  **<mac>**: 目标设备 MAC 地址，格式为 ``"00:11:22:33:44:55"``，必填。
--  **<buf>**: 缓冲区索引，范围：0 ~ 5。
--  **<mode>**: CSI 模式，完整功能构建中生效，否则固定为 0。
-
-   -  0: legacy LTF
-   -  1: HT LTF
-   -  2: auto
-
--  **<ts>**: 时间控制模式，完整功能构建中生效，否则固定为 2。
-
-   -  0: 关闭
-   -  1: 单次触发
-   -  2: 周期触发
-   -  3: FTM 触发
-
--  **<interval>**: 触发时间戳或间隔，单位：毫秒。
--  **<ready>**: ISR 后的缓冲区 ready 策略。
-
-   -  0: 保持缓冲区 pending，直到重新标记 ready 前 DMA 不会覆盖该缓冲区。
-   -  1: ISR 后总是标记缓冲区 ready（推荐）。
-
-示例
-""""""""
-
-::
-
-    // 1. 查询目标 AP 的 BSSID 和信道，例如 AT+CWJAP?
-    //    +CWJAP:"ssid","b0:7f:b9:ff:73:6e",11,-45,0
-    // 2. 针对 AP BSSID 启动采集
-    AT+CSIDMASTART="b0:7f:b9:ff:73:6e",0
-
-    OK
-
-    // 3. 进入 AP 所在信道的 monitor 模式，output=0 关闭 +CWMONITOR 原始数据输出
-    AT+CWMONITOR=1,11,,,0
-
-    OK
-
-    // 4. AP 发包时，AT 口输出 CSI 报告
-    +CSIDMA:12345678, 0, b0:7f:b9:ff:73:6e, -45, -92, ...
-    ...
-
-
-AT+CSIDMASTOP
-^^^^^^^^^^^^^
-功能：停止 CSI DMA 采集并释放资源。
-
-执行命令
-""""""""
-
-**功能：**
-
-停止所有 CSI DMA 缓冲区。最后一个活动缓冲区停止后，CSI 工作任务会退出。
-
-**命令：**
-
-::
-
-    AT+CSIDMASTOP
-
-**响应：**
-
-::
-
-    OK
-
-设置命令
-""""""""
-
-**功能：**
-
-停止指定 CSI DMA 缓冲区。
-
-**命令：**
-
-::
-
-    AT+CSIDMASTOP=<buf>
-
-**响应：**
-
-::
-
-    OK
-
-参数
-""""""""
-
--  **<buf>**: 要停止的缓冲区索引，范围：0 ~ 5。
-
-
 TCP/IP命令
 ----------
 .. list-table:: 指令列表
@@ -5397,6 +5459,8 @@ TCP/IP命令
      - 查询/设置套接字选项
    * - `AT+CIPCLOSE`_
      - 关闭TCP/UDP/SSL连接
+   * - `AT+CIPCONNPERSIST`_
+     - 查询/设置TCP/SSL连接保持属性
    * - `AT+CIPSEND`_
      - 在正常传输模式或Wi-Fi透传模式下发送数据
    * - `AT+CIPSENDL`_
@@ -5409,6 +5473,8 @@ TCP/IP命令
      - 设置"+IPD"消息模式
    * - `AT+CIPMUX`_
      - 启用/禁用多连接模式
+   * - `AT+CIPMODE`_
+     - 查询/设置传输模式
    * - `AT+CIPSERVER`_
      - 删除/创建TCP/SSL服务器
    * - `AT+CIPSERVERMAXCONN`_
@@ -5425,6 +5491,8 @@ TCP/IP命令
      - 查询/设置SNTP时间同步间隔
    * - `AT+CIPRECONNINTV`_
      - 查询/设置Wi-Fi透传模式下TCP/UDP/SSL重新连接间隔
+   * - `AT+CIPRECVTYPE`_
+     - 按连接查询/设置套接字接收模式
    * - `AT+CIPRECVMODE`_
      - 查询/设置套接字接收模式
    * - `AT+CIPRECVDATA`_
@@ -5439,6 +5507,10 @@ TCP/IP命令
      - 打开或关闭以+CW开头的事件消息通知
    * - `AT+CIPSSLCCONF`_
      - 查询/设置SSL客户端
+   * - `AT+CIPSSLCCIPHER`_
+     - 查询/设置SSL客户端密码套件
+   * - `AT+CIPSSLCCN`_
+     - 查询/设置SSL客户端证书校验名称
    * - `AT+CIPSSLCSNI`_
      - 查询/设置SSL客户端服务器名称
    * - `AT+CIPSSLCALPN`_
@@ -5513,6 +5585,13 @@ AT+CIPV6
   - 0: 禁用IPv6网络。
   - 1: 启用IPv6网络。
 
+注意事项
+""""""""
+
+- 固件需编入IPv6支持，否则开启时返回 ``ERROR``。
+- Wi-Fi环境中，此命令配置STA接口。查询返回IPv6开关状态，已取得的地址可用AT+CIFSR查看。
+- AT+SYSSTORE=1且固件启用配置存储时，保存此开关供下次启动恢复。
+
 
 AT+CIFSR
 ^^^^^^^^
@@ -5535,6 +5614,7 @@ AT+CIFSR
     // AT+CWMODE=2
     +CIFSR:APIP,<"APIP">
     +CIFSR:APIP6LL,<"APIP6LL">
+    +CIFSR:APIP6GL,<"APIP6GL">
     +CIFSR:APMAC,<"APMAC">
 
     // STA模式
@@ -5550,12 +5630,19 @@ AT+CIFSR
 """"""""
 
 - **<\"APIP\">**: Wi-Fi软AP接口的IPv4地址
-- **<”APIP6GL”>**: Wi-Fi软AP接口的全局IPv6地址
+- **<"APIP6LL">**: Wi-Fi SoftAP接口的链路本地IPv6地址。
+- **<"APIP6GL">**: Wi-Fi SoftAP接口的全局IPv6地址。
 - **<\"APMAC\">**: Wi-Fi软AP接口的MAC地址
 - **<\"STAIP\">**: Wi-Fi站点接口的IPv4地址
 - **<”STAIP6LL”>**: Wi-Fi站点接口的链路本地IPv6地址
 - **<”STAIP6GL”>**: Wi-Fi站点接口的全局IPv6地址
 - **<\"STAMAC\">**: Wi-Fi站点接口的MAC地址
+
+注意事项
+""""""""
+
+- AP和STA输出取决于当前Wi-Fi模式及接口是否存在。
+- IPv6输出需要AT+CIPV6=1，且接口具有对应类型的有效地址；无有效地址时省略该行。
 
 AT+CIPDOMAIN
 ^^^^^^^^^^^^
@@ -5568,7 +5655,7 @@ AT+CIPDOMAIN
 
 ::
 
-    AT+CIPDOMAIN=<"domain name">[,<ip network>]
+    AT+CIPDOMAIN=<"domain name">[,<ip network>][,<timeout>][,<show_all_ip>]
 
 **响应：**
 
@@ -5588,6 +5675,13 @@ AT+CIPDOMAIN
    - 2: 仅解析IPv4地址
    - 3: 仅解析IPv6地址
 
+-  **<timeout>**: 解析超时时间，单位：毫秒，范围：0～60000，默认值：0。0表示使用默认DNS重试策略；非零值限制整次查询的等待时间，包括重试和IPv6回退。
+-  **<show_all_ip>**: 是否输出多个解析地址，默认值：0。
+
+   - 0: 输出第一个地址
+   - 1: 输出多个不同地址，每个地址单独输出一行 ``+CIPDOMAIN``，最后返回一次 ``OK``。每次重新查询DNS服务器。数量上限由固件配置 ``CONFIG_AT_CIPDOMAIN_MAX_IP`` 决定，默认4。
+
+-  首选IPv4时，仅在IPv4解析失败后尝试IPv6，不合并两个地址族的结果。IPv6查询需要先通过 ``AT+CIPV6=1`` 启用IPv6。
 -  **<\"IP address\">**: 解析出的IPv4地址或IPv6地址。
 
 示例
@@ -5605,16 +5699,15 @@ AT+CIPDOMAIN
     // 仅解析IPv6地址的域名解析功能
     AT+CIPDOMAIN="www.google.com",3
 
+    // 在5秒内解析并输出多个IPv4地址
+    AT+CIPDOMAIN="www.google.com",2,5000,1
+
 AT+CIPDNS
 ^^^^^^^^^
-功能：设置/查询当前DNS服务器信息。
+功能：查询/设置当前DNS服务器。
 
 查询命令
 """"""""
-
-**功能：**
-
-查询当前DNS服务器信息。
 
 **命令：**
 
@@ -5626,16 +5719,12 @@ AT+CIPDNS
 
 ::
 
-    +CIPDNS:<enable>[,<"DNS IP1">][,<"DNS IP2">][,<"DNS IP3">]
+    +CIPDNS:<enable>,<"DNS IP1">,<"DNS IP2">,<"DNS IP3">
 
     OK
 
 设置命令
 """"""""
-
-**功能：**
-
-设置DNS服务器信息。
 
 **命令：**
 
@@ -5649,35 +5738,24 @@ AT+CIPDNS
 
     OK
 
-或
-
-::
-
-    ERROR
-
 参数
 """"""""
 
--  **<enable>**: 域名。
+-  **<enable>**: DNS配置模式。
 
-   - 0: 启用从DHCP自动获取DNS服务器设置。DNS将恢复为208.67.222.222和8.8.8.8。
-     仅当BFLB站点完成DHCP过程后，BFLB站点的DNS服务器才能更新。
-   - 1: 启用手动DNS服务器设置。如果未为<DNS IPx>设置值，默认将使用208.67.222.222和8.8.8.8。
+   - 0: 恢复三个默认DNS服务器，后续DHCP过程可更新DNS。此模式不能附带DNS地址参数。
+   - 1: 使用手动DNS配置，DHCP不会覆盖；未指定的槽位分别使用对应的默认地址。
 
--  **<”DNS IP1”>**: 第一个DNS服务器IP地址。对于设置命令，仅当将<enable>设置为1（即启用手动DNS设置）时，此参数才有效。如果将<enable>设置为1并为此参数设置值，则运行查询命令时，BLC-AT将返回此参数作为当前DNS设置。
-
--  **<”DNS IP2”>**: 第二个DNS服务器IP地址。对于设置命令，仅当将<enable>设置为1（即启用手动DNS设置）时，此参数才有效。如果将<enable>设置为1并为此参数设置值，则运行查询命令时，BLC-AT将返回此参数作为当前DNS设置。
-
--  **<”DNS IP3”>**: 第三个DNS服务器IP地址。对于设置命令，仅当将<enable>设置为1（即启用手动DNS设置）时，此参数才有效。如果将<enable>设置为1并为此参数设置值，则运行查询命令时，BLC-AT将返回此参数作为当前DNS设置。
-
+-  **<"DNS IP1">**: 第一个DNS服务器的IPv4或IPv6地址，默认值：208.67.222.222。
+-  **<"DNS IP2">**: 第二个DNS服务器的IPv4或IPv6地址，默认值：114.114.114.114。
+-  **<"DNS IP3">**: 第三个DNS服务器的IPv4或IPv6地址，默认值：8.8.8.8。
 
 注意事项
 """"""""
 
-- 如果AT+SYSSTORE=1，配置更改将保存在NVS区域。
-- 三个参数不能设置为同一服务器。
-- 当<enable>设置为1时，DNS服务器可能会根据BFLB连接的路由器配置而变化。
-
+- 三个DNS地址不能重复，也不能为全零地址。IPv6地址需要固件支持IPv6。
+- 查询始终返回三个当前DNS地址。
+- AT+SYSSTORE=1时保存配置。
 
 示例
 """"""""
@@ -5685,7 +5763,7 @@ AT+CIPDNS
 ::
 
     AT+CIPDNS=0
-    AT+CIPDNS=1,"114.114.114.114"
+    AT+CIPDNS=1,"1.1.1.1"
 
 AT+MDNS
 ^^^^^^^
@@ -5694,40 +5772,9 @@ AT+MDNS
 注意事项
 """"""""
 
--  当前实现支持服务广播和 PTR 服务发现。
--  不支持直接 A/AAAA 查询、仅 SRV 查询和仅 TXT 查询。
--  该功能默认关闭，以减小默认固件体积。
-
-查询命令
-""""""""
-
-**功能：**
-
-查询当前 mDNS 广播状态。
-
-**命令：**
-
-::
-
-    AT+MDNS?
-
-**响应：**
-
-当 mDNS 广播停止时：
-
-::
-
-    +MDNS:0
-
-    OK
-
-当 mDNS 广播运行中时：
-
-::
-
-    +MDNS:1,<"hostname">,<"service type">,<port>,<"instance">,<"proto">
-
-    OK
+-  支持服务广播和 PTR、TXT、SRV、A、AAAA 记录查询。
+-  使用可用的 Wi-Fi Station、SoftAP 和 Ethernet 接口。协议支持 ``_tcp`` 和 ``_udp``。
+-  此命令需启用 ``CONFIG_AT_MDNS_ENABLE``，该选项默认关闭。
 
 设置命令
 """"""""
@@ -5757,20 +5804,22 @@ AT+MDNS
 - **<port>**: 服务端口，范围：1 ~ 65535。
 - **<"instance">**: 可选的服务实例名，省略时使用 hostname。
 - **<"proto">**: 可选的服务协议，支持 ``"_tcp"`` 和 ``"_udp"``，默认值为 ``"_tcp"``。
-- **<txt number>**: 可选的 TXT 项数量，范围：1 ~ 5。每项由后续一组 ``<"key">,<"value">`` 配置。
+- **<txt number>**: 可选的 TXT 项数量，范围：1 ~ 20。每项由后续一组 ``<"key">,<"value">`` 配置。
 
 mDNS 服务查询命令
 """""""""""""""""
 
 **功能：**
 
-查询局域网内指定 mDNS 服务的 PTR 记录。该命令使用 lwIP ``mdns_search_service()`` API，因此仅支持查询类型 ``0`` （PTR）。如果 mDNS 响应包中包含 SRV、TXT、A 或 AAAA 附加记录，AT 会在同一个结果块中解析并输出这些记录。
+查询局域网内的 PTR、TXT、SRV、A 或 AAAA 记录。PTR 查询同时获取服务实例的 SRV、TXT 和地址信息；组合查询收集两种记录，达到最大完整结果数量或查询超时后返回已有结果。
 
 **命令：**
 
 ::
 
     AT+MDNS=2,0,<"service type">,<"proto">[,<timeout ms>][,<max results>]
+    AT+MDNS=2,<type>,<"instance">,<"service type">,<"proto">[,<timeout ms>][,<max results>]
+    AT+MDNS=2,<type>,<"hostname">[,<timeout ms>][,<max results>]
 
 **响应：**
 
@@ -5792,16 +5841,26 @@ AT 返回一条或多条记录，最后返回 OK：
 参数
 """"""""
 
-- **<type>**: 查询类型，仅支持 ``0`` （PTR），其他类型返回 ERROR。
-- **<"service type">**: 服务类型，例如 ``"_http"``，最大长度 63 字节。
+- **<type>**: 查询类型：``0`` PTR、``1`` TXT、``2`` SRV、``3`` TXT + SRV、``4`` A、``5`` AAAA、``6`` A + AAAA。第二种命令形式用于类型 1 ~ 3，第三种用于类型 4 ~ 6。
+- **<"instance">**: 服务实例名。
+- **<"hostname">**: 主机名，不包含 ``.local``。
+- **<"service type">**: 服务类型，例如 ``"_http"``。
 - **<"proto">**: 服务协议，支持 ``"_tcp"`` 和 ``"_udp"``。
 - **<timeout ms>**: 可选查询超时时间，单位：毫秒，范围：1000 ~ 180000，默认值：5000。
 - **<max results>**: 可选最大返回结果块数量，范围：1 ~ 255，默认值：1。
 
+- **<data_len>**: 后续结果块的字节数，包含换行符。
+- **<netif>**: 收到响应的接口，``1`` 为 Wi-Fi Station，``2`` 为 SoftAP，``3`` 为 Ethernet。
+- **<ip_type>**: 收到响应所用的地址类型，``0`` 表示 IPv4，``1`` 表示 IPv6，与查询的记录类型无关。
+
+查询名称参数取前 64 字节。构造报文时，单个 DNS 标签取前 63 字节。广播名称参数最多 63 字节。
+
+TXT 广播每项 ``key=value`` 最长 63 字节，最多 20 项；命令总长度仍受 256 字节限制。查询结果最多保存 20 项 TXT，每项最长 63 字节，以及各 4 个 IPv4 和 IPv6 地址。AAAA 查询需要固件启用 IPv6 支持。结果块只输出实际收到且与查询相关的字段；未收到任何结果时返回 ERROR。
+
 
 AT+CIPSTATE
 ^^^^^^^^^^^
-功能：获取TCP/UDP/SSL连接信息。
+功能：获取TCP/UDP/SSL连接信息。按连接ID升序逐行返回各已建立连接的信息。
 
 查询命令
 """"""""
@@ -5831,9 +5890,9 @@ AT+CIPSTATE
 参数
 """"""""
 
--  **<link ID>**: 连接ID（0~4），用于多连接场景。
+-  **<link ID>**: 连接ID（0~4）。单连接模式返回ID 0，多连接模式返回所有已建立连接。
 -  **<\"type\">**: 表示传输类型的字符串参数："TCP"、"TCPv6"、"UDP"、"UDPv6"、"SSL"或"SSLv6"。
--  **<\"remote IP\">**: 远程IPv4地址的字符串参数。
+-  **<\"remote IP\">**: 远程IPv4或IPv6地址的字符串参数。
 -  **<remote port>**: 远程端口号。
 -  **<local port>**: 本地端口号。
 -  **<tetype>**:
@@ -5864,15 +5923,13 @@ AT+CIPRECVBUF
 
 ::
 
-    +CIPRECVBUF
-
     OK
 
 参数
 """"""""
 
 -  **<linkid>**: 连接ID（0~4），用于多连接场景。
--  **<size>**: 设置缓冲区大小，单位字节。
+-  **<size>**: 缓冲区大小，单位字节。须大于0，且设定值加10240字节不得超过命令执行时的可用堆内存。
 
 
 查询命令
@@ -5890,7 +5947,8 @@ AT+CIPRECVBUF
 
 **响应：**
 
-返回对应linkid的缓冲区大小，默认缓冲区大小为2920。
+返回对应 linkid 的 socket 缓冲配置，默认 5760 字节。此扩展设置用于 socket 的 SO_RCVBUF；
+TCP 流量控制窗口仍由 SDK lwIP 的 TCP_WND 配置决定。
 
 ::
 
@@ -5903,8 +5961,8 @@ AT+CIPSTART
 ^^^^^^^^^^^
 功能：建立TCP连接、UDP传输或SSL连接。
 
-建立TCP连接
-"""""""""""
+建立连接
+""""""""
 
 设置命令
 """"""""
@@ -5913,11 +5971,17 @@ AT+CIPSTART
 
 ::
 
-    // 单连接（AT+CIPMUX=0）:
+    // TCP/TCPv6/SSL/SSLv6，单连接（AT+CIPMUX=0）:
     AT+CIPSTART=<"type">,<"remote host">,<remote port>[,<keep_alive>][,<"local IP">][,<timeout>]
 
-    // 多连接（AT+CIPMUX=1）:
+    // TCP/TCPv6/SSL/SSLv6，多连接（AT+CIPMUX=1）:
     AT+CIPSTART=<link ID>,<"type">,<"remote host">,<remote port>[,<keep_alive>][,<"local IP">][,<timeout>]
+
+    // UDP/UDPv6，单连接（AT+CIPMUX=0）:
+    AT+CIPSTART=<"type">,<"remote host">,<remote port>[,<local port>][,<mode>][,<"local IP">][,<timeout>]
+
+    // UDP/UDPv6，多连接（AT+CIPMUX=1）:
+    AT+CIPSTART=<link ID>,<"type">,<"remote host">,<remote port>[,<local port>][,<mode>][,<"local IP">][,<timeout>]
 
 **响应：**
 
@@ -5925,7 +5989,7 @@ AT+CIPSTART
 
 ::
 
-    +CIP:CONNECTED
+    CONNECT
 
     OK
 
@@ -5933,7 +5997,7 @@ AT+CIPSTART
 
 ::
 
-    +CIP:<link ID>,CONNECTED
+    <link ID>,CONNECT
 
     OK
 
@@ -5941,24 +6005,34 @@ AT+CIPSTART
 """"""""
 
 -  **<link ID>**: 网络连接ID（0~4），用于多连接场景。
--  **<\"type\">**: 表示传输类型的字符串参数："TCP"、"TCPv6"、"UDP"、"UDPv6"、"SSL"、"SSLv6"。默认值："TCP"。
--  **<\"remote host\">**: 远程主机的IPv4/IPv6地址或域名，最大长度64字节。若需使用长度超过64字节的域名，需先用AT+CIPDOMAIN命令获取域名对应的IP地址，再使用IP地址建立连接。
--  **<remote port>**: 远程端口号。
+-  **<\"type\">**: 表示传输类型的字符串参数："TCP"、"TCPv6"、"UDP"、"UDPv6"、"SSL"、"SSLv6"。该参数为必填项。
+-  **<\"remote host\">**: 远程主机的IPv4/IPv6地址或域名，最大长度64字节。更长的域名可先用AT+CIPDOMAIN解析，再使用IP地址建立连接。
+-  **<remote port>**: 远程端口号，范围：[1,65535]。
+-  **<local port>**: UDP/UDPv6本地端口号，范围：[0,65535]。默认值：0，表示自动分配本地端口。
+-  **<mode>**: UDP/UDPv6对端地址和端口的更新方式。默认值：0。
+
+   - 0: 保持配置的对端地址和端口不变。
+   - 1: 首次收到不同对端的数据时更新地址和端口，此后保持不变。
+   - 2: 每次收到数据时更新对端地址和端口。
+
 -  **<keep_alive>**: 为套接字配置 `SO_KEEPALIVE <https://man7.org/linux/man-pages/man7/socket.7.html#SO_KEEPALIVE>`_ 选项，单位：秒。
 
    - 范围：[0,7200]。
 
-     - 0: 禁用保活功能（默认）。
+     - 0: 禁用TCP/SSL保活。
      - 1~7200: 启用保活功能。`TCP_KEEPIDLE <https://man7.org/linux/man-pages/man7/tcp.7.html#TCP_KEEPIDLE>`_ 值为 ``<keep_alive>``，`TCP_KEEPINTVL <https://man7.org/linux/man-pages/man7/tcp.7.html#TCP_KEEPINTVL>`_ 值为1，`TCP_KEEPCNT <https://man7.org/linux/man-pages/man7/tcp.7.html#TCP_KEEPCNT>`_ 值为3。
 
-   - 此命令的该参数与AT+CIPTCPOPT命令的``<keep_alive>``参数功能相同，两者中后设置的值优先。若省略或未设置，默认使用最后一次配置的值。
+   - 此参数仅适用于TCP/SSL；省略时使用该连接最后一次通过AT+CIPTCPOPT或AT+CIPSTART设置的保活值。显式设置会同步更新AT+CIPTCPOPT。
 
--  **<\"local IP\">**: 连接绑定的本地IPv4或IPv6地址，适用于多网络接口或多IP地址场景。默认禁用，如需使用需显式指定，允许为空。
--  **<timeout>**: 命令超时时间，单位：毫秒。默认值：0，范围：[0,20000]。设置为0时，超时时间由网络和lwIP协议栈决定；非零值时，命令将在指定超时时间内返回。
+-  **<"local IP">**: 可选的本地IPv4/IPv6地址，用于绑定本地接口地址；须与远端地址属于同一地址族，地址可用性由协议栈检查。空字符串表示由协议栈选择本地地址。
+-  **<timeout>**: 建链超时，单位：毫秒。默认值：0，范围：[0,60000]。0表示使用协议栈超时。非零值用于域名解析、TCP建链和SSL握手共用的等待时间，UDP传输使用此值限制域名解析。
 
 注意事项
 """"""""
 
+- 使用AT+CIPEVT=1启用连接通知。上述响应为普通通知格式；AT+SYSMSG可选择输出详细的 ``+LINK_CONN`` 通知。
+- 启用AT+SYSLOG=1后，若建连失败且底层返回套接字错误码，会在 ``ERROR`` 前输出 ``+ERRNO:<errno>``。
+- 可选参数的位置固定，省略中间参数时需保留逗号。UDP透传模式要求mode为0。
 - 基于IPv6网络建立TCP连接需执行以下操作：
 
     - 确保AP支持IPv6
@@ -5973,19 +6047,29 @@ AT+CIPSTART
 ::
 
     AT+CIPSTART="TCP","192.168.101.110",1000
-    AT+CIPSTART="TCP","192.168.101.110",2500,60
-    AT+CIPSTART="TCP","192.168.101.110",1000,,"192.168.101.100"
-    AT+CIPSTART="TCPv6","test-ipv6.com",80
-    AT+CIPSTART="TCPv6","fe80::860d:8eff:fe9d:cd90",1000,,"fe80::411c:1fdb:22a6:4d24"
+    AT+CIPSTART="TCP","192.168.101.110",2500,60,,60000
+    AT+CIPSTART="UDP","192.168.101.110",1000,1001,0,,60000
+    AT+CIPSTART="SSL","192.168.101.110",443,0,,60000
+    AT+CIPSTART="TCPv6","fe80::860d:8eff:fe9d:cd90",1000
 
-查询命令
+使用 `AT+CIPSTATE`_ 查询已建立的连接。
+
+AT+CIPSTARTEX
+^^^^^^^^^^^^^
+功能：建立具有自动分配ID的TCP连接、UDP传输或SSL连接。
+
+设置命令
 """"""""
 
 **命令：**
 
 ::
 
-    AT+CIPSTART?
+    // TCP/TCPv6/SSL/SSLv6，单连接或多连接
+    AT+CIPSTARTEX=<"type">,<"remote host">,<remote port>[,<keep_alive>][,<"local IP">][,<timeout>]
+
+    // UDP/UDPv6，单连接或多连接
+    AT+CIPSTARTEX=<"type">,<"remote host">,<remote port>[,<local port>][,<mode>][,<"local IP">][,<timeout>]
 
 **响应：**
 
@@ -5993,28 +6077,41 @@ AT+CIPSTART
 
 ::
 
-    +CIPSTART:<link ID>,<"type">,<"ip">,<remote_port>,<local_port>,<tetype>
+    CONNECT
+
+    OK
+
+多连接时返回：
+
+::
+
+    <link ID>,CONNECT
 
     OK
 
 参数
 """"""""
 
--  **<link ID>**: 连接ID（0~4），用于多连接场景。
--  **<\"type\">**: 表示传输类型的字符串参数："TCP"、"TCPv6"、"UDP"、"UDPv6"、"SSL"或"SSLv6"。
--  **<\"remote IP\">**: 远程IPv4地址的字符串参数。
--  **<remote port>**: 远程端口号。
--  **<local port>**: 本地端口号。
--  **<tetype>**:
+-  **<link ID>**: 自动分配的连接ID。单连接模式使用ID 0；多连接模式选择最小的可用ID，连接关闭后其ID可再次分配。
+-  其他参数与 `AT+CIPSTART`_ 相同。UDP/UDPv6参数中不包含keep_alive。timeout默认值为0，范围为0～60000毫秒。
 
-   -  0: BL61x作为客户端运行。
-   -  1: BL61x作为服务器运行。
+注意事项
+""""""""
 
-AT+CIPSTARTEX
-^^^^^^^^^^^^^
-功能：建立具有自动分配ID的TCP连接、UDP传输或SSL连接。
+- 多连接模式（AT+CIPMUX=1）下同样不需要在命令中指定连接ID。
+- 没有可用连接ID时返回ERROR。
+- 使用 `AT+CIPSTATE`_ 查询自动分配后的连接信息；本指令不支持查询形式。
+- 连接通知、IPv6使用条件和SSL配置与 `AT+CIPSTART`_ 相同。
 
-此命令与AT+CIPSTART类似，但在多连接模式（AT+CIPMUX=1）下无需手动分配ID，系统会为新连接自动分配ID。
+示例
+""""""""
+
+::
+
+    AT+CIPMUX=1
+    AT+CIPSTARTEX="TCP","192.168.101.110",1000,60,,60000
+    AT+CIPSTARTEX="UDP","192.168.101.110",1000,1001,0,,60000
+    AT+CIPSTATE?
 
 [数据模式专用] +++ : 退出数据模式
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -6038,7 +6135,7 @@ AT+CIPSTARTEX
 
 - 此特殊执行命令由三个连续的``+``字符（ASCII码0x2b）组成，命令尾部不附加CR-LF。
 - 第一个``+``字符前需间隔超过20毫秒，第三个``+``字符后需间隔超过20毫秒，三个``+``字符之间间隔需小于20毫秒，否则``+``字符将作为普通数据发送。
-- 此命令无响应。
+- 退出网络透传时上报``+QUITT``；取消AT+CIPSENDL发送时返回``SEND CANCELLED``。
 - 发送下一条AT命令前请至少等待1秒。
 
 AT+CIPTCPOPT
@@ -6050,7 +6147,7 @@ AT+CIPTCPOPT
 
 **功能：**
 
-查询当前套接字选项。
+无论单连接或多连接模式，均按ID顺序查询全部五个连接的套接字选项，每个ID单独一行。
 
 **命令：**
 
@@ -6114,7 +6211,7 @@ AT+CIPTCPOPT
      - 0: 禁用保活功能（默认）。
      - 1~7200: 启用保活功能。`TCP_KEEPIDLE <https://man7.org/linux/man-pages/man7/tcp.7.html#TCP_KEEPIDLE>`_ 值为 ``<keepalive>``，`TCP_KEEPINTVL <https://man7.org/linux/man-pages/man7/tcp.7.html#TCP_KEEPINTVL>`_ 值为1，`TCP_KEEPCNT <https://man7.org/linux/man-pages/man7/tcp.7.html#TCP_KEEPCNT>`_ 值为3。
 
-   - 此命令的该参数与AT+CIPTCPOPT命令的``<keepalive>``参数功能相同，两者中后设置的值优先。若省略或未设置，默认使用最后一次配置的值。低功耗模式下设置较小的保活值会导致功耗增加。
+   - 此参数与AT+CIPSTART的``<keep_alive>``参数共用配置，后设置的值优先；省略时保留原值。AT+SAVETRANSLINK的TCP/SSL客户端配置也与连接0的保活值联动。
 
 注意事项
 """"""""
@@ -6122,7 +6219,7 @@ AT+CIPTCPOPT
 - 配置这些套接字选项前，**请确保充分理解其功能及配置后的潜在影响**。
 - 不建议将SO_LINGER选项设置为较大值。例如，若设置SO_LINGER值为60，当BL61x因网络问题无法接收远程TCP对等端的FIN包时，AT+CIPCLOSE命令将阻塞60秒，导致BL61x无法响应其他AT命令。因此，建议保持SO_LINGER选项的默认值。
 - TCP_NODELAY选项适用于吞吐量小但实时性要求高的场景。启用此选项后，LwIP会加速TCP传输，但在网络环境较差时，重传会导致吞吐量下降。因此，建议保持TCP_NODELAY选项的默认值。
-- SO_SNDTIMEO选项用于AT+CIPSTART命令未配置keepalive参数的场景。配置此选项后，AT+CIPSEND、AT+CIPSENDL和AT+CIPSENDEX命令将在该超时时间内退出，无论数据是否发送成功。建议将SO_SNDTIMEO设置为5~10秒。
+- SO_SNDTIMEO控制套接字发送等待时间，不限制等待串口数据的时间或整个AT+CIPSENDL传输时长，也不要求先关闭保活。AT+SYSSTORE=1时保存套接字选项。设置应用于已有和后续TCP/SSL连接，包括服务器接受的连接。
 - SO_KEEPALIVE选项用于主动定期检测连接是否断开，通常建议AT作为TCP服务器时配置此选项。配置后会消耗额外网络带宽，建议SO_KEEPALIVE值不小于60秒。低功耗模式下设置较小的保活值会导致功耗增加。
 
 AT+CIPCLOSE
@@ -6174,6 +6271,70 @@ AT+CIPCLOSE
 
 -  **<link ID>**: 需关闭的连接ID。若设置为5，将关闭所有连接。
 
+注意事项
+""""""""
+
+- 单连接模式下，连接关闭时报告 ``CLOSED``；多连接模式下报告 ``<link_id>,CLOSED``。
+- ``OK`` 表示指定连接已关闭。启用连接状态报告时，先报告关闭事件，再返回 ``OK``。
+- 等待关闭超时返回 ``ERROR``；已提交的关闭请求仍会继续执行。
+
+AT+CIPCONNPERSIST
+^^^^^^^^^^^^^^^^^
+功能：查询/设置TCP/SSL连接保持属性。
+
+查询命令
+""""""""
+
+**命令：**
+
+::
+
+    AT+CIPCONNPERSIST?
+
+**响应：**
+
+::
+
+    +CIPCONNPERSIST:<persist_link>[,<persist_link>...]
+
+    OK
+
+设置命令
+""""""""
+
+**命令：**
+
+::
+
+    // 单连接：(AT+CIPMUX=0)
+    AT+CIPCONNPERSIST=<persist_link>
+
+    // 多连接：(AT+CIPMUX=1)
+    AT+CIPCONNPERSIST=<link ID>,<persist_link>
+
+**响应：**
+
+::
+
+    OK
+
+参数
+""""""""
+
+-  **<link ID>**: 连接ID，范围：0~4。多连接模式下指定一个连接，不支持以5配置全部连接。
+-  **<persist_link>**: 连接保持属性，默认值：0。
+
+   - 0: 网络接口停止、断开或失去本连接使用的IP地址后，主动关闭该接口上的TCP/SSL连接。
+   - 1: 不因上述接口事件主动关闭连接，由协议栈处理后续连接状态。
+
+注意事项
+""""""""
+
+- 查询时单连接返回一个值，多连接按连接ID顺序返回全部五个值。
+- 此属性不控制UDP传输，也不代替AT+CIPRECONNINTV的透传重连机制。
+- 配置仅在本次运行期间生效；保持属性不会阻止远端关闭或协议栈超时。
+
+
 AT+CIPSEND
 ^^^^^^^^^^
 功能：在正常传输模式或Wi-Fi透传模式下发送数据。
@@ -6208,7 +6369,7 @@ AT+CIPSEND
 
 此响应表示AT已准备好接收串口数据。输入数据后，当数据长度达到``<length>``值时，开始传输数据。
 
-若连接未建立或在数据传输过程中中断，系统返回：
+若参数错误或连接未建立，在接收串口数据前返回：
 
 ::
 
@@ -6218,7 +6379,14 @@ AT+CIPSEND
 
 ::
 
+    Recv <length> bytes
     SEND OK
+
+接收串口数据后，套接字发送失败时返回：
+
+::
+
+    SEND FAIL
 
 执行命令
 """"""""
@@ -6246,22 +6414,22 @@ AT+CIPSEND
 
     ERROR
 
-进入Wi-Fi透传模式后，BL61x每次最多可接收8192字节、发送2920字节。若接收数据达到或超过2920字节，将立即以2920字节为块发送；否则等待20毫秒后发送（可通过AT+TRANSINTVL命令配置此间隔）。当接收到包含+++的单个数据包时，BL61x将退出Wi-Fi透传模式下的数据发送模式。发送下一条AT命令前请至少等待1秒。
+进入Wi-Fi透传模式后，发送缓冲达到2920字节时立即发送；不足时等待AT+TRANSINTVL配置的间隔，默认20毫秒。退出发送模式需按+++专节规定的保护间隔发送三个加号；发送下一条AT命令前请至少等待1秒。
 
-此命令仅适用于单连接的Wi-Fi透传模式。对于UDP透传，使用AT+CIPSTART时``<mode>``参数需为0。
+此命令仅在已建立连接、AT+CIPMUX=0、AT+CIPMODE=1且接收模式为主动接收时可用。对于UDP透传，使用AT+CIPSTART时``<mode>``参数需为0。
 
 参数
 """"""""
 
 -  **<link ID>**: 连接ID（0~4），用于多连接场景。
--  **<length>**: 数据长度，最大值：8192字节。
--  **<\"remote host\">**: 远程主机的IPv4地址或域名，UDP传输时可设置。
--  **<remote port>**: 远程端口号。
+-  **<length>**: 数据长度，范围：[1,8192]字节。
+-  **<"remote host">**: 远程主机的IPv4地址、IPv6地址或域名，UDP传输时可设置。
+-  **<remote port>**: 远程端口号，范围：[1,65535]，与远程主机一起设置。
 
 注意事项
 """"""""
 
-- 可使用AT+CIPTCPOPT命令为每个TCP连接配置套接字选项。例如，将<so_sndtimeo>设置为5000，可使TCP发送操作在5秒内返回结果（无论成功或失败），节省MCU等待AT命令响应的时间。
+- AT+CIPTCPOPT的SO_SNDTIMEO限制TCP/SSL套接字发送等待时间，不限制串口输入等待时间或整个命令的总时长。
 
 AT+CIPSENDL
 ^^^^^^^^^^^
@@ -6327,17 +6495,20 @@ AT+CIPSENDL
 """"""""
 
 -  **<link ID>**: 连接ID（0~4），用于多连接场景。
--  **<length>**: 数据长度，最大值：2 :sup:`31` - 1字节。
--  **<\"remote host\">**: 远程主机的IPv4地址或域名，UDP传输时可设置。
--  **<remote port>**: 远程端口号。
+-  **<length>**: 数据长度，范围：[1, 2 :sup:`31` - 1]字节。
+-  **<\"remote host\">**: 远程主机的IPv4地址、IPv6地址或域名，UDP传输时可设置。
+-  **<remote port>**: 远程端口号，范围：[1,65535]，与远程主机一起设置。
 -  **<had sent len>**: 成功发送至底层协议栈的数据长度。
 -  **<port recv len>**: AT命令端口接收的数据长度。
 
 注意事项
 """"""""
 
+- 此命令仅可在正常传输模式（``AT+CIPMODE=0``）下、连接建立后使用；UDP连接也需先通过AT+CIPSTART建立。
+- 发送完成前会报告最后一条``+CIPSENDL:<had sent len>,<port recv len>``；即使总长度小于报告间隔，也会报告实际长度。
+- 当剩余输入长度小于3字节时，``+++`` 按普通数据处理。
 - 建议使用UART流控制，因为若UART接收数据速率超过网络发送速率，可能发生数据丢失。
-- 可使用AT+CIPTCPOPT命令为每个TCP连接配置套接字选项。例如，将<so_sndtimeo>设置为5000，可使TCP发送操作在5秒内返回结果（无论成功或失败），节省MCU等待AT命令响应的时间。
+- AT+CIPTCPOPT的SO_SNDTIMEO限制TCP/SSL套接字发送等待时间，不限制串口输入等待时间或整个命令的总时长。
 
 AT+CIPSENDLCFG
 ^^^^^^^^^^^^^^
@@ -6387,7 +6558,9 @@ AT+CIPSENDLCFG
 """"""""
 
 -  **<report size>**: AT+CIPSENDL的报告块大小，默认值：1024，范围：[100, 2 :sup:`20`]。例如，设置``<report size>``为100，AT+CIPSENDL响应中的``<had sent len>``报告序列为（100, 200, 300, 400, ...）。最终的``<had sent len>``报告始终等于已发送的数据长度。
--  **<transmit size>**: AT+CIPSENDL的传输块大小，指定发送至底层协议栈的数据块大小，默认值：2920，范围：[100, 2920]。若BL61x接收的数据达到或超过``<transmit size>``字节，将立即以``<transmit size>``字节为块发送；否则等待20毫秒后发送（可通过AT+TRANSINTVL命令配置此间隔）。
+-  **<transmit size>**: AT+CIPSENDL的传输块大小，指定发送至底层协议栈的数据块大小，默认值：2920，范围：[100, 2920]。在UART示例中，若BL61x接收的数据达到或超过``<transmit size>``字节，将立即以``<transmit size>``字节为块发送；不足一块时默认等待20毫秒后发送，收齐指定总长度时立即发送尾块（可通过AT+TRANSINTVL命令配置此间隔）。
+
+省略``<transmit size>``时，保留当前传输块大小。接收完指定长度的数据时，剩余数据立即发送。
 
 注意事项
 """"""""
@@ -6427,9 +6600,9 @@ AT+CIPSENDEX
 
     >
 
-此响应表示AT准备好接收数据。需输入指定长度的数据，当数据长度达到``<length>``值或数据中出现字符串``\0``时，开始传输。
+此响应表示AT准备好接收数据。当转义处理后的数据长度达到``<length>``值，或收到结束标记``\0``时，开始传输。
 
-若连接未建立或传输过程中断，系统返回：
+若参数错误或连接未建立，系统返回：
 
 ::
 
@@ -6439,23 +6612,32 @@ AT+CIPSENDEX
 
 ::
 
+    Recv <actual length> bytes
     SEND OK
+
+若数据发送失败，系统返回：
+
+::
+
+    SEND FAIL
 
 参数
 """"""""
 
 -  **<link ID>**: 连接ID（0~4），用于多连接场景。
--  **<length>**: 数据长度，最大值：8192字节。
--  **<\"remote host\">**: 远程主机的IPv4地址或域名，UDP传输时可设置。
--  **<remote port>**: UDP传输时可设置的远程端口号。
+-  **<length>**: 转义处理后的待发送数据长度，范围：[1,8192]字节。
+-  **<\"remote host\">**: 远程主机的IPv4地址、IPv6地址或域名，UDP传输时可设置。
+-  **<remote port>**: UDP传输时可设置的远程端口号，范围：[1,65535]。
+-  **<actual length>**: 实际发送的数据长度，不包含结束标记；提前结束时可小于``<length>``。
 
 注意事项
 """"""""
 
-- 当满足数据长度要求或出现字符串``\0``（ASCII码0x5c、0x30）时，开始传输数据并返回正常命令模式等待下一条AT命令。
+- 此命令仅可在正常传输模式（``AT+CIPMODE=0``）下、连接建立后使用；UDP连接也需先通过AT+CIPSTART建立。
+- 当满足数据长度要求或出现字符串``\0``（ASCII码0x5c、0x30）时，开始传输数据；发送结束后返回正常命令模式，等待下一条AT命令。
 - 若数据包含``\<any>``，表示删除反斜杠符号，仅使用``<any>``字符。
 - 发送``\0``时，需用反斜杠转义为``\\0``。
-- 可使用AT+CIPTCPOPT命令为每个TCP连接配置套接字选项。例如，将<so_sndtimeo>设置为5000，可使TCP发送操作在5秒内返回结果（无论成功或失败），节省MCU等待AT命令响应的时间。
+- AT+CIPTCPOPT的SO_SNDTIMEO限制TCP/SSL套接字发送等待时间，不限制串口输入等待时间或整个命令的总时长。
 
 AT+CIPDINFO
 ^^^^^^^^^^^
@@ -6506,8 +6688,10 @@ AT+CIPDINFO
 
 -  **<mode>**:
 
-   -  0: 在“+IPD”消息中不显示远程主机和端口。
-   -  1: 在“+IPD”消息中显示远程主机和端口。
+   -  0: 在主动接收的“+IPD”和“+CIPRECVDATA”消息中不显示远程主机和端口。
+   -  1: 在主动接收的“+IPD”和“+CIPRECVDATA”消息中显示远程主机和端口。
+
+被动接收的“+IPD”通知始终只包含连接 ID（多连接模式）及长度，不受此配置影响。
 
 示例
 """"""""
@@ -6572,6 +6756,7 @@ AT+CIPMUX
 """"""""
 
 - 此模式需在所有连接断开后才能更改。
+- 设置多连接模式前，需先设置AT+CIPMODE=0。
 - 若TCP/SSL服务器运行时设置单连接模式，需先删除服务器（AT+CIPSERVER=0）。
 
 示例
@@ -6580,6 +6765,70 @@ AT+CIPMUX
 ::
 
     AT+CIPMUX=1
+
+AT+CIPMODE
+^^^^^^^^^^
+功能：查询/设置传输模式。
+
+查询命令
+""""""""
+
+**命令：**
+
+::
+
+    AT+CIPMODE?
+
+**响应：**
+
+::
+
+    +CIPMODE:<mode>
+
+    OK
+
+设置命令
+""""""""
+
+**命令：**
+
+::
+
+    AT+CIPMODE=<mode>
+
+**响应：**
+
+::
+
+    OK
+
+参数
+""""""""
+
+- **<mode>**: 传输模式，默认值：0。
+
+  - 0: 普通传输模式，收到的网络数据附带+IPD头部。
+  - 1: 透传接收模式，收到的网络数据原样输出，串口仍接收AT命令；执行AT+CIPSEND后进入透传发送接收模式。
+
+注意事项
+""""""""
+
+- 此配置不保存到Flash。上电自动连接并进入透传需使用AT+SAVETRANSLINK配置。
+- 透传接收模式仅支持单连接（AT+CIPMUX=0）和主动接收模式，可在建立连接前设置。
+- 网络透传模式下无法使用 Bluetooth LE。
+- 支持TCP、SSL客户端连接和UDP传输，包括对应的IPv6类型。UDP的对端地址和端口必须固定，即AT+CIPSTART或AT+CIPSTARTEX的UDP模式参数为0。
+- 透传接收模式下，AT+CIPSEND、AT+CIPSENDL和AT+CIPSENDEX的定长发送形式不可用；使用不带参数的AT+CIPSEND开始透传发送。
+- 使用+++退出透传发送后，仍保持透传接收模式。发送AT+CIPMODE=0可恢复普通传输模式。
+
+示例
+""""""""
+
+::
+
+    AT+CIPMUX=0
+    AT+CIPMODE=1
+    AT+CIPSTART="TCP","192.168.1.100",8080
+    AT+CIPSEND
 
 AT+CIPSERVER
 ^^^^^^^^^^^^
@@ -6602,7 +6851,7 @@ AT+CIPSERVER
 
 ::
 
-    +CIPSERVER:<mode>[,<port>,<"type">][,<CA enable>][,<keepalive>]
+    +CIPSERVER:<mode>[,<port>,<"type">,<CA enable>,<netif>]
 
     OK
 
@@ -6613,7 +6862,7 @@ AT+CIPSERVER
 
 ::
 
-    AT+CIPSERVER=<mode>[,<param2>][,<"type">][,<CA enable>][,<keepalive>]
+    AT+CIPSERVER=<mode>[,<param2>][,<"type">][,<CA enable>][,<netif>]
 
 **响应：**
 
@@ -6635,22 +6884,20 @@ AT+CIPSERVER
   - 若 ``<mode>`` 为0，``<param2>`` 表示服务器是否关闭所有连接，默认值：0。
 
     - 0: 关闭服务器并保留现有连接。
-    - 1: 关闭服务器并关闭所有连接。
+    - 1: 关闭服务器及其接入的所有连接，不影响主动建立的客户端连接。
 
 -  **<\"type\">**: 服务器类型："TCP", "TCPv6", "SSL", 或 "SSLv6"，默认值："TCP"。
--  **<CA enable>**:
+-  **<CA enable>**: SSL服务器是否验证客户端证书，默认值：0。
 
-   -  0: 禁用CA。
-   -  1: 启用CA。
+   -  0: 不验证客户端证书。
+   -  1: 使用配置的CA证书验证客户端证书；未配置有效CA证书时，接入连接失败。
 
--  **<keepalive>**: 为套接字配置 `SO_KEEPALIVE <https://man7.org/linux/man-pages/man7/socket.7.html#SO_KEEPALIVE>`_ 选项，单位：秒。
+-  **<netif>**: 指定服务器监听的网络接口，默认值：0。
 
-   - 范围：[0,7200]。
-
-     - 0: 禁用保活功能（默认）。
-     - 1~7200: 启用保活功能。`TCP_KEEPIDLE <https://man7.org/linux/man-pages/man7/tcp.7.html#TCP_KEEPIDLE>`_ 值为 ``<keepalive>``，`TCP_KEEPINTVL <https://man7.org/linux/man-pages/man7/tcp.7.html#TCP_KEEPINTVL>`_ 值为1，`TCP_KEEPCNT <https://man7.org/linux/man-pages/man7/tcp.7.html#TCP_KEEPCNT>`_ 值为3。
-
-   - 此命令的该参数与AT+CIPTCPOPT命令的``<keepalive>``参数功能相同，两者中后设置的值优先。若省略或未设置，默认使用最后一次配置的值。低功耗模式下设置较小的保活值会导致功耗增加。
+   -  0: 所有网络接口。
+   -  1: Wi-Fi Station接口。
+   -  2: Wi-Fi SoftAP接口。
+   -  3: Ethernet接口。
 
 注意事项
 """"""""
@@ -6658,7 +6905,10 @@ AT+CIPSERVER
 - 仅在多连接模式（AT+CIPMUX=1）下可创建TCP/SSL服务器。
 - 创建服务器时自动创建服务器监控器，最多只能创建一个服务器。
 - 客户端连接服务器时将占用一个连接并分配ID。
-- 删除服务器时必须省略参数``<\"type\">``和``<CA enable>``。
+- 创建IPv6服务器前，需先设置AT+CIPV6=1并获取IPv6地址。
+- 指定的网络接口必须已创建；接口不存在时返回ERROR。
+- 删除服务器时仅可携带``<mode>``和可选的``<param2>``参数。
+- 等待监听套接字和要求关闭的连接处理完成后返回 ``OK``。启用AT+SYSLOG=1时，创建失败且有底层错误码时返回 ``+ERRNO:<errno>`` 和 ``ERROR``。
 
 示例
 """"""""
@@ -6723,7 +6973,7 @@ AT+CIPSERVERMAXCONN
 参数
 """"""""
 
--  **<num>**: 允许连接到TCP/SSL服务器的最大客户端数，范围：[1,5]。如需更改此范围上限，请参考AT+CIPSTART命令中``<link ID>``参数的说明。
+-  **<num>**: TCP/SSL服务器允许接入的最大连接数，范围为1～5，默认值为5。
 
 注意事项
 """"""""
@@ -6786,14 +7036,15 @@ AT+CIPSTO
 参数
 """"""""
 
--  **<time>**: 本地TCP/SSL服务器超时时间，单位：秒，范围：[0,7200]。
+-  **<time>**: 本地TCP/SSL服务器超时时间，单位：秒，范围：[0,7200]。初始值：0。
 
 注意事项
 """"""""
 
 - 若TCP/SSL客户端在``<time>``内未与BL61x服务器通信，服务器将终止该连接。
-- 若设置``<time>``为0，连接永不超时，不建议此配置。
-- 若客户端与服务器在设定时间内发起通信，定时器将重启。超时后客户端将被关闭。
+- 若设置``<time>``为0，禁用服务器空闲超时。
+- 成功发送或接收数据后，重新计算该连接的空闲时长。一个连接的通信不会延长其他连接的空闲超时。
+- 修改配置对已有及后续服务器连接生效，空闲时长从最后一次通信开始计算。AT+CIPSTART或AT+CIPSTARTEX建立的主动连接不受此配置影响。
 
 示例
 """"""""
@@ -6801,24 +7052,47 @@ AT+CIPSTO
 ::
 
     AT+CIPMUX=1
-    AT+CIPSERVER=1,1001
     AT+CIPSTO=10
+    AT+CIPSERVER=1,1001
+    AT+CIPSTO?
+
+    // 禁用已有及后续服务器连接的空闲超时
+    AT+CIPSTO=0
 
 AT+SAVETRANSLINK
 ^^^^^^^^^^^^^^^^
-功能：设置上电时是否进入Wi-Fi透传模式。
+功能：设置上电时是否进入网络透传模式。
 
-针对TCP/SSL单连接
-"""""""""""""""""
-
-设置命令
-""""""""
+关闭上电透传
+""""""""""""
 
 **命令：**
 
 ::
 
-    AT+SAVETRANSLINK=<mode>,<"remote host">,<remote port>[,<"type">,<keep alive>]
+    AT+SAVETRANSLINK=0
+
+**响应：**
+
+::
+
+    OK
+
+注意事项
+""""""""
+
+- 所有模式共用一份上电透传配置；新配置替换旧配置。此命令始终写入非易失存储，不受AT+SYSSTORE影响，重启后生效。
+- 模式0清除上电透传配置，不关闭当前连接；退出当前透传发送需先发送+++，需要恢复普通接收时再执行AT+CIPMODE=0。
+- 网络模式需要预先配置可用的网络接口；Wi-Fi Station应保存连接配置并启用上电自动连接。
+
+针对TCP/SSL客户端连接
+""""""""""""""""""""""""""""
+
+**命令：**
+
+::
+
+    AT+SAVETRANSLINK=1,<"remote host">,<remote port>[,<"type">][,<keep_alive>]
 
 **响应：**
 
@@ -6829,46 +7103,26 @@ AT+SAVETRANSLINK
 参数
 """"""""
 
--  **<mode>**:
-
-   -  0: BL61x上电后不进入Wi-Fi透传模式。
-   -  1: BL61x上电后进入Wi-Fi透传模式。
-
--  **<\"remote host\">**: 字符串参数，表示远程主机的IPv4地址或域名。
--  **<remote port>**: 远程端口号。
--  **<\"type\">**: 字符串参数，表示传输类型："TCP"、"TCPv6"、"SSL"或"SSLv6"，默认值："TCP"。
--  **<keep alive>**: TCP保活间隔，默认值：0。
-
-   -  0: 禁用保活功能。
-   -  1~7200: 检测间隔，单位：秒。
+-  **<"remote host">**: 远程主机的IPv4地址、IPv6地址或域名，最多64字节。
+-  **<remote port>**: 保存的远程端口号，范围：0~65535。建立连接时应使用有效的非零端口。
+-  **<"type">**: TCP、TCPv6、SSL或SSLv6，默认值：TCP。
+-  **<keep_alive>**: 保活间隔，单位：秒，范围：0~7200；0禁用保活。省略时使用连接0当前的AT+CIPTCPOPT保活值。
 
 注意事项
 """"""""
 
--  此命令会将Wi-Fi透传模式配置保存到易失闪存区域。若将``<mode>``设为1，BL61x设备在后续任何上电周期都会进入Wi-Fi透传模式。配置在BL61x重启后生效。
--  只要远程主机和端口有效，配置就会保存到闪存中。
-
-示例
-""""""""
-
-::
-
-    AT+SAVETRANSLINK=1,"192.168.6.110",1002,"TCP"
-    AT+SAVETRANSLINK=1,"www.google.com",443,"SSL"
-    AT+SAVETRANSLINK=1,"240e:3a1:2070:11c0:55ce:4e19:9649:b75",8080,"TCPv6"
-    AT+SAVETRANSLINK=1,"240e:3a1:2070:11c0:55ce:4e19:9649:b75",8080,"SSLv6"
+- 设置保活值会同步更新连接0的AT+CIPTCPOPT配置。保存的TCP/SSL客户端配置启用期间，再通过AT+CIPTCPOPT修改连接0保活值，也会更新保存的上电配置。
+- 上电连接使用主动接收模式。SSL使用客户端TLS配置；IPv6类型需要固件支持IPv6及可用IPv6网络。
+- 此命令不支持额外的重试次数参数。重连间隔由AT+CIPRECONNINTV配置。
 
 针对UDP传输
-"""""""""""
-
-设置命令
-""""""""
+""""""""""""""
 
 **命令：**
 
 ::
 
-    AT+SAVETRANSLINK=<mode>,<"remote host">,<remote port>,[<"type">,<local port>]
+    AT+SAVETRANSLINK=1,<"remote host">,<remote port>,<"type">[,<local port>]
 
 **响应：**
 
@@ -6879,29 +7133,48 @@ AT+SAVETRANSLINK
 参数
 """"""""
 
--  **<mode>**:
+-  **<"remote host">**、**<remote port>**: 与TCP/SSL客户端模式相同。
+-  **<"type">**: UDP或UDPv6，需显式指定。
+-  **<local port>**: 本地端口号，范围：0~65535；省略或设为0时自动选择。
 
-   -  0: BL61x上电后不进入Wi-Fi透传模式。
-   -  1: BL61x上电后进入Wi-Fi透传模式。
+针对TCP/SSL服务器连接
+""""""""""""""""""""""""""""
 
--  **<\"remote host\">**: 字符串参数，表示远程主机的IPv4地址或域名。
--  **<remote port>**: 远程端口号。
--  **<\"type\">**: 字符串参数，表示传输类型："UDP"或"UDPv6"，默认值："TCP"。
--  **<local port>**: 上电启用UDP Wi-Fi透传时的本地端口。
+**命令：**
+
+::
+
+    AT+SAVETRANSLINK=3[,<port>][,<"type">][,<CA enable>][,<netif>]
+
+**响应：**
+
+::
+
+    OK
+
+参数
+""""""""
+
+-  **<port>**: 监听端口，保存范围：0~65535，默认值：333；建议使用有效的非零监听端口。
+-  **<"type">**: TCP、TCPv6、SSL或SSLv6，默认值：TCP。
+-  **<CA enable>**: SSL服务器是否使用CA验证客户端证书，0为不验证，1为验证，默认值：0。
+-  **<netif>**: 监听接口，0为所有接口，1为Wi-Fi Station，2为Wi-Fi SoftAP，3为Ethernet，默认值：0。
 
 注意事项
 """"""""
 
--  此命令会将Wi-Fi透传模式配置保存到易失闪存区域。若将``<mode>``设为1，BL61x设备在后续任何上电周期都会进入Wi-Fi透传模式。配置在BL61x重启后生效。
--  只要远程主机和端口有效，配置就会保存到闪存中。
+- 上电后创建服务器，仅允许一个透传连接。SSL服务器需预先配置服务器证书和私钥，启用CA验证时还需配置CA证书。
+- 使用+++退出后，服务器继续以普通模式运行，最大连接数仍为1。接口停止或断开时关闭当前连接，并等待后续连接。
 
 示例
 """"""""
 
 ::
 
+    AT+SAVETRANSLINK=1,"192.168.6.110",1002,"TCP",60
     AT+SAVETRANSLINK=1,"192.168.6.110",1002,"UDP",1005
-    AT+SAVETRANSLINK=1,"240e:3a1:2070:11c0:55ce:4e19:9649:b75",8081,"UDPv6",1005
+    AT+SAVETRANSLINK=3,1002,"TCP",0,1
+    AT+SAVETRANSLINK=0
 
 AT+CIPSNTPCFG
 ^^^^^^^^^^^^^
@@ -6920,7 +7193,15 @@ AT+CIPSNTPCFG
 
 ::
 
-    +CIPSNTPCFG:<enable>,<timezone>,<SNTP server1>[,<SNTP server2>,<SNTP server3>]
+    +CIPSNTPCFG:1,<timezone>,<"SNTP server1">[,<"SNTP server2">][,<"SNTP server3">]
+
+    OK
+
+禁用时不返回服务器列表：
+
+::
+
+    +CIPSNTPCFG:0,<timezone>
 
     OK
 
@@ -6931,7 +7212,7 @@ AT+CIPSNTPCFG
 
 ::
 
-    AT+CIPSNTPCFG=<enable>,<timezone>[,<SNTP server1>,<SNTP server2>,<SNTP server3>]
+    AT+CIPSNTPCFG=<enable>[,<timezone>][,<"SNTP server1">][,<"SNTP server2">][,<"SNTP server3">]
 
 **响应：**
 
@@ -6942,12 +7223,12 @@ AT+CIPSNTPCFG
 参数
 """"""""
 
--  **<enable>**: 配置SNTP服务器：
+-  **<enable>**: SNTP时间同步开关：
 
-   -  1: 配置SNTP服务器。
-   -  0: 不配置SNTP服务器。
+   -  1: 启动SNTP时间同步。
+   -  0: 停止SNTP时间同步。
 
--  **<timezone>**: 支持以下两种格式：
+-  **<timezone>**: 省略时为0，支持以下两种格式：
 
    -  第一种格式范围是[-12,14]，它通过与协调世界时(UTC)的**整小时**偏移量来标记大多数时区(`UTC–12:00 <https://en.wikipedia.org/wiki/UTC%E2%88%9212:00>`__到`UTC+14:00 <https://en.wikipedia.org/wiki/UTC%2B14:00>`_)。
    -  第二种格式是``UTC offset``。``UTC offset``指定了必须添加到UTC时间以获得本地时间值的时间值。它的语法类似于``[+|-][hh]mm``。如果本地时区在本初子午线以西，则为负值；如果在以东，则为正值。小时(hh)必须在-12到14之间，分钟(mm)在0到59之间。例如，如果要将时区设置为新西兰(查塔姆群岛)，即``UTC+12:45``，则应将参数``<timezone>``设置为``1245``。更多信息请参考`UTC offset wiki <https://en.wikipedia.org/wiki/Time_zone#List_of_UTC_offsets>`_。
@@ -6959,8 +7240,9 @@ AT+CIPSNTPCFG
 注意事项
 """"""""
 
--  如果未配置三个SNTP服务器，将使用以下默认服务器之一："cn.ntp.org.cn"、"ntp.sjtu.edu.cn"和"us.pool.ntp.org"。
--  对于查询命令，响应中的``<timezone>``参数可能与设置命令中的``<timezone>``参数不同。因为``<timezone>``参数支持第二种``UTC offset``格式，例如，设置``AT+CIPSNTPCFG=1,015``，对于查询命令，BL61x-AT会忽略``<timezone>``参数的前导零，有效值为``15``。它不属于第一种格式，因此根据第二种``UTC offset``格式解析，即``UTC+00:15``，即在响应中``timezone``为0。
+-  每次设置未指定任何服务器时，重新使用默认服务器"cn.ntp.org.cn"、"ntp.sjtu.edu.cn"和"us.pool.ntp.org"。服务器名称最多63字节。配置仅在本次运行期间生效。
+-  ``OK`` 表示配置成功。启用后的首次同步成功时上报 ``+TIME_UPDATED``。
+-  查询只返回偏移的整小时部分，AT+CIPSNTPTIME? 使用完整偏移。正偏移可带前导 ``+``，例如 ``+530`` 与 ``530`` 均为UTC+05:30，查询返回 ``5``。
 
 示例
 """"""""
@@ -7000,6 +7282,7 @@ AT+CIPSNTPTIME
 """"""""
 
 -  asctime风格的时间在`asctime man page <https://linux.die.net/man/3/asctime>`_中定义。
+-  启用配置存储时，固件保存 SNTP 同步后的 UTC 时间和时区，并在启动时恢复。首次同步后保存，之后的同步最多每小时写入一次。执行 AT+RST 前保存当前时间。断电期间的时间由下一次同步校准。
 -  当BL61x进入轻睡眠或深度睡眠模式然后唤醒时，系统时间可能变得不准确。建议重新发送AT+CIPSNTPCFG命令从NTP服务器获取新时间。
 
 示例
@@ -7064,12 +7347,12 @@ AT+CIPSNTPINTV
 参数
 """"""""
 
--  **<interval second>**: SNTP时间同步间隔，单位：秒，范围：[15,4294967]。
+-  **<interval second>**: SNTP时间同步间隔，单位：秒，范围：[15,4294967]，默认值：300。
 
 注意事项
 """"""""
 
--  它配置同步间隔，这意味着它设置BL61x连接到NTP服务器获取新时间的频率间隔。
+- 设置NTP时间同步请求的间隔；SNTP运行期间修改会重启同步服务。配置仅在本次运行期间生效。
 
 示例
 """"""""
@@ -7137,7 +7420,7 @@ AT+CIPRECONNINTV
 注意事项
 """"""""
 
--  如果AT+SYSSTORE=1，配置更改将保存在易失闪存区域。
+-  AT+SYSSTORE=1且固件启用配置存储时，将此配置保存到非易失存储。
 
 示例
 """"""""
@@ -7146,28 +7429,24 @@ AT+CIPRECONNINTV
 
     AT+CIPRECONNINTV=10
 
-AT+CIPRECVMODE
+AT+CIPRECVTYPE
 ^^^^^^^^^^^^^^
-功能：查询/设置套接字接收模式。
+功能：按连接查询/设置套接字接收模式。
 
 查询命令
 """"""""
-
-**功能：**
-
-查询套接字接收模式。
 
 **命令：**
 
 ::
 
-    AT+CIPRECVMODE?
+    AT+CIPRECVTYPE?
 
 **响应：**
 
 ::
 
-    +CIPRECVMODE:<mode>
+    +CIPRECVTYPE:<link_id>,<mode>
 
     OK
 
@@ -7178,7 +7457,11 @@ AT+CIPRECVMODE
 
 ::
 
-    AT+CIPRECVMODE=<mode>
+    // 单连接：(AT+CIPMUX=0)
+    AT+CIPRECVTYPE=<mode>[,<data_len_report_mode>]
+
+    // 多连接：(AT+CIPMUX=1)
+    AT+CIPRECVTYPE=<link_id>,<mode>[,<data_len_report_mode>]
 
 **响应：**
 
@@ -7189,39 +7472,49 @@ AT+CIPRECVMODE
 参数
 """"""""
 
--  **<mode>**: 套接字数据的接收模式，默认值：0。
+-  **<link_id>**: 连接ID，范围：0~4；多连接模式下5表示全部连接，包括后续建立的连接。查询时单连接返回ID 0，多连接返回各ID的配置。
+-  **<mode>**: 接收模式，默认值：0。可在建立连接前或建立连接后设置。
 
-    - 0: 主动模式。BLC-AT会立即将所有接收到的套接字数据以“+IPD”头部发送到主机MCU。(默认情况下，套接字接收窗口为2920字节。每次发送到MCU的最大有效字节数为2920字节。)
+   - 0: 主动接收，以 +IPD 头部和二进制载荷输出。TCP/SSL 每帧最多 2920 字节。UDP 每个报文对应一帧，载荷最多 5760 字节，超限时整包丢弃。载荷后不额外添加换行。
+   - 1: 被动接收，数据保留在套接字接收缓冲区，使用AT+CIPRECVDATA读取。
 
-    - 1: 被动模式。BLC-AT会将接收到的套接字数据保存在内部缓冲区(套接字接收窗口，默认2920字节)中，并等待主机MCU读取。如果缓冲区已满，TCP/SSL连接的套接字传输将被阻塞，或者UDP连接的数据将丢失。
+-  **<data_len_report_mode>**: 被动模式下+IPD和+CIPRECVLEN的长度报告方式，省略时为0。
+
+   - 0: 报告当前缓冲数据总长度。
+   - 1: UDP报告下一数据报长度，TCP报告协议栈的首个可读数据块长度。
 
 注意事项
 """"""""
 
--  此配置不能在Wi-Fi透传模式下使用。如果在被动模式下是UDP传输，当缓冲区满时数据将丢失。
+- 仅可在AT命令模式下设置。透传接收模式仅允许主动接收，不能切换为被动接收。
+- 切换接收模式保留未读数据；切换为主动接收后，未读数据自动输出。AT+CIPDINFO控制主动接收头部是否包含远端地址和端口。
+- 被动接收通知为``+IPD,<length>``或``+IPD,<link_id>,<length>``，以CR-LF结束，不包含地址和载荷。同一连接通知后不重复报告；读取后仍有数据时会再次通知。
+- 缓冲满时TCP/SSL使用流量控制，UDP可能丢包。TCP窗口由SDK lwIP配置决定，默认套接字接收缓冲配置为5760字节。
+- 远端断开后仍可读取缓存数据，读完后报告CLOSED；显式执行AT+CIPCLOSE或AT+CIPSERVER=0,1会丢弃未读数据。
+- SSL长度优先采用已解密数据的可读长度，否则采用底层套接字长度，可能与实际可读取的明文长度不同。
+- 配置仅在本次运行期间生效。
 
--  当BLC-AT在被动模式下接收到套接字数据时，会在不同场景下提示以下消息：
-
-    对于多连接模式(AT+CIPMUX=1)，消息为+IPD:<link ID>,<len>。
-
-    对于单连接模式(AT+CIPMUX=0)，消息为+IPD:<len>。
-
--  <len>是缓冲区中套接字数据的总长度。
-
--  一旦有+IPD报告，就应该运行AT+CIPRECVDATA读取数据。否则，下一个+IPD不会报告给主机MCU，直到前一个+IPD被读取。
-
--  当连接断开时，缓存将被清除。
-
-示例
-""""""""
+AT+CIPRECVMODE
+^^^^^^^^^^^^^^
+保留的全局兼容接口。新程序建议使用 ``AT+CIPRECVTYPE``。
 
 ::
 
-    AT+CIPRECVMODE=1
+    AT+CIPRECVMODE?
+    +CIPRECVMODE:<mode>
+    OK
+
+    AT+CIPRECVMODE=<mode>
+    OK
+
+仅可在命令模式且没有已建立连接时设置。设置为被动接收时，还需满足 ``AT+CIPMODE=0``。
+设置成功后统一更新所有连接槽位的接收模式，长度报告模式恢复为 0。
+查询返回全局接收模式配置，各连接的实际模式通过 ``AT+CIPRECVTYPE?`` 查询。
+AT+SYSSTORE=1且固件启用配置存储时，可保存全局接收模式。
 
 AT+CIPRECVDATA
 ^^^^^^^^^^^^^^
-在被动接收模式下获取套接字数据。
+功能：在被动接收模式下读取套接字数据。
 
 设置命令
 """"""""
@@ -7231,10 +7524,10 @@ AT+CIPRECVDATA
 ::
 
     // 单连接：(AT+CIPMUX=0)
-    AT+CIPRECVDATA=<len>
+    AT+CIPRECVDATA=<len>[,<keep_datagram_integrity>]
 
     // 多连接：(AT+CIPMUX=1)
-    AT+CIPRECVDATA=<link_id>,<len>
+    AT+CIPRECVDATA=<link_id>,<len>[,<keep_datagram_integrity>]
 
 **响应：**
 
@@ -7244,41 +7537,41 @@ AT+CIPRECVDATA
 
     OK
 
-参数
-""""""""
-
--  **<mode>**: 套接字数据的接收模式，默认值：0。
-
--  **<link_id>**: 多连接模式下的连接ID。
-
--  **<len>**: 最大值为0x7fffffff。如果接收到的数据的实际长度小于len，将返回实际长度。
-
--  **<actual_len>**: 实际获取的数据长度。
-
--  **<data>**: 想要获取的数据。
-
-示例
-""""""""
+启用AT+CIPDINFO=1时返回：
 
 ::
 
-    AT+CIPRECVMODE=1
+    +CIPRECVDATA:<actual_len>,"<remote_ip>",<remote_port>,<data>
 
-    // 例如，如果主机MCU收到在连接0中接收到100字节数据的消息，
-    // 消息将是"+IPD:0,100"。
-    // 然后可以使用以下命令读取这100字节的数据。
-    AT+CIPRECVDATA=0,100
+    OK
+
+参数
+""""""""
+
+-  **<link_id>**: 多连接模式下的连接ID，范围：0~4。
+-  **<len>**: 请求读取的数据长度，范围：1~0x7fffffff。可读数据不足时返回实际长度。
+-  **<keep_datagram_integrity>**: 数据报完整性标志，默认值：0。
+
+   - 0: 尽量读取不超过<len>的数据，UDP传输时可合并多个报文，最后一个报文的超出部分可能被丢弃。
+   - 1: UDP传输时只读取一个完整报文；<len>不足时返回ERROR且保留报文。TCP按协议栈当前首块可读数据处理；SSL按可读明文处理，不保证TLS记录边界。
+
+-  **<actual_len>**: 实际返回的二进制载荷字节数。
+-  **<data>**: 接收到的数据，可包含NUL、逗号、冒号和CR/LF。
+-  **<remote_ip>**、**<remote_port>**: 实际发送端地址和端口；合并多个UDP报文时显示第一个报文的来源。
+
+注意事项
+""""""""
+
+- 需处于被动接收模式。主动模式、无效连接或无可读数据时返回ERROR。
+- 读取前需申请<len>加响应头和结果码的内存；内存不足时返回ERROR且不消费数据。
+- 主机应按<actual_len>读取载荷，再解析结果码，不能按行解析载荷。
 
 AT+CIPRECVLEN
 ^^^^^^^^^^^^^
-功能：在被动接收模式下获取套接字数据长度。
+功能：查询套接字接收缓冲区的可读数据长度。
 
 查询命令
 """"""""
-
-**功能：**
-
-查询为连接缓冲的整个数据的长度。
 
 **命令：**
 
@@ -7288,57 +7581,45 @@ AT+CIPRECVLEN
 
 **响应：**
 
+单连接模式：
+
 ::
 
-    // 单连接：(AT+CIPMUX=0)
-    +CIPRECVLEN:<data length of link>
+    +CIPRECVLEN:<data_len>
 
     OK
 
-    // 多连接：(AT+CIPMUX=1)
-    +CIPRECVLEN:<data length of link0>,<data length of link1>,<data length of link2>,<data length of link3>,<data length of link4>
+多连接模式，按连接ID返回五个字段：
+
+::
+
+    +CIPRECVLEN:<data_len0>,<data_len1>,<data_len2>,<data_len3>,<data_len4>,
 
     OK
+
+参数
+""""""""
+
+-  **<data_len>**、**<data_len0>** ~ **<data_len4>**: 当前可读数据长度，单位：字节。多连接模式下未连接的字段留空，已连接但无数据时返回0。多连接响应以逗号结尾。单连接模式下无连接时返回 ``0``。
 
 注意事项
 """"""""
 
--  对于SSL连接，BLC-AT返回的数据长度可能小于实际数据长度。
-
-示例
-""""""""
-
-::
-
-    AT+CIPRECVLEN?
-
-    // 多连接：(AT+CIPMUX=1)
-    +CIPRECVLEN:100,0,0,0,0,
-
-    // 单连接：(AT+CIPMUX=0)
-    +CIPRECVLEN:100
-
-    OK
-
+- 长度含义由AT+CIPRECVTYPE的 ``<data_len_report_mode>`` 决定。模式0报告总长度，模式1对UDP报告下一数据报长度，对TCP报告协议栈的首个可读数据块。
+- SSL长度可能与实际可读取的明文长度不同。
 
 AT+PING
-^^^^^^^^
-功能：Ping 远程主机。
+^^^^^^^
+功能：Ping远程主机。
 
 设置命令
 """"""""
-
-**功能：**
-
-向远程主机发送 Ping 请求。
 
 **命令：**
 
 ::
 
     AT+PING=<"host">
-
-    AT+PING=<"host">,[<len>,<count>,<interval>]
 
 **响应：**
 
@@ -7348,27 +7629,26 @@ AT+PING
 
     OK
 
-或
+域名解析失败或Ping超时时返回：
 
 ::
 
-    +PING:TIMEOUT   // 仅当域名解析失败或 Ping 超时返回此响应
+    +PING:TIMEOUT
 
     ERROR
 
 参数
 """"""""
 
-- **<\"host\">**: 字符串参数，表示主机的 IPv4 或 IPv6 地址或域名。
-- **<len>**: Ping 数据包的长度，单位：字节，范围：(0, 65535)。
-- **<count>**: Ping 数据包的数量。
-- **<interval>**: Ping 数据包之间的间隔，单位：毫秒，范围：(0, 65535)。
-- **<time>**: Ping 的响应时间，单位：毫秒，范围：(0, 1000)。
+-  **<"host">**: 远程主机的IPv4地址、IPv6地址或域名，最多127字节。
+-  **<time>**: 非负的Ping响应时间，单位：毫秒。
 
 注意事项
 """"""""
 
-- 若远程主机为域名字符串，Ping 会先从 DNS（域名服务器）解析域名（优先解析 IPv4 地址），然后向解析后的 IP 地址发送 Ping 请求。
+- 每次命令发送一个含64字节数据的ICMP Echo请求，响应超时为1000毫秒；此超时不包括DNS解析时间。
+- 域名先通过DNS解析，优先使用IPv4。使用IPv6前需启用AT+CIPV6=1。
+- 仅支持主机参数，不支持附加长度、次数、间隔或超时参数。
 
 示例
 """"""""
@@ -7377,11 +7657,7 @@ AT+PING
 
     AT+PING="192.168.1.1"
     AT+PING="www.google.com"
-    AT+PING="192.168.1.1",64,8,500
-
-    // 中国未来互联网工程中心
     AT+PING="240c::6666"
-
 
 AT+CIPEVT
 ^^^^^^^^^
@@ -7514,7 +7790,7 @@ AT+CIPSSLCCONF
 
 ::
 
-    +CIPSSLCCONF:<linkid>,<auth_mode>,"<cert_name>","<key_name>","<ca_name>"
+    +CIPSSLCCONF:<linkid>,<auth_mode>,<pki_number>,<ca_number>
 
     OK
 
@@ -7526,10 +7802,10 @@ AT+CIPSSLCCONF
 ::
 
     // 单连接：(AT+CIPMUX=0)
-    AT+CIPSSLCCONF=<auth_mode>[,"<cert_name>"][,"<key_name>"][,"<ca_name>"]
+    AT+CIPSSLCCONF=<auth_mode>[,<pki_number>][,<ca_number>]
 
     // 多连接：(AT+CIPMUX=1)
-    AT+CIPSSLCCONF=<linkid>,<auth_mode>[,"<cert_name>"][,"<key_name>"][,"<ca_name>"]
+    AT+CIPSSLCCONF=<linkid>,<auth_mode>[,<pki_number>][,<ca_number>]
 
 **响应：**
 
@@ -7540,7 +7816,7 @@ AT+CIPSSLCCONF
 参数
 """"""""
 
-- **<linkid>**: 连接 ID（0~4），用于多连接场景。
+- **<linkid>**: 连接 ID（0~max），用于多连接场景。max 默认为 5；设置为 max 时配置全部连接。查询时单连接返回 ID 0，多连接返回各 ID 的配置。
 - **<auth_mode>**:
 
     - 0: 无认证，此时无需提供 <pki_number> 和 <ca_number>。
@@ -7548,9 +7824,8 @@ AT+CIPSSLCCONF
     - 2: 客户端加载 CA 证书验证服务器证书。
     - 3: 双向认证。
 
-- **<cert_name>**: 证书文件名。
-- **<key_name>**: 私钥文件名。
-- **<ca_name>**: 客户端用于验证服务器的 CA 文件名。
+- **<pki_number>**: 客户端证书和私钥索引，省略时为 0。分别读取 ``client_cert`` 命名空间的 ``client_cert.<pki_number>`` 和 ``client_key`` 命名空间的 ``client_key.<pki_number>``。
+- **<ca_number>**: CA 证书索引，省略时为 0。读取 ``client_ca`` 命名空间的 ``client_ca.<ca_number>``。索引须为非负整数，生成的键名不得超过 15 字节。
 
 示例
 """"""""
@@ -7558,29 +7833,141 @@ AT+CIPSSLCCONF
 ::
 
     // 单连接：(AT+CIPMUX=0)
-    AT+CIPSSLCCONF=3,"cert_01.crt","private_01.key","ca_01.crt"
+    AT+CIPSSLCCONF=3,0,0
 
     // 无认证 (AT+CIPMUX=1)
     AT+CIPSSLCCONF=0,0
 
     // 客户端认证 (AT+CIPMUX=1)
-    AT+CIPSSLCCONF=0,1,"","","ca_01.crt"
+    AT+CIPSSLCCONF=0,1,0
 
     // 服务器认证 (AT+CIPMUX=1)
-    AT+CIPSSLCCONF=0,2,"cert_01.crt","private_01.key"
+    AT+CIPSSLCCONF=0,2,,0
 
     // 双向认证 (AT+CIPMUX=1)
-    AT+CIPSSLCCONF=0,3,"cert_01.crt","private_01.key","ca_01.crt"
+    AT+CIPSSLCCONF=0,3,0,0
+
+    // 配置全部连接 (AT+CIPMUX=1)
+    AT+CIPSSLCCONF=5,3,0,0
 
 
 注意事项
 """"""""
 
 - 若需配置立即生效，请在建立 SSL 连接前执行此命令。
-- 下载 AT 固件时需同时下载 littlefs 文件系统，默认挂载至 /lfs。
-- 如需动态修改证书内容，可参考命令:`AT+FS_`。
-- 若 <auth_mode> 配置为 2 或 3，为校验服务器证书有效期，需确保 BFLB 在发送 AT+CIPSTART 命令前已获取当前时间（可通过 AT+CIPSNTPCFG 配置 SNTP 获取时间，并通过 AT+CIPSNPTIME? 查询）。
+- 使用 ``AT+SYSMFG`` 更新 ``user_kv`` 中的证书，也可在构建时预置该分区。建立连接时加载所选证书，所需证书或私钥缺失、类型错误或无效时连接失败。
+- 固件启用配置存储时，本命令始终保存配置。升级前保存的文件名配置不适用于索引格式，升级后需重新配置。
+- 固件启用 ``CONFIG_MBEDTLS_HAVE_TIME_DATE`` 时，认证模式2或3会检查服务器证书有效期。建连前可通过AT+CIPSNTPCFG同步时间。
 
+
+
+AT+CIPSSLCCIPHER
+^^^^^^^^^^^^^^^^
+功能：查询SSL客户端支持的密码套件并设置连接使用的套件列表。
+
+查询命令
+""""""""
+
+**命令：**
+
+::
+
+    AT+CIPSSLCCIPHER?
+
+**响应：**
+
+::
+
+    +CIPSSLCCIPHER:<idx>,<cipher_suite>
+
+    OK
+
+设置命令
+""""""""
+
+**命令：**
+
+::
+
+    // 单连接：(AT+CIPMUX=0)
+    AT+CIPSSLCCIPHER=<counts>[,<cipher_suite>...]
+
+    // 多连接：(AT+CIPMUX=1)
+    AT+CIPSSLCCIPHER=<link ID>,<counts>[,<cipher_suite>...]
+
+**响应：**
+
+::
+
+    OK
+
+参数
+""""""""
+
+-  **<idx>**: 固件支持的密码套件序号，从0开始，每个套件单独输出一行。
+-  **<link ID>**: 连接ID，范围：0~4；多连接模式下5表示全部连接。
+-  **<counts>**: 后续密码套件数量，必须与实际参数个数一致。0表示清除自定义列表并使用默认套件；数量受整条AT命令256字节限制。
+-  **<cipher_suite>**: 固件支持的TLS密码套件编号，可用十进制或带0x前缀的十六进制表示，范围：1~65535。
+
+注意事项
+""""""""
+
+- 查询返回固件支持的全部套件，不返回某个连接当前选择的套件列表。
+- 在建立SSL连接前设置；已建立连接继续使用原有套件。配置仅在本次运行期间生效。
+
+
+AT+CIPSSLCCN
+^^^^^^^^^^^^
+功能：查询/设置SSL客户端校验服务器证书时使用的名称。
+
+查询命令
+""""""""
+
+**命令：**
+
+::
+
+    AT+CIPSSLCCN?
+
+**响应：**
+
+::
+
+    +CIPSSLCCN:<link ID>,<"common name">
+
+    OK
+
+设置命令
+""""""""
+
+**命令：**
+
+::
+
+    // 单连接：(AT+CIPMUX=0)
+    AT+CIPSSLCCN=<"common name">
+
+    // 多连接：(AT+CIPMUX=1)
+    AT+CIPSSLCCN=<link ID>,<"common name">
+
+**响应：**
+
+::
+
+    OK
+
+参数
+""""""""
+
+-  **<link ID>**: 连接ID，范围：0~4；多连接模式下5表示全部连接。查询时单连接返回ID 0，多连接返回各ID的配置。
+-  **<"common name">**: 用于校验服务器证书的名称。空字符串清除此配置；长度最多254字节，并受整条AT命令256字节限制。
+
+注意事项
+""""""""
+
+- 在建立SSL连接前设置。服务器证书校验需要AT+CIPSSLCCONF的认证模式为2或3，并配置有效CA证书。
+- 此名称与AT+CIPSSLCSNI的SNI可分别设置；未配置此名称时，证书名称校验使用已配置的SNI。
+- 配置仅在本次运行期间生效。
 
 
 AT+CIPSSLCSNI
@@ -7592,7 +7979,7 @@ AT+CIPSSLCSNI
 
 **功能：**
 
-查询各连接的 SNI 配置。
+查询各连接的 SNI 配置。单连接模式返回 ID 0 的配置，多连接模式返回所有连接 ID 的配置；未配置 SNI 时返回空字符串。
 
 **命令：**
 
@@ -7631,15 +8018,15 @@ AT+CIPSSLCSNI
 参数
 """"""""
 
-- **<linkid>**: 连接 ID（0~4），用于多连接场景。
-- **<”sni”>**: ClientHello 中的服务器名称指示，用于校验服务器证书中的通用名称（Common Name），最大长度 64 字节。
+- **<linkid>**: 连接 ID（0~max）。单连接模式下为 0；多连接模式下，max 表示配置全部连接，默认 max 为 5。
+- **<"sni">**: ClientHello中的服务器名称指示，最多254字节，并受整条AT命令256字节限制；空字符串清除配置。未单独设置AT+CIPSSLCCN时，证书名称校验也使用此名称。
 
 
 注意事项
 """"""""
 
 - 若需配置立即生效，请在建立 SSL 连接前执行此命令。
-- 下载 AT 固件时需同时下载 romfs 文件系统，默认挂载至 /romfs。
+- AT+SYSSTORE=1时保存配置；空字符串同时删除已保存的SNI。SNI本身不要求文件系统，服务器证书校验需启用对应认证模式并配置CA证书。
 
 
 
@@ -7664,7 +8051,7 @@ AT+CIPSSLCALPN
 
 ::
 
-    +CIPSSLCALPN:<link ID>[,<"alpn">][,<"alpn">][,<"alpn">]
+    +CIPSSLCALPN:<link ID>[,<"alpn">...]
 
     OK
 
@@ -7677,10 +8064,10 @@ AT+CIPSSLCALPN
 ::
 
     // 单连接：(AT+CIPMUX=0)
-    AT+CIPSSLCALPN=<counts>[,<"alpn">][,<"alpn">][,<"alpn">]
+    AT+CIPSSLCALPN=<counts>[,<"alpn">...]
 
     // 多连接：(AT+CIPMUX=1)
-    AT+CIPSSLCALPN=<link ID>,<counts>[,<"alpn">][,<"alpn">][,<"alpn">]
+    AT+CIPSSLCALPN=<link ID>,<counts>[,<"alpn">...]
 
 **响应：**
 
@@ -7691,7 +8078,7 @@ AT+CIPSSLCALPN
 参数
 """"""""
 
-- **<linkid>**: 连接 ID（0~4），用于多连接场景。
+- **<linkid>**: 连接ID，范围：0~4；多连接模式下5表示配置全部连接。
 - **<counts>**: ALPN 数量，范围：[0,5]。
 
     - 0: 清除 ALPN 配置。
@@ -7703,7 +8090,7 @@ AT+CIPSSLCALPN
 注意事项
 """"""""
 
-- 若需配置立即生效，请在建立 SSL 连接前执行此命令。
+- 请在建立SSL连接前配置。未配置ALPN时，查询仅输出``+CIPSSLCALPN:<link ID>``。配置仅在本次运行期间生效。
 
 
 AT+CIPSSLCPSK
@@ -7754,25 +8141,92 @@ AT+CIPSSLCPSK
 参数
 """"""""
 
-- **<linkid>**: 连接 ID（0~4），用于多连接场景。
+- **<linkid>**: 连接 ID（0~max），用于多连接场景，max 默认为 5。设置为 max 时配置全部连接。查询统一使用 ``AT+CIPSSLCPSK?``；单连接返回 ID 0，多连接返回全部有效 ID。
 - **<"psk">**: 字符串格式的预共享密钥，最大长度 32 字节。若包含 \0 字符，请使用 `AT+CIPSSLCPSKHEX`_ 命令。
 - **<"hint">**: 预共享密钥标识，最大长度 32 字节。
+
+示例
+""""""""""
+
+::
+
+    // 单连接：(AT+CIPMUX=0)，预共享密钥为"psk"，标识为"myhint"
+    AT+CIPSSLCPSK="psk","myhint"
+
+    // 多连接：(AT+CIPMUX=1)，设置连接 0
+    AT+CIPSSLCPSK=0,"psk","myhint"
+
+    // 单连接模式清空预共享密钥和标识
+    AT+CIPSSLCPSK="",""
 
 
 注意事项
 """"""""
 
 - 若需配置立即生效，请在建立 SSL 连接前执行此命令。
+- 将 <"psk"> 和 <"hint"> 同时设置为空字符串可清空客户端 PSK 配置。
+- 建连时两个参数均为非空才启用PSK。
 
 
 AT+CIPSSLCPSKHEX
 ^^^^^^^^^^^^^^^^
 功能：查询/设置 SSL 客户端预共享密钥（PSK）十六进制格式。
 
+查询命令
+""""""""
+
+**功能：**
+
+查询设备作为 SSL 客户端时各连接的十六进制 PSK 配置。
+
+**命令：**
+
+::
+
+    AT+CIPSSLCPSKHEX?
+
+**响应：**
+
+::
+
+    +CIPSSLCPSKHEX:<link ID>,<"psk">,<"hint">
+
+    OK
+
+
+设置命令
+""""""""
+
+**命令：**
+
+::
+
+    // 单连接：(AT+CIPMUX=0)
+    AT+CIPSSLCPSKHEX=<"psk">,<"hint">
+
+    // 多连接：(AT+CIPMUX=1)
+    AT+CIPSSLCPSKHEX=<link ID>,<"psk">,<"hint">
+
+**响应：**
+
+::
+
+    OK
+
+参数
+""""""""
+
+- **<linkid>**: 连接 ID（0~max），用于多连接场景，max 默认为 5。设置为 max 时配置全部连接。查询时单连接返回 ID 0，多连接返回全部有效 ID。
+- **<"psk">**: 十六进制格式的预共享密钥，最多 64 个十六进制字符（32 字节），字符数必须为偶数，其中 ``00`` 表示一个零字节。
+- **<"hint">**: 预共享密钥标识，最大长度 32 字节。
+
 注意事项
 """"""""
 
-- 与 `AT+CIPSSLCPSK`_ 命令功能类似，但 <"psk"> 以十六进制格式输入，其中 \0 表示 00。
+- 与`AT+CIPSSLCPSK`_功能类似，但密钥只接受十六进制字符；零字节写为``00``，不接受字面字符串``\0``。
+- 请在建立SSL连接前配置，仅在本次运行期间生效。二进制密钥含零字节时，字符串查询可能截断，应使用本命令查询完整十六进制值。
+- 将 <"psk"> 和 <"hint"> 同时设置为空字符串可清空客户端 PSK 配置。
+- 建连时两个参数均为非空才启用PSK。
 
 示例
 """"""""
@@ -7784,6 +8238,9 @@ AT+CIPSSLCPSKHEX
 
     // 多连接：(AT+CIPMUX=1)，预共享密钥为"psk"，标识为"myhint"
     AT+CIPSSLCPSKHEX=0,"70736b","myhint"
+
+    // 单连接模式清空预共享密钥和标识
+    AT+CIPSSLCPSKHEX="",""
 
 
 
@@ -7819,11 +8276,8 @@ AT+CIPSSLSCONF
 
 ::
 
-    // 单连接：(AT+CIPMUX=0)
-    AT+CIPSSLSCONF=<auth_mode>[,"<cert_name>"][,"<key_name>"][,"<ca_name>"]
-
     // 多连接：(AT+CIPMUX=1)
-    AT+CIPSSLSCONF=<linkid>,<auth_mode>[,"<cert_name>"][,"<key_name>"][,"<ca_name>"]
+    AT+CIPSSLSCONF=<auth_mode>[,"<cert_name>"][,"<key_name>"][,"<ca_name>"]
 
 **响应：**
 
@@ -7834,10 +8288,9 @@ AT+CIPSSLSCONF
 参数
 """"""""
 
-- **<linkid>**: 连接 ID（0 ~ 4），用于多连接场景。
 - **<auth_mode>**:
 
-   - 0: 无认证，此时不需要证书和 CA。
+   - 0: 清除已配置的证书、私钥和CA路径。
    - 1: 服务器加载 CA 证书，用于验证客户端提供的证书。
    - 2: 服务器提供自身证书，供客户端验证。
    - 3: 双向认证。
@@ -7851,25 +8304,26 @@ AT+CIPSSLSCONF
 
 ::
 
-    // 单连接：(AT+CIPMUX=0)
+    AT+CIPMUX=1
+
+    // 清除证书配置
+    AT+CIPSSLSCONF=0
+
+    // 配置用于验证客户端的CA
+    AT+CIPSSLSCONF=1,,,"ca_1.crt"
+
+    // 配置服务器证书和私钥
+    AT+CIPSSLSCONF=2,"server_1.crt","server_1.key"
+
+    // 配置服务器证书、私钥和CA
     AT+CIPSSLSCONF=3,"server_1.crt","server_1.key","ca_1.crt"
-
-    // 无认证：(AT+CIPMUX=1)
-    AT+CIPSSLSCONF=0,0
-
-    // 客户端认证：(AT+CIPMUX=1)
-    AT+CIPSSLSCONF=0,2,"","","ca_1.crt"
-
-    // 服务器认证：(AT+CIPMUX=1)
-    AT+CIPSSLSCONF=0,1,"server_1.crt","server_1.key",""
-
-    // 双向认证：(AT+CIPMUX=1)
-    AT+CIPSSLSCONF=0,3,"server_1.crt","server_1.key","ca_1.crt"
 
 注意事项
 """"""""
 
 - 若需配置立即生效，请在启动 SSL 服务器前执行此命令。
+- 启动SSL服务器时，使用AT+CIPSERVER或AT+SAVETRANSLINK的 ``<CA enable>`` 参数决定是否验证客户端证书。
+- AT+SYSSTORE=1且固件启用配置存储时会保存证书路径。
 
 
 AT+CIPSSLSPSK
@@ -7915,8 +8369,8 @@ AT+CIPSSLSPSK
 参数
 """"""""
 
-- **<"psk">**: 字符串格式的预共享密钥，最大长度 32 字节。若 ``<"psk">`` 包含 ``\0`` 字符，请使用 `AT+CIPSSLSPSKHEX`_ 命令。
-- **<"hint">**: 预共享密钥标识，最大长度 32 字节。
+- **<"psk">**: 字符串格式的预共享密钥。服务器缓冲区可完整保存最多31字节。
+- **<"hint">**: 预共享密钥标识，最多完整保存31字节。
 
 注意事项
 """"""""
@@ -7967,8 +8421,8 @@ AT+CIPSSLSPSKHEX
 参数
 """"""""
 
-- **<"psk">**: 十六进制格式的预共享密钥，最大长度 64 个十六进制字符（32 字节），每个字节由两个十六进制字符表示。
-- **<"hint">**: 预共享密钥标识，最大长度 32 字节。
+- **<"psk">**: 十六进制格式的预共享密钥。使用偶数个有效十六进制字符，最多62个字符（31字节）。当前服务器实现按字符串保存解码后的密钥，含零字节的密钥无法完整保存。
+- **<"hint">**: 预共享密钥标识，最多31字节。
 
 
 AT+IPERF
@@ -7982,7 +8436,7 @@ AT+IPERF
 
 ::
 
-    AT+IPERF=<"direct">,<"type">,[<"ipaddr">],[<"time">],[<"port>]
+    AT+IPERF=<"direct">,<"type">[,<"ipaddr">][,<time>][,<port>]
 
 **响应：**
 
@@ -7993,11 +8447,11 @@ AT+IPERF
 参数
 """"""""
 
-- **<"direct">**: iperf 传输方向，"TX" 或 "RX"。
+- **<"direct">**: iperf 传输方向。"TX" 启动客户端，"RX" 启动监听服务器。
 - **<"type">**: 连接类型，"TCP" 或 "UDP"。
-- **<"ipaddr">**: 目标 IP 地址（客户端模式必须设置）。
-- **<"time">**: iperf 测试持续时间，默认 10 秒（单位：秒）。
-- **<"port">**: iperf 端口号，默认 5001。
+- **<"ipaddr">**: 目标 IP 地址，TX 模式必填。RX 模式指定后续参数时，此位置留空。
+- **<time>**: iperf 测试持续时间，默认 10 秒。
+- **<port>**: iperf 端口号，默认 5001。
 
 
 示例
@@ -8016,7 +8470,7 @@ AT+IPERFSTOP
 ^^^^^^^^^^^^
 功能：停止 BFLB 吞吐量测试。
 
-设置命令
+执行命令
 """"""""
 
 **命令：**
@@ -8061,6 +8515,12 @@ HTTP命令
      - 发送指定长度的 HTTP PUT 数据
    * - `AT+HTTPURLCFG`_
      - 设置/获取长 HTTP URL
+   * - `AT+HTTPCHEAD`_
+     - 设置或查询全局 HTTP 请求头
+   * - `AT+HTTPCFG`_
+     - 按证书索引设置全局 HTTPS 认证
+   * - `AT+HTTPCSNI`_
+     - 设置或查询 HTTPS 服务器名称指示
    * - `AT+HTTPSSLCFG`_
      - 设置/获取 HTTPS 证书
    * - `AT+HTTPRECVMODE`_
@@ -8074,6 +8534,7 @@ HTTP命令
 
 HTTP命令说明
 ~~~~~~~~~~~~
+
 AT+HTTPCLIENT
 ^^^^^^^^^^^^^
 发送 HTTP 客户端请求。
@@ -8085,9 +8546,12 @@ AT+HTTPCLIENT
 
 ::
 
-    AT+HTTPCLIENT=<linkid>,<opt>,<content-type>,<"url">,[,<"data">]
+    AT+HTTPCLIENT=<linkid>,<opt>,<content-type>,<"url">[,<"data">]
+    AT+HTTPCLIENT=<opt>,[<content-type>],[<"url">],[<"host">],[<"path">],<transport_type>[,<"data">][,<"header">...]
 
 **响应：**
+
+**带连接 ID**
 
 ::
 
@@ -8113,18 +8577,30 @@ AT+HTTPCLIENT
 
     +HTTPSTATUS:<linkid>,<err_code>
 
+**不带连接 ID**
+
+::
+
+    +HTTPCLIENT:<size>,<data>
+
+    OK
+
+HEAD 请求返回响应头。请求失败时返回 ``ERROR``。
 
 参数
 """"""""
 - **<linkid>**: HTTP 客户端请求的连接 ID，范围 [0~2]。
 
 - **<opt>**: HTTP 客户端请求方法：
+
   - 1: HEAD
   - 2: GET
   - 3: POST
   - 4: PUT
+  - 5: DELETE（仅用于不带连接 ID 的格式）
 
 - **<content-type>**: HTTP 客户端请求的数据类型：
+
   - 0: application/x-www-form-urlencoded
   - 1: application/json
   - 2: multipart/form-data
@@ -8132,7 +8608,15 @@ AT+HTTPCLIENT
 
 - **<url>**: HTTP/HTTPS 网址。
 
-- **<data>**: 若 <opt> 为 POST 请求，此参数包含发送至 HTTP 服务器的数据；否则无此参数（无需输入逗号表示该参数）。
+- **<host>**、**<path>**: 服务器地址和请求路径。使用完整 URL 时可留空。
+
+- **<transport_type>**: 传输类型。1 表示 HTTP，2 表示 HTTPS。URL 非空时，以 URL 的协议为准。
+
+- **<data>**: POST 请求数据。不带连接 ID 的 POST 请求必须填写此参数，其他请求不填写。
+
+- **<header>**: HTTP 请求头，格式为 ``Name: value``。
+
+- **<size>**: 本次返回的数据长度，单位：字节。
 
 - **<err_code>**: 错误原因：
   - 0: 文件成功接收
@@ -8151,13 +8635,15 @@ AT+HTTPCLIENT
 
 - 若包含 URL 的完整命令长度超过 256 字节，请先使用 AT+HTTPURLCFG 命令预设 URL，再将本命令的 <"url"> 参数设为 ""。
 
-- 若 url 参数非空，HTTP 客户端将使用该参数并忽略主机参数和路径参数；若 url 参数省略或为空字符串，HTTP 客户端将使用主机参数和路径参数。
+- 不带连接 ID 时，URL 留空且提供主机和路径时使用主机和路径，三者均留空时使用 AT+HTTPURLCFG 设置的全局 URL。
+
+- 不带连接 ID 时，Content-Type 参数可以留空。POST 请求默认使用 application/x-www-form-urlencoded。
 
 - 该命令不支持重定向。从服务器获取状态码 301（永久重定向）或 302（临时重定向）后，AT 不会自动重定向到新 URL 地址。您可使用工具获取实际 URL，再通过本命令访问。
 
 - 若包含 <"data"> 的完整命令长度超过 256 字节，请使用 AT+HTTPCPOST 命令。
 
-- 启用被动模式时，响应将变为 +HTTPC:<linkid>,<size>。
+- 带连接 ID 且启用被动模式时，数据通知为 +HTTPC:<linkid>,<size>。
 
 
 示例
@@ -8190,8 +8676,11 @@ AT+HTTPGETSIZE
 ::
 
     AT+HTTPGETSIZE=<linkid>,<"url">[,<timeout>]
+    AT+HTTPGETSIZE=<"url">[,<tx_size>][,<rx_size>][,<timeout>]
 
 **响应：**
+
+**带连接 ID**
 
 ::
 
@@ -8201,6 +8690,13 @@ AT+HTTPGETSIZE
 
     +HTTPSTATUS:<linkid>,<err_code>
 
+**不带连接 ID**
+
+::
+
+    +HTTPGETSIZE:<size>
+
+    OK
 
 参数
 """"""""
@@ -8208,15 +8704,19 @@ AT+HTTPGETSIZE
 
 - **<url>**: HTTP/HTTPS 网址，字符串参数需用引号包裹。
 
+- **<tx_size>**、**<rx_size>**: 单次发送和接收处理的最大长度，单位：字节，范围：[0,10240]，默认值：2048。0 表示使用默认值。
+
 - **<timeout>**: 网络超时时间，单位：毫秒，默认值：5000，范围：[0,180000]。
 
-- **<size>**: HTTP 资源大小。
+- **<size>**: HTTP 资源大小，单位：字节。不带连接 ID 时，长度未知或使用分块传输时返回 0。
 
 
 注意事项
 """"""""
 
 - 若包含 URL 的完整命令长度超过 256 字节，请先使用 AT+HTTPURLCFG 命令预设 URL，再将本命令的 <"url"> 参数设为 ""。
+
+- 不带连接 ID 时，使用 GET 请求，超时时间为 0 表示使用默认值。
 
 
 示例
@@ -8247,8 +8747,11 @@ AT+HTTPCGET
 ::
 
     AT+HTTPCGET=<linkid>,<"url">[,<timeout>]
+    AT+HTTPCGET=<"url">[,<tx_size>][,<rx_size>][,<timeout>]
 
 **响应：**
+
+**带连接 ID**
 
 ::
 
@@ -8258,6 +8761,15 @@ AT+HTTPCGET
 
     +HTTPSTATUS:<linkid>,<err_code>
 
+**不带连接 ID**
+
+::
+
+    +HTTPCGET:<size>,<data>
+
+    OK
+
+请求失败时返回 ``ERROR``。
 
 参数
 """"""""
@@ -8265,9 +8777,11 @@ AT+HTTPCGET
 
 - **<url>**: HTTP/HTTPS 网址，字符串参数需用引号包裹。
 
+- **<tx_size>**、**<rx_size>**: 单次发送和接收处理的最大长度，单位：字节，范围：[0,10240]，默认值：2048。0 表示使用默认值。
+
 - **<timeout>**: 网络超时时间，单位：毫秒，默认值：5000，范围：[0,180000]。
 
-- **<size>**: HTTP 资源大小。
+- **<size>**: 本次返回的数据长度，单位：字节。
 
 
 注意事项
@@ -8275,7 +8789,9 @@ AT+HTTPCGET
 
 - 若包含 URL 的完整命令长度超过 256 字节，请先使用 AT+HTTPURLCFG 命令预设 URL，再将本命令的 <"url"> 参数设为 ""。
 
-- 启用被动模式时，响应将变为 +HTTPC:<linkid>,<size>。
+- 不带连接 ID 时，超时时间为 0 表示使用默认值。
+
+- 带连接 ID 且启用被动模式时，数据通知为 +HTTPC:<linkid>,<size>。
 
 
 AT+HTTPCPOST
@@ -8290,6 +8806,7 @@ AT+HTTPCPOST
 ::
 
     AT+HTTPCPOST=<linkid>,<"url">,<length>
+    AT+HTTPCPOST=<"url">,<length>[,<header_count>[,<"header">...]]
 
 **响应：**
 
@@ -8313,6 +8830,13 @@ AT+HTTPCPOST
 
     SEND FAIL
 
+**不带连接 ID**
+
+::
+
+    +HTTPCPOST:<size>,<data>
+
+    SEND OK
 
 参数
 """"""""
@@ -8322,6 +8846,11 @@ AT+HTTPCPOST
 
 - **<length>**: 需 POST 的 HTTP 数据长度，最大长度等于系统可分配的堆内存大小。
 
+- **<header_count>**: 请求头个数，须与实际提供的请求头个数一致。默认值：0。
+
+- **<header>**: HTTP 请求头，格式为 ``Name: value``。
+
+- **<size>**: 本次返回的数据长度，单位：字节。
 
 注意事项
 """"""""
@@ -8330,7 +8859,9 @@ AT+HTTPCPOST
 
 - 本命令默认的 content-type 类型为 application/x-www-form-urlencoded。
 
-- 启用被动模式时，响应将变为 +HTTPC:<linkid>,<size>。
+- 带连接 ID 且启用被动模式时，数据通知为 +HTTPC:<linkid>,<size>。
+
+- 不带连接 ID 时，HTTP 状态码大于等于 400 返回 ``ERROR``。
 
 
 AT+HTTPCPUT
@@ -8345,6 +8876,7 @@ AT+HTTPCPUT
 ::
 
     AT+HTTPCPUT=<linkid>,<"url">,<content_type>,<length>
+    AT+HTTPCPUT=<"url">,<length>[,<header_count>[,<"header">...]]
 
 **响应：**
 
@@ -8368,6 +8900,13 @@ AT+HTTPCPUT
 
     SEND FAIL
 
+**不带连接 ID**
+
+::
+
+    +HTTPCPUT:<size>,<data>
+
+    SEND OK
 
 参数
 """"""""
@@ -8383,13 +8922,22 @@ AT+HTTPCPUT
 
 - **<length>**: 需 PUT 的 HTTP 数据长度，最大长度等于系统可分配的堆内存大小。
 
+- **<header_count>**: 请求头个数，须与实际提供的请求头个数一致。默认值：0。
+
+- **<header>**: HTTP 请求头，格式为 ``Name: value``。
+
+- **<size>**: 本次返回的数据长度，单位：字节。
 
 注意事项
 """"""""
 
 - 若包含 URL 的完整命令长度超过 256 字节，请先使用 AT+HTTPURLCFG 命令预设 URL，再将本命令的 <"url"> 参数设为 ""。
 
-- 启用被动模式时，响应将变为 +HTTPC:<linkid>,<size>。
+- 不带连接 ID 时，默认 Content-Type 为 application/x-www-form-urlencoded。
+
+- 带连接 ID 且启用被动模式时，数据通知为 +HTTPC:<linkid>,<size>。
+
+- 不带连接 ID 时，HTTP 状态码大于等于 400 返回 ``ERROR``。
 
 
 AT+HTTPURLCFG
@@ -8403,15 +8951,28 @@ AT+HTTPURLCFG
 
 ::
 
-    AT+HTTPURLCFG=0?
+    AT+HTTPURLCFG=<linkid>?
+    AT+HTTPURLCFG?
 
 **响应：**
+
+**带连接 ID**
 
 ::
 
     +HTTPURLCFG:<linkid>,<url length>,<url>
 
     OK
+
+**不带连接 ID**
+
+::
+
+    +HTTPURLCFG:<url length>,<url>
+
+    OK
+
+未设置全局 URL 时，只返回 ``OK``。
 
 设置命令
 """"""""
@@ -8421,6 +8982,7 @@ AT+HTTPURLCFG
 ::
 
     AT+HTTPURLCFG=<linkid>,<url length>
+    AT+HTTPURLCFG=<url length>
 
 **响应：**
 
@@ -8430,17 +8992,21 @@ AT+HTTPURLCFG
 
     >
 
-此响应表示 AT 已准备好接收串口数据，此时应输入 URL。当 URL 长度达到 <url length> 值时，系统返回：
+收到 ``>`` 后输入指定长度的 URL，无需附加换行。
+
+**带连接 ID，设置成功**
 
 ::
 
     SEND OK
 
-否则返回：
+**带连接 ID，设置失败**
 
 ::
 
     SEND FAIL
+
+不带连接 ID 时，设置成功返回 ``SET OK``，失败返回 ``ERROR``。
 
 
 参数
@@ -8448,10 +9014,171 @@ AT+HTTPURLCFG
 - **<linkid>**: HTTP 客户端请求的连接 ID。
 
 - **<url length>**: HTTP URL 长度，单位：字节：
-  - 0: 清除 HTTP URL 配置。
+
+  - 0: 清除对应的 HTTP URL 配置，直接返回 ``OK``。
   - [8,8192]: 设置 HTTP URL 配置。
 
 - **<url>**: HTTP/HTTPS URL 数据。
+
+注意事项
+""""""""
+
+- 不带连接 ID 时设置全局 URL。使用全局 URL 时，请求的 URL 参数须留空，AT+HTTPCLIENT 的主机和路径参数也须留空。
+
+
+AT+HTTPCHEAD
+^^^^^^^^^^^^
+设置/获取全局 HTTP 请求头。
+
+查询命令
+""""""""
+
+**命令：**
+
+::
+
+    AT+HTTPCHEAD?
+
+**响应：**
+
+::
+
+    +HTTPCHEAD:<index>,"<header>"
+
+    OK
+
+无全局请求头时只返回 ``OK``。
+
+设置命令
+""""""""
+
+**命令：**
+
+::
+
+    AT+HTTPCHEAD=<length>
+
+**响应：**
+
+::
+
+    OK
+
+    >
+
+收到 ``>`` 后输入指定长度的一条请求头，无需附加换行。设置成功返回 ``OK``，失败返回 ``ERROR``。
+
+参数
+""""""""
+
+- **<length>**: 请求头长度，单位：字节，范围：[0,65534]。0 表示清除全部全局请求头，并直接返回 ``OK``。
+- **<index>**: 请求头序号，从 0 开始。
+- **<header>**: HTTP 请求头，格式为 ``Name: value``。
+
+注意事项
+""""""""
+
+- 设置时，名称及大小写相同的请求头会被替换。
+- HTTP 和 HTTPS 请求优先使用全局配置中的同名请求头。名称匹配不区分大小写，多个同名字段以查询结果中的最后一项为准。
+- 定长请求不支持自定义 ``Content-Length`` 和 ``Transfer-Encoding``。
+
+
+AT+HTTPCFG
+^^^^^^^^^^
+设置全局 HTTPS 证书认证。
+
+设置命令
+""""""""
+
+**命令：**
+
+::
+
+    AT+HTTPCFG=0
+    AT+HTTPCFG=<auth_mode>,<pki_number>,<ca_number>
+
+**响应：**
+
+::
+
+    OK
+
+缺少所需凭据时返回 ``NO CERT FOUND``、``NO PRVT_KEY FOUND`` 或 ``NO CA FOUND``，随后返回 ``ERROR``。
+
+参数
+""""""""
+
+- **<auth_mode>**: 认证模式。
+
+  - 0: 不使用证书认证，只填写认证模式。
+  - 1: 使用客户端证书和私钥。
+  - 2: 使用 CA 证书校验服务端证书。
+  - 3: 同时使用客户端证书、私钥和 CA 证书。
+
+- **<pki_number>**: 客户端证书和私钥索引，模式 2 时填 0。
+- **<ca_number>**: CA 证书索引，模式 1 时填 0。
+
+注意事项
+""""""""
+
+- 此命令仅在启用 HTTPS 时可用。
+- 使用 `AT+SYSMFG`_ 以二进制类型（8）写入凭据。
+
+  - 客户端证书：命名空间 ``https_cert``，键名 ``https_cert.<pki_number>``。
+  - 客户端私钥：命名空间 ``https_key``，键名 ``https_key.<pki_number>``。
+  - CA 证书：命名空间 ``https_ca``，键名 ``https_ca.<ca_number>``。
+
+- 模式 2 和 3 允许在服务端证书校验失败后继续连接。
+- 配置在本次运行期间有效。`AT+HTTPSSLCFG`_ 仅覆盖指定连接的认证配置。重新设置 AT+HTTPCFG 会更新所有连接的认证配置。
+
+
+AT+HTTPCSNI
+^^^^^^^^^^^
+设置/获取 HTTPS 服务器名称指示（SNI）。
+
+查询命令
+""""""""
+
+**命令：**
+
+::
+
+    AT+HTTPCSNI?
+
+**响应：**
+
+::
+
+    +HTTPCSNI:"<server_name>"
+
+    OK
+
+未设置时只返回 ``OK``。
+
+设置命令
+""""""""
+
+**命令：**
+
+::
+
+    AT+HTTPCSNI=<"server_name">
+
+**响应：**
+
+::
+
+    OK
+
+参数
+""""""""
+
+- **<server_name>**: 后续 HTTPS 请求在 TLS 握手时发送的服务器名称。设置为空字符串时清除配置。
+
+注意事项
+""""""""
+
+- 此命令仅在启用 HTTPS 时可用。
 
 
 AT+HTTPSSLCFG
@@ -8693,7 +9420,7 @@ AT+HTTPRECVLEN
 
     AT+HTTPRECVLEN=0?
 
-    +CIPRECVLEN:0,100
+    +HTTPRECVLEN:0,100
 
     OK
 
@@ -8708,6 +9435,12 @@ MQTT命令
      - 描述
    * - `AT+MQTTUSERCFG`_
      - 获取/设置MQTT用户配置
+   * - `AT+MQTTLONGCLIENTID`_
+     - 设置长 MQTT 客户端 ID
+   * - `AT+MQTTLONGUSERNAME`_
+     - 设置长 MQTT 用户名
+   * - `AT+MQTTLONGPASSWORD`_
+     - 设置长 MQTT 密码
    * - `AT+MQTTCLIENTID`_
      - 获取/设置MQTT客户端ID
    * - `AT+MQTTUSERNAME`_
@@ -8769,7 +9502,8 @@ AT+MQTTUSERCFG
 
 ::
 
-    AT+MQTTUSERCFG=<LinkID>,<scheme>,<"client_id">,<"username">,<"password">[,<"cert_file">][,<"key_file">][,<"ca_file">]
+    AT+MQTTUSERCFG=<LinkID>,<scheme>,<"client_id">,<"username">,<"password">,<cert_key_ID>,<CA_ID>,<"path">
+    AT+MQTTUSERCFG=<LinkID>,<scheme>,<"client_id">[,<"username">][,<"password">][,<"cert_file">][,<"key_file">][,<"ca_file">]
 
 **响应：**
 
@@ -8781,24 +9515,147 @@ AT+MQTTUSERCFG
 """"""""
 
 - **<LinkID>**: 当前仅支持连接ID 0。
-- **<scheme>**:
-  - 0: 基于TCP的MQTT。
-  - 1: 基于TLS的MQTT（不验证证书）。
-  - 2: 基于TLS的MQTT（验证服务器证书）。
-  - 3: 基于TLS的MQTT（提供客户端证书）。
-  - 4: 基于TLS的MQTT（验证服务器证书并提供客户端证书）。
-- **<client_id>**: MQTT客户端ID，最大长度：23字节。
-- **<username>**: 登录MQTT代理服务器的用户名，最大长度：128字节。
-- **<password>**: 登录MQTT代理服务器的密码，最大长度：128字节。
-- **<"cert_file">**: 证书文件名。
-- **<"key_file">**: 私钥文件名。
-- **<"ca_file">**: 客户端用于验证服务器的CA文件名。
+- **<scheme>**: 使用证书索引时，取值如下。
+
+  - 1: 基于 TCP 的 MQTT。
+  - 2: 基于 TLS 的 MQTT，不验证证书。
+  - 3: 基于 TLS 的 MQTT，验证服务器证书。
+  - 4: 基于 TLS 的 MQTT，提供客户端证书。
+  - 5: 基于 TLS 的 MQTT，验证服务器证书并提供客户端证书。
+  - 6: 基于 WebSocket（WS）的 MQTT。
+  - 7: 基于加密 WebSocket（WSS）的 MQTT，不验证证书。
+  - 8: 基于 WSS 的 MQTT，验证服务器证书。
+  - 9: 基于 WSS 的 MQTT，提供客户端证书。
+  - 10: 基于 WSS 的 MQTT，验证服务器证书并提供客户端证书。
+
+  使用证书文件名时，取值 0 至 4，依次对应上表中的 1 至 5。
+
+- **<client_id>**: MQTT 客户端 ID。使用证书索引时最大长度为 256 字节，使用证书文件名时为 23 字节。
+- **<username>**、**<password>**: MQTT 用户名和密码。使用证书索引时最大长度各为 64 字节，使用证书文件名时各为 128 字节。使用证书索引且无需用户名或密码时，填空字符串。
+- **<cert_key_ID>**: 客户端证书和私钥索引，仅支持 0。
+- **<CA_ID>**: CA 证书索引，仅支持 0。
+- **<path>**: WebSocket 请求路径，最大长度为 32 字节。使用 TCP 或 TLS 时填空字符串。
+- **<cert_file>**: 客户端证书文件名。
+- **<key_file>**: 客户端私钥文件名。
+- **<ca_file>**: CA 证书文件名。
 
 注意事项
 """"""""
 
 - 整个AT命令长度应小于256字节。
-- 若<scheme>配置为3、5、8或10，为校验服务器证书有效期，需确保BLC7X4x在发送AT+MQTTCONN命令前已获取当前时间（可通过AT+CIPSNTPCFG配置SNTP获取时间，并通过AT+CIPSNPTIME?查询）。
+- 使用证书索引时，通过 `AT+SYSMFG`_ 以二进制类型（8）写入凭据。
+
+  - 客户端证书：命名空间 ``mqtt_cert``，键名 ``mqtt_cert`` 或 ``mqtt_cert.0``。
+  - 客户端私钥：命名空间 ``mqtt_key``，键名 ``mqtt_key`` 或 ``mqtt_key.0``。
+  - CA 证书：命名空间 ``mqtt_ca``，键名 ``mqtt_ca`` 或 ``mqtt_ca.0``。
+
+- 需要验证服务器证书时，请在连接前设置设备时钟。
+- 模式 6 至 10 为预留模式。执行 AT+MQTTCONN 时返回 ``ERROR``。
+
+
+AT+MQTTLONGCLIENTID
+^^^^^^^^^^^^^^^^^^^
+设置长 MQTT 客户端 ID。
+
+设置命令
+""""""""
+
+**命令：**
+
+::
+
+    AT+MQTTLONGCLIENTID=<LinkID>,<length>
+
+**响应：**
+
+::
+
+    OK
+
+    >
+
+收到 ``>`` 后输入指定长度的客户端 ID，无需附加换行。设置成功返回 ``OK``。
+
+参数
+""""""""
+
+- **<LinkID>**: 当前仅支持连接 ID 0。
+- **<length>**: 客户端 ID 长度，单位：字节，范围：[1,1024]。
+
+注意事项
+""""""""
+
+- 在 AT+MQTTUSERCFG 成功后、执行 AT+MQTTCONNCFG 或 AT+MQTTCONN 前设置。
+
+
+AT+MQTTLONGUSERNAME
+^^^^^^^^^^^^^^^^^^^
+设置长 MQTT 用户名。
+
+设置命令
+""""""""
+
+**命令：**
+
+::
+
+    AT+MQTTLONGUSERNAME=<LinkID>,<length>
+
+**响应：**
+
+::
+
+    OK
+
+    >
+
+收到 ``>`` 后输入指定长度的用户名，无需附加换行。设置成功返回 ``OK``。
+
+参数
+""""""""
+
+- **<LinkID>**: 当前仅支持连接 ID 0。
+- **<length>**: 用户名长度，单位：字节，范围：[1,1024]。
+
+注意事项
+""""""""
+
+- 在 AT+MQTTUSERCFG 成功后、执行 AT+MQTTCONNCFG 或 AT+MQTTCONN 前设置。
+
+
+AT+MQTTLONGPASSWORD
+^^^^^^^^^^^^^^^^^^^
+设置长 MQTT 密码。
+
+设置命令
+""""""""
+
+**命令：**
+
+::
+
+    AT+MQTTLONGPASSWORD=<LinkID>,<length>
+
+**响应：**
+
+::
+
+    OK
+
+    >
+
+收到 ``>`` 后输入指定长度的密码，无需附加换行。设置成功返回 ``OK``。
+
+参数
+""""""""
+
+- **<LinkID>**: 当前仅支持连接 ID 0。
+- **<length>**: 密码长度，单位：字节，范围：[1,1024]。
+
+注意事项
+""""""""
+
+- 在 AT+MQTTUSERCFG 成功后、执行 AT+MQTTCONNCFG 或 AT+MQTTCONN 前设置。
 
 
 AT+MQTTCLIENTID
@@ -8838,7 +9695,7 @@ AT+MQTTCLIENTID
 
 ::
 
-    AT+MQTTLONGCLIENTID=<LinkID>,<length>
+    AT+MQTTCLIENTID=<LinkID>,<length>
 
 **响应：**
 
@@ -9093,7 +9950,7 @@ AT+MQTTALPN
 
 ::
 
-    AT+MQTTALPN=<LinkID>,<alpn_counts>[,<"alpn">][,<"alpn">][,<"alpn">]
+    AT+MQTTALPN=<LinkID>,<alpn_counts>[,<"alpn">...]
 
 **响应：**
 
@@ -9106,7 +9963,8 @@ AT+MQTTALPN
 """"""""
 
 - **<LinkID>**: 当前仅支持连接ID 0。
-- **<alpn_counts>**: <”alpn”>参数的数量，范围：[0,5]。
+- **<alpn_counts>**: ALPN 字符串的数量，范围为 0 到 5，须与传入的字符串数量一致。
+
   - 0: 清除MQTT ALPN配置。
   - [1,5]: 设置MQTT ALPN配置。
 - **<"alpn">**: 可在ClientHello中向服务器发送多个ALPN。
@@ -9115,8 +9973,9 @@ AT+MQTTALPN
 """"""""
 
 - 整个AT命令长度应小于256字节。
-- MQTT ALPN仅在MQTT连接基于TLS或WSS时生效。
-- 需在设置AT+MQTTUSERCFG命令后设置AT+MQTTALPN。
+- MQTT ALPN 在 MQTT over TLS 连接的握手阶段生效。
+- 须在成功执行 ``AT+MQTTUSERCFG`` 后、执行 ``AT+MQTTCONNCFG`` 或 ``AT+MQTTCONN`` 前设置 ``AT+MQTTALPN``。
+- ``AT+MQTTCLEAN`` 成功后会清除 ALPN 配置。
 
 
 示例
@@ -9189,8 +10048,8 @@ AT+MQTTSNI
 """"""""
 
 - 整个AT命令长度应小于256字节。
-- MQTT SNI仅在MQTT连接基于TLS或WSS时生效。
-- 需在设置AT+MQTTUSERCFG命令后设置AT+MQTTSNI。
+- MQTT SNI 在 TLS 握手阶段生效。
+- 在 ``AT+MQTTUSERCFG`` 成功后，执行 ``AT+MQTTCONNCFG`` 或 ``AT+MQTTCONN`` 前设置。
 
 
 示例
@@ -9230,7 +10089,7 @@ AT+MQTTCONN
 
 ::
 
-    +MQTTCONN:<LinkID>,<state>,<scheme><"host">,<port>,<reconnect>
+    +MQTTCONN:<LinkID>,<state>,<scheme>,<"host">,<"port">,<"path">,<reconnect>
 
     OK
 
@@ -9244,21 +10103,21 @@ AT+MQTTCONN
 
 ::
 
-    AT+MQTTCONN=<LinkID>,<"host">,<port>,<reconnect>
+    AT+MQTTCONN=<LinkID>,<"host">,<port>,<reconnect>[,<timeout_ms>]
 
 **响应：**
 
 ::
 
+    +MQTTCONNECTED:<LinkID>,<scheme>,<"host">,<"port">,<"path">,<reconnect>
+
     OK
 
-    +MQTT:CONNECTED,0
-
-或
+连接断开时上报：
 
 ::
 
-    +MQTT:DISCONNECTED,0
+    +MQTTDISCONNECTED:<LinkID>
 
 
 参数
@@ -9267,6 +10126,7 @@ AT+MQTTCONN
 - **<LinkID>**: 当前仅支持连接ID 0。
 - **<"host">**: MQTT代理服务器域名，最大长度：128字节。
 - **<port>**: MQTT代理服务器端口，最大值：65535。
+- **<timeout_ms>**: 建连超时时间，单位：毫秒，范围：[3000,60000]，默认值：15000。
 - **<reconnect>**:
   - 0: MQTT不会自动重连。若连接建立后断开，无法使用此命令重建连接，需先发送AT+MQTTCLEAN=0清除连接，重新配置参数后再建立新连接。
   - 1: MQTT会自动重连，需占用更多资源。
@@ -9278,12 +10138,26 @@ AT+MQTTCONN
   - 4: 连接已建立
   - 5: 已连接，但未订阅任何主题
   - 6: 已连接，并订阅了MQTT主题
-- **<scheme>**:
-  - 0: 基于TCP的MQTT
-  - 1: 基于TLS的MQTT（不验证证书）
-  - 2: 基于TLS的MQTT（验证服务器证书）
-  - 3: 基于TLS的MQTT（提供客户端证书）
-  - 4: 基于TLS的MQTT（验证服务器证书并提供客户端证书）
+- **<scheme>**: `AT+MQTTUSERCFG`_ 中使用证书索引的传输模式，范围：[1,10]。状态为 0 时返回 0。
+- **<path>**: AT+MQTTUSERCFG 中设置的请求路径。连接前查询时主机、端口和路径均为空字符串。
+
+注意事项
+""""""""
+
+- 建连失败且查询状态为 2 时，可使用当前配置重试。
+- 启用 AT+SYSLOG=1 时，建连超时返回 ``ERR CODE:0x010a6057`` 和 ``ERROR``。
+- 启用 AT+SYSLOG=1 时，传输错误或客户端 ID 被拒绝时可上报 ``+MQTTERR``。
+
+  ::
+
+      +MQTTERR:<LinkID>,<error_type>,<connect_return_code>,<reserved>,<tls_err>,<cert_flags>,<sock_errno>
+
+  - **<error_type>**: 1 表示传输错误，2 表示服务器拒绝连接。
+  - **<connect_return_code>**: MQTT 建连返回码。服务器拒绝客户端 ID 时为 ``0x2``。
+  - **<reserved>**: 保留字段，固定为 ``0x0``。
+  - **<tls_err>**: TLS 错误码。
+  - **<cert_flags>**: 证书校验标志。
+  - **<sock_errno>**: 套接字错误码。
 
 
 AT+MQTTPUB
@@ -9301,7 +10175,7 @@ AT+MQTTPUB
 
 ::
 
-    AT+MQTTPUB=<LinkID>,<"topic">,<"data">,<qos>,<retain>
+    AT+MQTTPUB=<LinkID>,<"topic">,<"data">,<qos>,<retain>[,<timeout_ms>]
 
 **响应：**
 
@@ -9318,6 +10192,7 @@ AT+MQTTPUB
 - **<"data">**: 字符串形式的MQTT消息。
 - **<qos>**: 消息QoS等级，可设置为0、1或2，默认：0。
 - **<retain>**: 保留标志。
+- **<timeout_ms>**: 发布超时时间，单位：毫秒，范围：[3000,60000]，默认值：15000。
 
 
 注意事项
@@ -9362,7 +10237,7 @@ AT+MQTTPUBRAW
 
 ::
 
-    AT+MQTTPUBRAW=<LinkID>,<"topic">,<length>,<qos>,<retain>
+    AT+MQTTPUBRAW=<LinkID>,<"topic">,<length>,<qos>,<retain>[,<timeout_ms>]
 
 **响应：**
 
@@ -9378,13 +10253,13 @@ AT+MQTTPUBRAW
 
 ::
 
-    SEND OK
+    +MQTTPUB:OK
 
 否则返回：
 
 ::
 
-    SEND FAIL
+    +MQTTPUB:FAIL
 
 
 参数
@@ -9392,9 +10267,10 @@ AT+MQTTPUBRAW
 
 - **<LinkID>**: 当前仅支持连接ID 0。
 - **<"topic">**: MQTT主题，最大长度：128字节。
-- **<length>**: MQTT消息长度，最大长度受可用内存限制。
+- **<length>**: MQTT 消息长度，最大值取决于可用内存和 MQTT 报文长度上限。
 - **<qos>**: 发布消息的QoS等级，可设置为0、1或2，默认：0。
 - **<retain>**: 保留标志。
+- **<timeout_ms>**: 发布超时时间，单位：毫秒，范围：[3000,60000]，默认值：15000。收齐串口数据后开始计时。
 
 
 AT+MQTTSUB
@@ -9438,7 +10314,7 @@ AT+MQTTSUB
 
 ::
 
-    AT+MQTTSUB=<LinkID>,<"topic">,<qos>
+    AT+MQTTSUB=<LinkID>,<"topic">,<qos>[,<timeout_ms>]
 
 **响应：**
 
@@ -9450,7 +10326,7 @@ AT+MQTTSUB
 
 ::
 
-    +MQTTSUB,ALREADY_SUBSCRIBE
+    ALREADY SUBSCRIBE
 
     OK
 
@@ -9458,7 +10334,7 @@ AT+MQTTSUB
 
 ::
 
-    +MQTT:SUBRECV,<LinkID>,<topic_length>,<data_length>,<"topic">,<data>
+    +MQTTSUBRECV:<LinkID>,<"topic">,<data_length>,<data>
 
 参数
 """"""""
@@ -9474,6 +10350,13 @@ AT+MQTTSUB
   - 6: 已连接，并订阅了MQTT主题
 - **<topic>**: 订阅的主题
 - **<qos>**: 订阅的QoS等级
+- **<timeout_ms>**: 订阅超时时间，单位：毫秒，范围：[3000,60000]，默认值：15000。
+
+注意事项
+""""""""
+
+- QoS 0 在发出订阅报文后返回 ``OK``。QoS 1 和 2 在收到订阅确认后返回 ``OK``。
+- 最大接收报文长度为 3072 字节，包括主题和报文头。
 
 
 AT+MQTTUNSUB
@@ -9491,7 +10374,7 @@ AT+MQTTUNSUB
 
 ::
 
-    AT+MQTTUNSUB=<LinkID>,<"topic">
+    AT+MQTTUNSUB=<LinkID>,<"topic">[,<timeout_ms>]
 
 **响应：**
 
@@ -9503,7 +10386,7 @@ AT+MQTTUNSUB
 
 ::
 
-    +MQTTUNSUB:NO_UNSUBSCRIBE
+    NO UNSUBSCRIBE
 
     OK
 
@@ -9513,6 +10396,12 @@ AT+MQTTUNSUB
 
 - **<LinkID>**: 当前仅支持连接ID 0。
 - **<topic>**: MQTT主题，最大长度：128字节。
+- **<timeout_ms>**: 退订超时时间，单位：毫秒，范围：[3000,60000]，默认值：15000。
+
+注意事项
+""""""""
+
+- 发布、订阅或退订等待 MQTT 确认超时时，命令返回失败，连接仍可使用。
 
 
 AT+MQTTCLEAN
@@ -9543,8 +10432,423 @@ AT+MQTTCLEAN
 
 - **<LinkID>**: 当前仅支持连接ID 0。
 
+WebSocket命令
+-------------
+.. list-table:: 指令列表
+   :header-rows: 1
+   :widths: 25 75
+
+   * - 指令
+     - 描述
+   * - `AT+WSCFG`_
+     - 设置WebSocket连接配置
+   * - `AT+WSHEAD`_
+     - 查询/设置WebSocket请求头
+   * - `AT+WSOPEN`_
+     - 查询/建立WebSocket连接
+   * - `AT+WSSEND`_
+     - 发送WebSocket数据
+   * - `AT+WSDATAFMT`_
+     - 设置WebSocket数据上报格式
+   * - `AT+WSCLOSE`_
+     - 关闭WebSocket连接
+
+WebSocket命令说明
+~~~~~~~~~~~~~~~~~
+AT+WSCFG
+^^^^^^^^
+设置WebSocket连接配置。
+
+设置命令
+""""""""
+
+**命令：**
+
+::
+
+    AT+WSCFG=<link_id>,<ping_intv_sec>,<ping_timeout_sec>[,<buffer_size>[,<auth_mode>[,<pki_number>,<ca_number>]]]
+
+**响应：**
+
+::
+
+    OK
+
+参数
+""""""""
+
+- **<link_id>**: 连接ID，范围：[0,2]。
+- **<ping_intv_sec>**: Ping间隔，单位：秒，范围：[1,7200]。
+- **<ping_timeout_sec>**: Pong等待时间，单位：秒，范围：[1,7200]。
+- **<buffer_size>**: 缓冲区大小，单位：字节，范围：[1,16384]，默认值：1024。
+- **<auth_mode>**: WSS证书认证模式，默认值：0。
+
+  - 0: 不使用证书认证。
+  - 1: 使用客户端证书和私钥。
+  - 2: 使用CA证书校验服务端证书。
+  - 3: 使用客户端证书、私钥和CA证书。
+
+- **<pki_number>**: 客户端证书和私钥索引，模式2时填0。
+- **<ca_number>**: CA证书索引，模式1时填0。
+
+注意事项
+""""""""
+
+- 模式0省略两个证书索引。模式1至3填写两个索引，证书通过 `AT+SYSMFG`_ 写入。
+- 认证配置在下一次建立WSS连接时生效。
+- Ping间隔、Pong等待时间和缓冲区大小为预留参数。
+
+
+AT+WSHEAD
+^^^^^^^^^
+查询/设置全局WebSocket请求头。
+
+查询命令
+""""""""
+
+**命令：**
+
+::
+
+    AT+WSHEAD?
+
+**响应：**
+
+::
+
+    +WSHEAD:<index>,"<header>"
+
+    OK
+
+设置命令
+""""""""
+
+**命令：**
+
+::
+
+    AT+WSHEAD=<req_header_len>
+
+**响应：**
+
+::
+
+    OK
+
+    >
+
+收到 ``>`` 后输入指定长度的一条请求头，无需附加换行。设置成功返回 ``OK``。
+
+参数
+""""""""
+
+- **<req_header_len>**: 请求头长度，单位：字节。0表示清除全部请求头并直接返回 ``OK``。
+- **<index>**: 请求头序号，从0开始。
+- **<header>**: 请求头，格式为 ``Name: value``。
+
+注意事项
+""""""""
+
+- 请求头用于后续建立的WebSocket连接。握手请求受缓冲区大小限制。
+
+
+AT+WSOPEN
+^^^^^^^^^
+查询/建立WebSocket连接。
+
+查询命令
+""""""""
+
+**命令：**
+
+::
+
+    AT+WSOPEN?
+
+**响应：**
+
+::
+
+    +WSOPEN:<link_id>,<state>,"<uri>"
+
+    OK
+
+设置命令
+""""""""
+
+**命令：**
+
+::
+
+    AT+WSOPEN=<link_id>,<"uri">[,<"subprotocol">][,<timeout_ms>][,<"auth">]
+
+**响应：**
+
+::
+
+    +WS_CONNECTED:<link_id>
+
+    OK
+
+参数
+""""""""
+
+- **<link_id>**: 连接ID，范围：[0,2]。
+- **<state>**: 连接状态。0表示已断开，2表示已连接。
+- **<uri>**: WebSocket地址，支持 ``ws://`` 和 ``wss://``。
+- **<subprotocol>**: WebSocket子协议。
+- **<timeout_ms>**: 连接等待时间，单位：毫秒，范围：[1,180000]，默认值：15000。
+- **<auth>**: ``Authorization`` 请求头的值。填写此参数时须指定 ``<timeout_ms>``。
+
+
+AT+WSSEND
+^^^^^^^^^
+发送WebSocket数据。
+
+设置命令
+""""""""
+
+**命令：**
+
+::
+
+    AT+WSSEND=<link_id>,<length>[,<opcode>][,<timeout_ms>][,<fin>]
+
+**响应：**
+
+::
+
+    OK
+
+    >
+
+收到 ``>`` 后输入指定长度的数据。发送成功返回 ``SEND OK``。
+
+参数
+""""""""
+
+- **<link_id>**: 连接ID，范围：[0,2]。
+- **<length>**: 发送长度，单位：字节，范围：[0,16384]。长度为0时直接发送空帧。
+- **<opcode>**: 帧操作码，范围：[0,15]，默认值：1。0表示连续帧，1表示文本帧，2表示二进制帧。
+- **<timeout_ms>**: 发送超时时间，单位：毫秒，范围：[0,60000]，默认值：10000。
+- **<fin>**: 结束标志，范围：[0,1]，默认值：1。
+
+注意事项
+""""""""
+
+- 操作码大于2时，结束标志须为1。
+- 发送最后一个连续帧时，将 ``<length>`` 设为0、``<opcode>`` 设为0、``<fin>`` 设为1。
+
+
+AT+WSDATAFMT
+^^^^^^^^^^^^
+设置WebSocket数据上报格式。
+
+设置命令
+""""""""
+
+**命令：**
+
+::
+
+    AT+WSDATAFMT=<link_id>,[<meta_data_level>],[<meta_data_mask>]
+
+**响应：**
+
+::
+
+    OK
+
+参数
+""""""""
+
+- **<link_id>**: 连接ID，范围：[0,2]。
+- **<meta_data_level>**: 上报级别，范围：[0,2]，默认值：0。此参数预留。
+- **<meta_data_mask>**: 上报字段掩码，范围：[1,63]，默认值：48（0x30）。
+
+  - 0x01: 操作码，预留。
+  - 0x02: FIN结束标志。
+  - 0x04: 帧负载总长度，预留。
+  - 0x08: 帧负载偏移，预留。
+  - 0x10: 本次上报的数据长度，单位：字节。
+  - 0x20: 上报末尾附加CR-LF。
+
+注意事项
+""""""""
+
+- 恢复默认格式时，将两个可选字段留空并保留逗号。
+- 数据上报格式为 ``+WS_DATA:<link_id>[,<fin>][,<length>],<data>``。
+
+
+AT+WSCLOSE
+^^^^^^^^^^
+关闭WebSocket连接并清除该连接的配置。
+
+设置命令
+""""""""
+
+**命令：**
+
+::
+
+    AT+WSCLOSE=<link_id>
+
+**响应：**
+
+::
+
+    OK
+
+参数
+""""""""
+
+- **<link_id>**: 连接ID，范围：[0,2]。
+
+注意事项
+""""""""
+
+- 此命令直接断开传输连接。
+
+
+经典蓝牙命令
+------------
+
+开启 ``CONFIG_ATMODULE_BT_CLASSIC`` 编译经典蓝牙命令。
+``CONFIG_ATMODULE_BT_SPP`` 控制串口协议（SPP）命令。
+
+.. list-table::
+   :header-rows: 1
+   :widths: 50 50
+
+   * - 指令
+     - 描述
+   * - ``AT+BTINIT?``、``AT+BTINIT=<enable>``
+     - 查询、启用（1）或停用（0）经典蓝牙。
+   * - ``AT+BTNAME?``、``AT+BTNAME="<name>"``
+     - 查询或设置设备名称，最长 32 字节。``AT+SYSSTORE=1`` 时保存修改。
+   * - ``AT+BTSCANMODE=<mode>``
+     - 设置关闭（0）、可连接（1）、可发现且可连接（2）或仅可发现（3）。
+   * - ``AT+BTSTARTDISC=<mode>,<duration>,<count>``
+     - 搜索附近设备，模式为通用（0）或有限（1）。时长范围为 1 至 48，单位为 1.28 秒。
+       结果在 ``OK`` 之前上报，每轮最多 16 条。数量为 0 时使用整个结果缓存。
+   * - ``AT+BTCOD=<major>,<minor>,<service>``
+     - 设置设备类别。三个字段的范围分别为 0–31、0–63 和 0–2047。
+   * - ``AT+BTTXPWR=<br_power>,<edr_power>``
+     - 启用经典蓝牙后设置 BR 和 EDR 的目标发射功率，单位为 dBm。
+       BR 支持 0–10，EDR 支持 0–8。单个参数取 ``0xFF``（255）时保留该项当前设置。
+       两项均为 ``0xFF`` 时返回 ``ERROR``。
+   * - ``AT+BTSECPARAM?``、``AT+BTSECPARAM=<io_cap>,<pin_type>,"<pin>"``
+     - 查询或设置经典蓝牙配对参数。查询返回 ``+BTSECPARAM:<io_cap>,<pin_type>,"<pin>"``。
+   * - ``AT+BTKEYREPLY=0,<passkey>``
+     - 收到 ``+BTKEYREQ`` 后，应答 0～999999 的十进制配对密钥。
+   * - ``AT+BTPINREPLY=0,"<pin>"``
+     - 收到 ``+BTPINREQ`` 后，应答 1～16 字节的传统配对 PIN。
+   * - ``AT+BTSECCFM=0,<accept>``
+     - 接受（1）或拒绝（0）由 ``+BTCFMREQ`` 上报的配对请求。
+   * - ``AT+BTENCDEV?``
+     - 查询经典蓝牙绑定，返回 ``+BTENCDEV:<index>,"<address>"``。
+   * - ``AT+BTENCCLEAR=<index>``、``AT+BTENCCLEAR``
+     - 按索引删除一条经典蓝牙绑定，或清除全部经典蓝牙绑定。
+   * - ``AT+BTSPPINIT?``、``AT+BTSPPINIT=<role>``
+     - 查询或设置停用（0）、客户端（1）或服务端（2）。切换角色前先停用 SPP。
+   * - ``AT+BTSPPSTART``
+     - 在服务端角色接受 SPP 连接。可用 ``AT+BTSCANMODE=2`` 使设备可发现、可连接。
+   * - ``AT+BTSPPCONN?``、``AT+BTSPPCONN=0,<security>,"<address>"``
+     - 查询当前 SPP 连接或由客户端发起连接。安全模式支持 0（无加密要求）、
+       0x0036（54，要求链路加密）和 0x3000（12288，要求链路加密和认证）。
+       认证需要满足要求的链路密钥或配对方式。
+   * - ``AT+BTSPPDISCONN=0``
+     - 断开 SPP 连接。
+   * - ``AT+BTSPPSEND=0,<length>``、``AT+BTSPPSEND``
+     - 在 ``>`` 提示后发送指定字节数，或进入串口透传。
+
+使用安全命令前，先用 ``AT+BTINIT=1`` 启用经典蓝牙。
+IO 能力为 0（仅显示）、1（显示并可确认或拒绝）、2（仅键盘输入）或 3（无输入输出）。
+PIN 类型为 0 时，在配对时请求输入 PIN，并忽略设置命令中的 PIN 字符串。
+类型为 1 时，自动使用设置的 1～16 字节 PIN。需要认证的传统配对要求使用 16 字节 PIN。
+关闭经典蓝牙时会重置配对参数。
+
+BLE 和经典蓝牙共用认证回调。两者同时使用时，先初始化 BLE 并配置其 IO 能力，再配置经典蓝牙。
+例如，两者均可设置为显示并可确认或拒绝。设置不兼容时返回 ``ERROR``。未设置经典蓝牙 IO 能力时，
+查询返回根据当前回调得出的能力值。
+
+收到配对上报后，按以下方式处理。
+
+- ``+BTKEYREQ:"<address>"`` 请求用 ``AT+BTKEYREPLY`` 输入配对密钥。
+- ``+BTPINREQ:"<address>"`` 请求用 ``AT+BTPINREPLY`` 输入 PIN。
+- ``+BTCFMREQ:"<address>",<passkey>`` 请求用 ``AT+BTSECCFM`` 确认或拒绝。
+  Just Works 确认请求的密钥字段为 ``000000``。
+- ``+BTKEYNTF:0,<passkey>`` 显示需要在对端输入的配对密钥。
+
+绑定索引从 0 开始，删除后可能发生变化。按索引删除前请先查询列表。
+删除绑定时可能会断开对应的经典蓝牙连接。
+
+``AT+BTSPPCONN`` 先返回 ``OK``。客户端达到请求的安全等级后才打开 RFCOMM。
+收到配对请求后即可通过 AT 应答。SPP 建连结果异步上报。
+
+SPP 连接索引为 0。建连和断开分别上报 ``+BTSPPCONN:0,"<address>"`` 和
+``+BTSPPDISCONN:0,"<address>"``。失败时分别上报 ``+BTSPPCONN:0,-1`` 和
+``+BTSPPDISCONN:-1``。命令模式以 ``+BTDATA:<length>,<data>`` 上报收到的数据。
+透传模式直接输出数据。单独发送 ``+++`` 或链路断开时，串口回到命令模式。
+
+
+A2DP 音频
+~~~~~~~~~
+
+开启 ``CONFIG_ATMODULE_BT_A2DP`` 编译 A2DP 命令，然后发送
+``AT+BTINIT=1`` 启用经典蓝牙。A2DP 使用 SBC 编码和连接索引 ``0``。
+
+.. list-table::
+   :header-rows: 1
+   :widths: 45 55
+
+   * - 命令
+     - 说明
+   * - ``AT+BTA2DPINIT?``、``AT+BTA2DPINIT=<role>``
+     - 查询或选择角色。查询返回 ``+BTA2DPINIT:<role>``。
+       ``0`` 关闭，``1`` 为 Source，``2`` 为 Sink。关闭 A2DP 前先断开经典蓝牙连接，
+       切换角色前先关闭 A2DP。
+   * - ``AT+BTA2DPCONN?``、``AT+BTA2DPCONN=0,"<address>"``
+     - 查询当前连接或连接到指定地址。连接请求先返回 ``OK``，
+       成功后上报 ``+BTA2DPCONN:0,"<address>"``，失败上报 ``+BTA2DPCONN:0,-1``。
+       查询有连接时返回相同的地址格式，无连接时返回 ``+BTA2DPCONN:-1``。
+       对端主动连接也会上报地址。
+   * - ``AT+BTA2DPDISCONN=0``
+     - 断开 A2DP。命令先返回 ``OK``，断开后上报
+       ``+BTA2DPDISCONN:0,"<address>"``。已有 SPP 连接可以继续收发。
+   * - ``AT+BTA2DPSRC?``、``AT+BTA2DPSRC=0,"<url>"``
+     - 查询或设置 Source 的 MP3 音源。设置在下次打开音源时生效。
+       已设置音源时查询返回 ``+BTA2DPSRC:<url>,mp3``，未设置时返回
+       ``+BTA2DPSRC:NULL,NULL``。
+   * - ``AT+BTA2DPCTRL=0,<control>``
+     - 控制播放。操作编号由当前角色决定。
+
+Source 的 ``<control>`` 为 ``0`` 停止、``1`` 播放或恢复、``2`` 暂停。
+支持 ``http://``、``https://`` 和 ``flash://spiffs/<path>``。
+网络音源在下载过程中播放，HTTPS 使用固件的根证书包验证服务器。
+Flash 音源从已挂载的 AT 文件系统读取，例如 ``flash://spiffs/music.mp3``
+对应 ``/music.mp3``。停止后再次播放从文件开头开始。
+已连接的对端也可以通过 AVRCP 暂停或恢复播放。
+
+Sink 需要开启 ``CONFIG_ATMODULE_BT_A2DP_SINK`` 并连接本地音频 Codec。
+Sink 通过音频输出接口播放收到的 SBC 音频。AVRCP 连接就绪后，
+``<control>`` 为 ``0`` 停止、``1`` 播放、``2`` 下一曲、``3`` 上一曲、
+``4`` 按下快进键、``5`` 松开快进键。
+
+Source 连接音响并播放文件的示例::
+
+    AT+BTINIT=1
+    AT+BTA2DPINIT=1
+    AT+BTA2DPCONN=0,"12:34:56:78:9A:BC"
+    AT+BTA2DPSRC=0,"http://192.168.1.100/music.mp3"
+    AT+BTA2DPCTRL=0,1
+
+将地址和 URL 替换为实际值。收到连接成功上报后发送播放命令。
+
+
 BLE命令
 --------
+
 .. list-table:: 指令列表
    :header-rows: 1
    :widths: 50 100
@@ -9652,6 +10956,109 @@ BLE命令
    * - `AT+BLESETGAPAPPEARANCE`_
      - 设置 BLE GAP Appearance 值
 
+
+BLE 使用说明
+~~~~~~~~~~~~
+
+用 ``AT+CMD?`` 查询当前固件启用的 BLE 命令和调用形式。
+
+启用 ``CONFIG_ATMODULE_V2_0`` 和 ``CONFIG_BLUETOOTH_APP`` 以使用 BLE 命令。
+BLE OTA 和配网分别由 ``CONFIG_ATMODULE_BLE_OTA`` 和 ``CONFIG_ATMODULE_BLUFI`` 启用。
+绑定持久化需要 ``CONFIG_BT_SETTINGS``、``CONFIG_PARTITION``、``CONFIG_BFLB_MTD``
+和 ``CONFIG_LITTLEFS``。
+
+- ``AT+BLEINIT=0/1/2/3`` 分别为反初始化、客户端、服务端和双角色。连接索引从
+  0 开始，上限由 ``CONFIG_BT_MAX_CONN`` 决定。发现的属性和默认 GATT 服务使用从 1 开始的索引。重连后重新发现 GATT 属性。
+- ``AT+BLECFGMTU?`` 查询实际协商 MTU。只有一条 BLE 连接时，用
+  ``AT+BLECFGMTU=<conn_index>,<mtu>`` 发起交换。可请求的 MTU 上限由构建配置决定。
+  透传单次 UART 写入最多为协商后的 ATT MTU 减 3 字节。
+- ``AT+BLEGATTSSRVCRE`` 创建默认 GATT 服务。
+  ``AT+BLEGATTSSRVSTART[=<srv_index>]`` 和 ``AT+BLEGATTSSRVSTOP[=<srv_index>]``
+  启停所有服务或指定服务。``AT+BLESRVCHG=<conn_index>`` 向已订阅的对端发送
+  Service Changed 指示。
+- 先用 ``AT+BLEGATTCPRIMSRV=<conn_index>`` 发现主服务，再用
+  ``AT+BLEGATTCCHAR=<conn_index>,<srv_index>`` 发现特征和描述符。
+  ``AT+BLEGATTCINCLSRV=<conn_index>,<srv_index>`` 查询包含服务。
+- ``AT+BLEGATTCWR=<conn_index>,<srv_index>,<char_index>,[<desc_index>,]<length>``、
+  ``AT+BLEGATTSSETATTR=<srv_index>,<char_index>,[<desc_index>,]<length>``
+  和默认服务的四参数 ``AT+BLEGATTSNTFY`` / ``AT+BLEGATTSIND`` 在 ``>`` 后接收指定长度的
+  原始字节，成功后返回 ``OK``。写特征时可省略描述符参数或留空。
+- ``AT+BLESPPCFG=1,<tx_srv>,<tx_char>,<rx_srv>,<rx_char>[,<auto_conn>]``
+  配置透传使用的 GATT 路径。客户端或服务端模式下执行 ``AT+BLESPP`` 进入透传。
+  ``AT+SAVETRANSLINK=2,<role>,<tx_srv>,<tx_char>,<rx_srv>,<rx_char>,"<peer_addr>"``
+  保存上电恢复配置，客户端按对端公共地址连接。按保护间隔发送 ``+++`` 退出透传，
+  再用 ``AT+SAVETRANSLINK=0`` 清除保存项。
+- ``AT+BLEENCDEV?`` 查询绑定列表。用 ``AT+BLEENCCLEAR=<index>`` 删除单条，
+  或用 ``AT+BLEENCCLEAR`` 清除全部。
+
+串口上报格式
+^^^^^^^^^^^^
+
+文本行以 ``\r\n`` 结束。遇到二进制帧时，按 ``<len>`` 读取原始字节后，再读取
+末尾 ``\r\n``。负载允许包含逗号、零字节和换行。
+
+.. code-block:: text
+
+    +BLESCAN:"<addr>",<rssi>,<adv_data>,<scan_rsp_data>,<addr_type>
+    +BLESCANDONE
+    +BLECONN:<conn_index>,"<addr>"
+    +BLEDISCONN:<conn_index>,"<addr>"
+    +BLECONN:<conn_index>,-1
+    +BLECONNPARAM: <conn_index>,-1
+    +READ:<conn_index>,"<addr>"
+    +WRITE:<conn_index>,<srv_index>,<char_index>,[<desc_index>],<len>,<value>
+    +BLEGATTCRD:<conn_index>,<len>,<value>
+    +NOTIFY:<conn_index>,<srv_index>,<char_index>,<len>,<value>
+    +INDICATE:<conn_index>,<srv_index>,<char_index>,<len>,<value>
+    +BLESECREQ:<conn_index>
+    +BLESECNTFYKEY:<conn_index>,<passkey>
+    +BLESECKEYREQ:<conn_index>
+    +BLEAUTHCMPL:<conn_index>,<result>
+
+默认 GATT 服务使用上述 ``+READ`` 和 ``+WRITE`` 格式。写特征时描述符字段为空。
+订阅写包含 CCC 描述符索引和两个小端字节。若 Host 在提交时拒绝连接参数更新请求，
+``+BLECONNPARAM: <conn_index>,-1`` 在 ``ERROR`` 前输出。
+BLE 透传下，``SYSMSG`` bit 2 控制 ``>`` 前的 ``+BLE_TT_MODE`` 以及订阅写短消息
+``+WRITE:<conn_index>``。透传期间屏蔽连接参数、数据长度和 MTU 更新事件。
+
+配网和 OTA
+^^^^^^^^^^
+
+- ``AT+BLUFI?`` 查询配网状态。``AT+BLUFI=1[,<auth_floor>]`` 启动 Wi-Fi 配网，
+  ``AT+BLUFI=0`` 关闭。使用 Bouffalo BLE 配网客户端。串口输出
+  ``+SSID:<ssid>`` 和 ``+PASSWORD:<password>``。入网成功后，凭据通过 Wi-Fi AT
+  配置保存以供上电重连。``AT+BLUFINAME?`` 查询配网广播名，
+  ``AT+BLUFINAME="<name>"`` 设置下次配网使用的名称。默认 ``BLUFI_DEVICE``，
+  最长 26 字节。BluFi 自定义数据和 ``AT+BLUFISEND`` 保留为 TODO。
+- ``AT+BLEOTA?`` 查询升级状态。``AT+BLEOTA=1`` 启动 Bouffalo OAD，
+  ``AT+BLEOTA=0`` 停止。``AT+BLEOTANAME?`` 查询升级广播名，
+  ``AT+BLEOTANAME="<name>"`` 设置下次升级使用的名称。默认名称为 ``BFLB-OTA``，最长 29 字节。
+  Bouffalo OAD 客户端传输 ``build/build_out/<firmware>.xz.hash``。
+  传输内容为 XZ 镜像和尾部 32 字节 SHA-256。中断重试时从偏移 0 开始。
+- 启动 OTA 或初始化普通 BLE 前先关闭配网。配网和 OTA 使用单实例广播。
+
+BLE HID
+^^^^^^^
+
+启用 ``CONFIG_BLE_HOGP_DEVICE`` 和 ``CONFIG_ATMODULE_BLE_HID`` 后可使用 HID 命令。
+HID 与普通 BLE、Wi-Fi 配网及 BLE OTA 互斥。启用 HID 前请先退出这些模式。
+
+- ``AT+BLEHIDINIT?`` 返回 ``+BLEHIDINIT:0`` 或 ``+BLEHIDINIT:1``，随后返回
+  ``OK``。``AT+BLEHIDINIT=1`` 以 ``BFLB-HID`` 为广播名称开始可连接广播，
+  同时最多接受一个 HID 主机。``AT+BLEHIDINIT=0`` 停止广播、断开连接并注销服务。
+- ``AT+BLEHIDKB=<modifiers>,<key_1>,<key_2>,<key_3>,<key_4>,<key_5>,<key_6>[,<hold>]``
+  发送 8 位修饰键掩码和六个 8 位按键编码。空位填 0。
+  ``hold=0`` 为默认值，普通键立即释放，修饰键保持原掩码。
+  ``hold=1`` 保持整个报告，直到下一条键盘命令。发送
+  ``AT+BLEHIDKB=0,0,0,0,0,0,0`` 释放所有普通键和修饰键。
+- ``AT+BLEHIDMUS=<buttons>,<x>,<y>,<wheel>`` 发送鼠标报告。``buttons``
+  的 bit 0–2 分别表示左键、右键和中键。相对位移和滚轮的取值为 −127 到 127。
+  Boot Protocol 下滚轮值须为 0。
+- ``AT+BLEHIDCONSUMER=<usage>`` 在 Report Protocol 下发送取值为 0 到 4095 的
+  Consumer Page 用途码并自动释放。取值为 0 时发送释放报告。
+
+发送报告前，HID 主机须建立加密连接并订阅对应报告。报告成功排队后返回 ``OK``。
+连接和断开 HID 主机时，AT 口分别上报 ``+BLEHIDCONN`` 和 ``+BLEHIDDISCONN``。
 
 BLE命令说明
 ~~~~~~~~~~~
@@ -10731,7 +12138,9 @@ AT+BLEGATTSNTFY
 
 ::
 
-    AT+BLEGATTSNTFY=<srv_index>,<char_index>,<length>
+    AT+BLEGATTSNTFY=<srv_index>,<char_index>,<length>[,<conn_index>]
+
+默认 GATT 服务使用 ``AT+BLEGATTSNTFY=<conn_index>,<srv_index>,<char_index>,<length>``，发送成功后返回 ``OK``。下列响应适用于自定义服务。
 
 **响应：**
 
@@ -10780,7 +12189,9 @@ AT+BLEGATTSIND
 
 ::
 
-    AT+BLEGATTSIND=<srv_index>,<char_index>,<length>
+    AT+BLEGATTSIND=<srv_index>,<char_index>,<length>[,<conn_index>]
+
+默认 GATT 服务使用 ``AT+BLEGATTSIND=<conn_index>,<srv_index>,<char_index>,<length>``，发送成功后返回 ``OK``。下列响应适用于自定义服务。
 
 **响应：**
 
@@ -10975,7 +12386,7 @@ GATTC 写入特征值。
 
 ::
 
-    AT+BLEGATTCWR=<conn_index>,<srv_index>,<char_index>,<length>
+    AT+BLEGATTCWR=<conn_index>,<srv_index>,<char_index>,[<desc_index>,]<length>
 
 **响应：**
 
@@ -10983,7 +12394,7 @@ GATTC 写入特征值。
 
     >
 
-符号 > 表示 AT 已准备好接收串口数据，此时可输入数据。当达到参数 <length> 指定的数据长度时，通知开始。
+符号 > 表示 AT 已准备好接收串口数据，此时可输入数据。收到 <length> 字节后，客户端开始写入。
 
 若数据传输成功，AT 返回：
 
@@ -10994,10 +12405,11 @@ GATTC 写入特征值。
 参数
 """"""""
 
-- <conn_index>: BLE 连接索引，范围：[0,1]。
+- <conn_index>: BLE 连接索引，范围由构建配置决定。
 - <srv_index>: 服务索引，从 1 开始。
 - <char_index>: 特征值索引，从 1 开始。
-- <length>: 最大数据长度为 244。
+- <desc_index>: 可选的描述符索引，从 1 开始。
+- <length>: 写入的字节数。
 
 示例
 """"""""
@@ -11026,22 +12438,23 @@ GATTC 读取特征值。
 
 ::
 
-    AT+BLEGATTCRD=<conn_index>,<srv_index>,<char_index>
+    AT+BLEGATTCRD=<conn_index>,<srv_index>,<char_index>[,<desc_index>]
 
 **响应：**
 
 ::
 
-    +BLEREAD=<conn_index>,<srv_index>,<char_index>,<length>
+    +BLEGATTCRD:<conn_index>,<len>,<value>
     OK
 
 参数
 """"""""
 
-- <conn_index>: BLE 连接索引，范围：[0,1]。
+- <conn_index>: BLE 连接索引，范围由构建配置决定。
 - <srv_index>: 服务索引，从 1 开始。
 - <char_index>: 特征值索引，从 1 开始。
-- <length>: 数据长度
+- <desc_index>: 可选的描述符索引，从 1 开始。
+- <len>: 响应中包含的原始数据字节数。
 
 示例
 """"""""

@@ -484,8 +484,6 @@ static uint32_t bflb_data_compare(const uint8_t *expected, uint8_t *input, uint3
 
 int main(void)
 {
-    board_init();
-
     struct bflb_device_s *aes;
 
     aes = bflb_device_get_by_name(BFLB_NAME_SEC_AES);

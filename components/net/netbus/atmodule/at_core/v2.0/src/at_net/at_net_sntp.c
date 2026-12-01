@@ -51,7 +51,7 @@
 
 #include <FreeRTOS.h>
 #include <task.h>
-#include "lwip/apps/sntp.h"
+#include "at_net_sntp.h"
 
 #include "lwip/opt.h"
 #include "lwip/timeouts.h"
@@ -63,6 +63,11 @@
 
 #include <string.h>
 #include <time.h>
+#include "at_main.h"
+#if defined(CONFIG_ATMODULE_CONFIG_STORAGE) && CONFIG_ATMODULE_CONFIG_STORAGE
+#include <semphr.h>
+#include "at_net_config.h"
+#endif
 #if LWIP_UDP
 
 /* Handle support for more than one server via SNTP_MAX_SERVERS */
@@ -282,10 +287,40 @@ sntp_format_time(s32_t sec)
   return ctime(&ut);
 }
 #endif /* LWIP_DEBUG && !sntp_format_time */
-static uint32_t ntp_sec, ntp_frag, time_obtained;
+static int64_t ntp_offset_us;
+static bool ntp_time_set;
 static uint32_t ntp_update_delay = SNTP_UPDATE_DELAY;
-typedef void (*ntp_sync_cb)(void);
 static ntp_sync_cb ntp_time_sync_cb = NULL;
+static uint32_t ntp_update_remaining;
+
+#if defined(CONFIG_ATMODULE_CONFIG_STORAGE) && CONFIG_ATMODULE_CONFIG_STORAGE
+#define AT_SNTP_CHECKPOINT_INTERVAL_MS (60ULL * 60 * 1000)
+
+static StaticSemaphore_t sntp_checkpoint_mutex_storage;
+static SemaphoreHandle_t sntp_checkpoint_mutex;
+static uint64_t sntp_next_checkpoint_ms;
+static bool sntp_clock_valid;
+#endif
+
+static void sntp_update_timeout(void *arg)
+{
+    u32_t delay;
+
+    (void)arg;
+
+    if (sntp_pcb == NULL) {
+        return;
+    }
+
+    if (ntp_update_remaining == 0) {
+        sntp_request(NULL);
+        return;
+    }
+
+    delay = LWIP_MIN(ntp_update_remaining, LWIP_UINT32_MAX / 4);
+    ntp_update_remaining -= delay;
+    sys_timeout(delay, sntp_update_timeout, NULL);
+}
 
 /**
  * SNTP processing of received timestamp
@@ -335,13 +370,13 @@ sntp_process(const struct sntp_timestamps *timestamps)
   SNTP_SET_SYSTEM_TIME_NTP(sec, frac);
 
   taskENTER_CRITICAL();
-  ntp_sec = sec + DIFF_SEC_1970_2036;
-  ntp_frag = frac;
-  time_obtained = xTaskGetTickCount();
+  sntp_set_time((u32_t)sec + DIFF_SEC_1970_2036, SNTP_FRAC_TO_US(frac));
+#if defined(CONFIG_ATMODULE_CONFIG_STORAGE) && CONFIG_ATMODULE_CONFIG_STORAGE
+  sntp_clock_valid = true;
+#endif
   if (ntp_time_sync_cb)
     ntp_time_sync_cb();
   
-  //bx_sys_time_update(((uint64_t)ntp_sec) * 1000 + ntp_frag / 1000);
   taskEXIT_CRITICAL();
 
   LWIP_UNUSED_ARG(frac); /* might be unused if only seconds are set */
@@ -531,18 +566,17 @@ sntp_recv(void *arg, struct udp_pcb *pcb, struct pbuf *p, const ip_addr_t *addr,
 #endif /* SNTP_MONITOR_SERVER_REACHABILITY */
     /* Set up timeout for next request (only if poll response was received)*/
     if (sntp_opmode == SNTP_OPMODE_POLL) {
-      u32_t sntp_update_delay;
       sys_untimeout(sntp_try_next_server, NULL);
       sys_untimeout(sntp_request, NULL);
+      sys_untimeout(sntp_update_timeout, NULL);
 
       /* Correct response, reset retry timeout */
       SNTP_RESET_RETRY_TIMEOUT();
 
-      //sntp_update_delay = (u32_t)SNTP_UPDATE_DELAY;
-      sntp_update_delay = ntp_update_delay;
-      sys_timeout(sntp_update_delay, sntp_request, NULL);
+      ntp_update_remaining = ntp_update_delay;
+      sntp_update_timeout(NULL);
       LWIP_DEBUGF(SNTP_DEBUG_STATE, ("sntp_recv: Scheduled next time request: %"U32_F" ms\n",
-                                     sntp_update_delay));
+                                     ntp_update_delay));
     }
   } else if (err == SNTP_ERR_KOD) {
     /* KOD errors are only processed in case of an explicit poll response */
@@ -719,6 +753,8 @@ sntp_stop(void)
 #endif /* SNTP_MONITOR_SERVER_REACHABILITY */
     sys_untimeout(sntp_request, NULL);
     sys_untimeout(sntp_try_next_server, NULL);
+    sys_untimeout(sntp_update_timeout, NULL);
+    ntp_update_remaining = 0;
     udp_remove(sntp_pcb);
     sntp_pcb = NULL;
   }
@@ -857,32 +893,78 @@ sntp_getserver(u8_t idx)
   return IP_ADDR_ANY;
 }
 
-int sntp_get_time(uint32_t *seconds, uint32_t *frags)
+void sntp_set_time(uint32_t seconds, uint32_t usec)
 {
-    uint32_t seconds_now, frags_now;
-    int ms_diff;
-
     taskENTER_CRITICAL();
-
-    if (0 == ntp_sec) {
-        *seconds = 0;
-        *frags = 0;
-    } else {
-        ms_diff = ((int32_t)xTaskGetTickCount()) - ((int32_t)time_obtained);
-
-        seconds_now = ntp_sec;
-        frags_now = ntp_frag / 1000;
-
-        seconds_now += (ms_diff / 1000);
-        frags_now += (ms_diff % 1000);
-
-        *seconds = seconds_now;
-        *frags = frags_now;
-    }
-
+    ntp_time_set = true;
+    ntp_offset_us = (int64_t)seconds * 1000000 + usec - (int64_t)at_current_ms_get() * 1000;
+#if defined(CONFIG_ATMODULE_CONFIG_STORAGE) && CONFIG_ATMODULE_CONFIG_STORAGE
+    sntp_clock_valid = false;
+#endif
     taskEXIT_CRITICAL();
-    return 0;
 }
+
+int sntp_get_time(uint32_t *seconds, uint32_t *usec)
+{
+    taskENTER_CRITICAL();
+    bool initialized = ntp_time_set;
+    int64_t now_us = ntp_offset_us + (int64_t)at_current_ms_get() * 1000;
+    taskEXIT_CRITICAL();
+
+    *seconds = now_us / 1000000;
+    *usec = now_us % 1000000;
+    return initialized ? 0 : -1;
+}
+
+#if defined(CONFIG_ATMODULE_CONFIG_STORAGE) && CONFIG_ATMODULE_CONFIG_STORAGE
+void sntp_restore_clock(void)
+{
+    int64_t utc_ms;
+
+    if (!sntp_checkpoint_mutex) {
+        sntp_checkpoint_mutex = xSemaphoreCreateMutexStatic(&sntp_checkpoint_mutex_storage);
+    }
+    sntp_next_checkpoint_ms = 0;
+    sntp_clock_valid = false;
+    if (at_net_config_sntp_load(&utc_ms, &at_net_config->sntp_cfg.timezone)) {
+        sntp_set_time(utc_ms / 1000, (utc_ms % 1000) * 1000);
+        sntp_clock_valid = true;
+    }
+}
+
+bool sntp_checkpoint_due(void)
+{
+    return sntp_clock_valid && at_current_ms_get() >= sntp_next_checkpoint_ms;
+}
+
+int sntp_checkpoint(bool stopping)
+{
+    bool save = false;
+
+    xSemaphoreTake(sntp_checkpoint_mutex, portMAX_DELAY);
+    taskENTER_CRITICAL();
+    if (sntp_clock_valid && (stopping || sntp_checkpoint_due())) {
+        uint32_t seconds, usec;
+
+        sntp_get_time(&seconds, &usec);
+        at_net_config->sntp_clock.utc_ms = (int64_t)seconds * 1000 + usec / 1000;
+        at_net_config->sntp_clock.timezone = at_net_config->sntp_cfg.timezone;
+        save = at_net_config->sntp_clock.utc_ms > 0;
+        sntp_next_checkpoint_ms = at_current_ms_get() + AT_SNTP_CHECKPOINT_INTERVAL_MS;
+    }
+    if (stopping) {
+        sntp_clock_valid = false;
+    }
+    taskEXIT_CRITICAL();
+
+    int ret = 0;
+    if (save && at_net_config_save(AT_CONFIG_KEY_SNTP_CLOCK) != 1) {
+        ret = -1;
+    }
+    xSemaphoreGive(sntp_checkpoint_mutex);
+    return ret;
+}
+#endif
 
 #if SNTP_SERVER_DNS
 /**

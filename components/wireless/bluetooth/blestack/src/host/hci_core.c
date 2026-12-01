@@ -33,6 +33,9 @@
 #include "keys.h"
 #include "monitor.h"
 #include "hci_core.h"
+#if defined(CONFIG_BT_BREDR) && defined(CONFIG_BT_A2DP)
+#include "a2dp.h"
+#endif
 #include "ecc.h"
 #include "hci_ecc.h"
 
@@ -6558,6 +6561,11 @@ extern struct net_buf_pool spp_pool;
 
 int bt_disable_action(void)
 {
+    #if defined(CONFIG_BT_BREDR) && defined(CONFIG_BT_A2DP) && \
+        defined(BFLB_BREDR_PATCH_DEINIT_CLEANUP)
+    /* Clear A2DP state before deleting Host resources. */
+    bt_a2dp_deinit();
+    #endif
     #if defined(CONFIG_BT_PRIVACY)
     k_delayed_work_del_timer(&bt_dev.rpa_update);
     #endif
@@ -6614,7 +6622,7 @@ int bt_disable_action(void)
     #if defined(CONFIG_BT_BREDR)
     #if defined(BFLB_BREDR_PATCH_DEINIT_CLEANUP) && \
         !(CONFIG_BLE_USING_DYNAMIC_RAM)
-    /* Tear down BR/EDR profile SDP records (a2dp/avrcp/hfp/spp each registered
+    /* Tear down BR/EDR profile SDP records (avrcp/hfp/spp each registered
      * one via bt_sdp_register_service during enable). When CONFIG_BLE_USING_DYNAMIC_RAM
      * is on, this is already done through bt_conn_deinit()->bt_l2cap_deinit()->
      * bt_l2cap_br_deinit(); guard below runs it for the non-dynamic-RAM build so

@@ -8,7 +8,7 @@ frame buffers. Screens are described statically at build time, pixel data of GRA
 asynchronously), and several panels can share one controller. Video panels are implemented for the BL618DG (MIPI DSI and
 RGB pins), whose display processing unit also has a Base layer for video frames (including the YUV formats of a camera)
 and two OSD layers ([`scanout/bl618dg_dpu`](scanout/bl618dg_dpu/README.md)). Parallel RGB on the BL616 ("SIM v1")
-requires an additional ROM function-table library. A serial RGB backend for the BL616CL is not implemented; see section 2.
+requires an additional ROM function-table library. See section 2.
 
 Enable the framework with `CONFIG_BSP_DISPLAY=y` (section 3.1). LVGL examples are in
 [`examples/display`](../../../examples/display).
@@ -193,7 +193,7 @@ CONFIG_DISPLAY_DEFAULT_IF_DBI_B8=y
 CONFIG_DISPLAY_DEFAULT_MODULE_ST7796_320X480=y
 CONFIG_DISPLAY_DEFAULT_CS_GPIO=y
 CONFIG_DISPLAY_DEFAULT_CS_PIN=5
-CONFIG_DISPLAY_DEFAULT_DMA="dma0_ch3"
+CONFIG_DISPLAY_DEFAULT_DMA="auto"
 CONFIG_DISPLAY_DEFAULT_LLI_COUNT=20
 CONFIG_DISPLAY_DEFAULT_BACKLIGHT_GPIO=y
 CONFIG_DISPLAY_DEFAULT_BACKLIGHT_PIN=17
@@ -318,7 +318,7 @@ For several panels, special wiring or a custom module, the chain *bus → endpoi
 file:
 
 ```c
-static display_dbi_bus_t dbi0 = DISPLAY_DBI_BUS(.dma = "dma0_ch3", .lli = lli, .lli_count = 20,
+static display_dbi_bus_t dbi0 = DISPLAY_DBI_BUS(.dma = "auto", .lli = lli, .lli_count = 20,
                                                 .ifaces = DISPLAY_DBI_IFACES({ DISPLAY_IFACE_DBI_B8,
                                                                                board_display_dbi_b8_gpio_init,
                                                                                board_display_dbi_b8_gpio_deinit }));
@@ -622,7 +622,6 @@ Video panels:
 - SIM v1 (BL616, parallel RGB) needs an additional library that provides the ROM function-table symbol `__edata_etext_final`.
   The symbol is weak, so a BL616 build with `DISPLAY_SCANOUT_SIM_V1` (on by default there) still links, but
   `display_init()` of an RGB panel on this scanout returns `-ENOTSUP` without the library.
-  A serial RGB backend for the BL616CL is not implemented.
 - The DPU of the BL618DG: YUYV and NV12 frames go to the Base layer only (the OSD layers have no such formats); the
   window of an OSD layer cannot be resized without a frame of that size (`display_bl618dg_dpu_hw_layer_flip(hw,layer,fb,win)`);
   rotation is not supported on video panels.
@@ -637,7 +636,6 @@ Video panels:
   initialization sequence. For the default display of a MIPI DSI panel, the application can change the commands of the RAM
   copy of the module (`display_default_get_module()`, section 3.2). A standard RGB panel has no command port, so
   `display_default_get_module()` is not available for it.
-- The standard serial RGB module has timing data only; no scanout backend drives a serial RGB link.
 - Revision A0 of the BL618DG and its low-power core are not supported. The backlight of the BL618DG development board is
   always on.
 - There is no event for a hardware error of a scanout; a failure while running is reported by the call that stops it.

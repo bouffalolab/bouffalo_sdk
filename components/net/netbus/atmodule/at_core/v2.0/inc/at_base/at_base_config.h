@@ -12,7 +12,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
-#include <regex.h>
+#include <stdbool.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -46,32 +46,13 @@ typedef struct {
 
 typedef uint8_t base_sysmsgfilter_cfg;
 
-
-#define BASE_SYSMSGFILTER_PART_MAX 64
-#define BASE_SYSMSGFILTER_CFLAGS_MAX 7
-
-typedef struct {
-    uint16_t head_len;
-    uint16_t tail_len;
-    uint8_t cflags;
-    uint8_t head[BASE_SYSMSGFILTER_PART_MAX + 1];
-    uint8_t tail[BASE_SYSMSGFILTER_PART_MAX + 1];
-} base_sysmsgfilter_rule;
-
-typedef struct base_sysmsgfilter_entry {
-    base_sysmsgfilter_rule rule;
-    regex_t head;
-    regex_t tail;
-    struct base_sysmsgfilter_entry *next;
-} base_sysmsgfilter_entry;
+typedef struct base_sysmsgfilter_entry base_sysmsgfilter_entry;
 
 typedef struct {
     uint8_t direct;
     uint32_t address;
     uint32_t write_value;
 } base_sysreg_cfg;
-
-typedef int64_t base_systime_stamp;
 
 typedef enum {
     BASE_SLEEP_MODE_DISABLE = 0,
@@ -96,7 +77,9 @@ typedef struct {
     base_sysmsg_cfg sysmsg_cfg;
     base_sysmsgfilter_cfg sysmsgfilter_cfg;
     base_sysmsgfilter_entry *sysmsgfilter_rules;
-    base_systime_stamp systime_stamp;
+#ifndef CONFIG_ATMODULE_NETWORK
+    int64_t systime_stamp;
+#endif
     uint16_t trans_interval_ms;
     base_sleep_mode sleep_mode;
     base_sleepwk_cfg sleepwk_cfg;
@@ -110,21 +93,8 @@ int at_base_config_save(const char *key);
 
 int at_base_config_default(void);
 
-void at_base_sysmsgfilter_reset(void);
-
-/* Command helpers require successful base configuration initialization.
- * Set/update arguments are validated by the command handlers. */
-int at_base_sysmsgfilter_set_enabled(unsigned int enabled);
-
-int at_base_sysmsgfilter_get_enabled(void);
-
-int at_base_sysmsgfilter_update(int operation, const base_sysmsgfilter_rule *rule);
-
-int at_base_sysmsgfilter_get(unsigned int index, base_sysmsgfilter_rule *rule);
-
-/* May run before base init. Valid data/output pointers are supplied by the write paths.
- * Return the unfiltered middle of this write; never combine separate writes. */
-int at_base_sysmsgfilter_apply(const uint8_t *data, size_t length, size_t *offset, size_t *remaining);
+int64_t at_base_time_get_ms(void);
+void at_base_time_set_ms(int64_t utc_ms);
 
 #ifdef __cplusplus
 }
