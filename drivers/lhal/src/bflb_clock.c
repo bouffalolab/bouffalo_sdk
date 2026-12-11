@@ -7,6 +7,8 @@
 #include "bl616_clock.h"
 #elif defined(BL616CL)
 #include "bl616cl_clock.h"
+#elif defined(BL602P)
+#include "bl602p_clock.h"
 #elif defined(BL618DG)
 #include "bl618dg_clock.h"
 #endif

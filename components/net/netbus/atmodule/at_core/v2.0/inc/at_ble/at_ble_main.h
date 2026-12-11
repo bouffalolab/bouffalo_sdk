@@ -39,6 +39,7 @@ int at_ble_stop(void);
 bool at_ble_is_busy(void);
 
 int at_ble_host_start(void);
+int at_ble_host_wait_ready(void);
 bool at_ble_host_ready(void);
 int at_ble_init(int role);
 
@@ -103,7 +104,7 @@ int at_ble_conn_get_mtu(int idx, int *mtu_size);
 int at_ble_conn_update_mtu(int idx);
 int at_ble_conn_configure_mtu(int idx, uint16_t mtu);
 
-int at_ble_gatts_service_get(int srv_idx, uint8_t *srv_uuid, uint8_t *srv_type,uint8_t *uuid_type);
+int at_ble_gatts_service_get(int srv_idx, uint8_t *srv_uuid, uint8_t *srv_type, uint8_t *uuid_type, bool *started);
 bool at_ble_gatts_create_default(void);
 int at_ble_gatts_default_set_started(int srv_idx, bool started);
 bool at_ble_gatts_default_report(bool characteristics);
@@ -118,13 +119,12 @@ int at_ble_gatts_service_del(int srv_idx);
 
 int at_ble_gatts_service_register(int enable);
 
-int at_ble_gatts_service_char_get(int srv_idx, int char_idx, uint8_t *char_uuid, uint32_t *char_prop,uint32_t *char_perm,uint8_t *uuidtype);
+int at_ble_gatts_service_char_get(int srv_idx, int char_idx, uint8_t *char_uuid, uint32_t *char_prop,
+                                  uint8_t *uuidtype);
 
 int at_ble_gatts_service_char_set(int srv_idx, int char_idx, uint8_t *char_uuid, uint32_t char_prop,uint32_t char_perm, uint8_t uuid_type);
 
-int at_ble_gatts_service_notify(int idx,int srv_idx, int char_idx, void * buffer, int length);
-
-int at_ble_gatts_service_indicate(int idx,int srv_idx, int char_idx, void * buffer, int length);
+int at_ble_gatts_dynamic_send(int idx, int srv_idx, int char_idx, const void *data, uint16_t len, bool indicate);
 
 int at_ble_gatts_service_read(int srv_idx, int char_idx, void * buffer, int length);
 

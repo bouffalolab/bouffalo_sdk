@@ -90,7 +90,7 @@ static int display_frame(void)
         if (rows > draw_rows) {
             rows = draw_rows;
         }
-        display_area_t area = { .x = 0, .y = y, .w = CAM_LCD_W, .h = rows };
+        display_draw_area_t area = { .x = 0, .y = y, .w = CAM_LCD_W, .h = rows };
         const void *pixels = display_buffer + y * row_bytes;
 
         flags = display_os_irq_save();

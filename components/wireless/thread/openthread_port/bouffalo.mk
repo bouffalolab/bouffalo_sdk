@@ -6,7 +6,7 @@ include $(COMPONENT_PATH)/../openthread_common.mk
 
 COMPONENT_PRIV_INCLUDEDIRS := .
 
-COMPONENT_SRCS := ot_alarm.c ot_freertos.c ot_link_metric.c ot_radio.c ot_sys_iot.c ot_uart_iot.c
+COMPONENT_SRCS := ot_alarm.c ot_freertos.c ot_link_metric.c ot_port_sysinit.c ot_radio.c ot_sys_iot.c ot_uart_iot.c
 
 ifneq (CONFIG_OT_CLI, "")
 COMPONENT_SRCS += ot_logging.c

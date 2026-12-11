@@ -424,6 +424,14 @@ bridgeif_output(struct netif *netif, struct pbuf *p)
   return err;
 }
 
+/* Check the output function before treating netif state as bridge data.
+ * Other interfaces can store their own driver data in state. */
+static bridgeif_private_t *
+bridgeif_management_state(struct netif *netif)
+{
+  return netif && netif->linkoutput == bridgeif_output ? netif->state : NULL;
+}
+
 /** The actual bridge input function. Port netif's input is changed to call
  * here. This function decides where the frame is forwarded.
  */
@@ -680,6 +688,50 @@ bridgeif_add_port(struct netif *bridgeif, struct netif *portif)
   netif_clear_flags(portif, NETIF_FLAG_ETHARP);
 
   return ERR_OK;
+}
+
+err_t
+bridgeif_fdb_snapshot(struct netif *bridgeif, bridgeif_fdb_row_t *rows, size_t max, size_t *count)
+{
+  bridgeif_private_t *br = bridgeif_management_state(bridgeif);
+  if (!br || !count)
+    return ERR_ARG;
+  /* Let the console query the capacity before allocating a temporary buffer outside the lock. */
+  *count = (size_t)br->max_fdbd_entries + br->max_fdbs_entries;
+  if (!rows)
+    return ERR_OK;
+  if (max < *count)
+    return ERR_BUF;
+  *count = 0;
+  for (u16_t i = 0; i < br->max_fdbd_entries; ++i) {
+    bridgeif_fdb_row_t *r = &rows[*count];
+    u8_t port;
+    if (bridgeif_fdb_get_slot(br->fdbd, i, &r->addr, &port, &r->age) == ERR_OK) {
+      r->ports = (bridgeif_portmask_t)1 << port;
+      r->is_static = 0;
+      ++*count;
+    }
+  }
+  for (u16_t i = 0; i < br->max_fdbs_entries; ++i) {
+    if (br->fdbs[i].used) {
+      bridgeif_fdb_row_t *r = &rows[(*count)++];
+      r->addr = br->fdbs[i].addr;
+      r->ports = br->fdbs[i].dst_ports;
+      r->age = 0;
+      r->is_static = 1;
+    }
+  }
+  return ERR_OK;
+}
+
+/* A zero new_age_s reads statistics. A nonzero value reapplies aging using each entry's last refresh. */
+err_t
+bridgeif_fdb_manage(struct netif *bridgeif, u16_t new_age_s, bridgeif_fdb_stats_t *stats)
+{
+  bridgeif_private_t *br = bridgeif_management_state(bridgeif);
+  if (!br || !stats)
+    return ERR_ARG;
+  return bridgeif_fdb_manage_dynamic(br->fdbd, new_age_s, stats);
 }
 
 err_t

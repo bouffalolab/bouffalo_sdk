@@ -347,6 +347,17 @@ static int wpas_op_class_supported(struct wpa_supplicant *wpa_s,
 	}
 
 	if (op_class->op_class == 130) {
+		const struct he_capabilities *he =
+			&mode->he_capab[IEEE80211_MODE_INFRA];
+		bool vht_80p80 = (mode->vht_capab & VHT_CAP_SUPP_CHAN_WIDTH_MASK) ==
+			VHT_CAP_SUPP_CHAN_WIDTH_160_80PLUS80MHZ;
+		bool he_80p80 = he->he_supported &&
+			(he->phy_cap[HE_PHYCAP_CHANNEL_WIDTH_SET_IDX] &
+			 HE_PHYCAP_CHANNEL_WIDTH_SET_80PLUS80MHZ_IN_5G);
+
+		if (!vht_80p80 && !he_80p80)
+			return 0;
+
 		/* Need at least two non-contiguous 80 MHz segments */
 		found = 0;
 

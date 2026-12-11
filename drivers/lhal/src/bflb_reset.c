@@ -7,6 +7,8 @@
 #include "bl616_reset.h"
 #elif defined(BL616CL)
 #include "bl616cl_reset.h"
+#elif defined(BL602P)
+#include "bl602p_reset.h"
 #elif defined(BL618DG)
 #include "bl618dg_reset.h"
 #endif

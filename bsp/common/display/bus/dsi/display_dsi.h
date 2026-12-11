@@ -55,7 +55,7 @@ typedef struct {
     const char *dev;                     /**< Device name, NULL: "dsi" */
     uint8_t lanes_wired;                 /**< Data lanes wired on the board: 1, 2 or 4 */
     display_dsi_lane_order_t lane_order; /**< Lane swap according to the board layout */
-    uint16_t lane_rate_max_mbps;         /**< Board limit of the lane rate, Mbit/s; 0: only the PLL steps limit it */
+    uint16_t lane_rate_max_mbps;         /**< Maximum lane rate of the board in Mbit/s (0 for no board limit) */
 } display_dsi_host_cfg_t;
 
 /**

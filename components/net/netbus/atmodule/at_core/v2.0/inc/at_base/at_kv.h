@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #define AT_KV_NAME_MAX 15
+#define AT_KV_I32_TEXT_MAX_LEN 11
 
 enum {
     AT_KV_U8 = 1,
@@ -24,6 +25,8 @@ int at_kv_init(void);
 int at_kv_deinit(void);
 /* Returns value length or a negative error; free(*value) on success. */
 int at_kv_get(const char *namespace, const char *key, uint8_t *type, void **value);
+/* Reads a decimal integer of the expected type. Returns 0 on success or a negative error. */
+int at_kv_get_number(const char *namespace, const char *key, uint8_t type, int64_t *value);
 /* Decimal text; type must be AT_KV_U8..AT_KV_I32. */
 int at_kv_parse_number(int type, const char *text, int64_t *value);
 /* type == 0 deletes a key; NULL key clears the namespace. */

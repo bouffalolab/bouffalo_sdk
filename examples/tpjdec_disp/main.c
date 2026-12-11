@@ -316,7 +316,7 @@ static int display_image(struct IODEV *dev)
         draw_result = -EINPROGRESS;
         draw_pending = true; /* Arm before submit: completion can be inline. */
         bflb_dbi_feature_control(dbi_hd, DBI_CMD_INPUT_PIXEL_FORMAT, DBI_PIXEL_INPUT_FORMAT_YUV444);
-        display_area_t area = { .x = 0, .y = row, .w = dev->out_img_w, .h = rows };
+        display_draw_area_t area = { .x = 0, .y = row, .w = dev->out_img_w, .h = rows };
 
         ret = display_draw_async(screen, &area, pending_pixels, rows * row_bytes);
         if (ret) {
@@ -364,7 +364,7 @@ static int fill_rect(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint32_t rg
             if (ch > rows) {
                 ch = rows;
             }
-            display_area_t area = { .x = x + dx, .y = y + dy, .w = cw, .h = ch };
+            display_draw_area_t area = { .x = x + dx, .y = y + dy, .w = cw, .h = ch };
             int ret = display_draw(screen, &area, draw_buff, cw * ch * N_BPP);
 
             if (ret) {
@@ -390,7 +390,7 @@ static int draw_text(uint16_t y, uint32_t color, const char *text)
         return -ENOTSUP;
     }
     int ret = display_simple_font_draw(&cfg, draw_buff, 0, 0, text);
-    display_area_t area = { .x = 20, .y = y, .w = width, .h = 16 };
+    display_draw_area_t area = { .x = 20, .y = y, .w = width, .h = 16 };
 
     return ret ? ret : display_draw(screen, &area, draw_buff, width * 16u * N_BPP);
 }

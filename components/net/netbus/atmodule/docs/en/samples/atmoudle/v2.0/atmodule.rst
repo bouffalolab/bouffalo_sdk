@@ -178,7 +178,6 @@ AT will report important state changes or messages in the system.
 - **+BLE:GATTWRITE:<idx>,<srv_idx>,<char_idx>,<len>,<data>**: Bluetooth GATT write (<idx>: connection index, <srv_idx>: service index, <char_idx>: characteristic index, <len>: length, <data>: data )
 - **+BLE:READPERMISSION:<idx>,<srv_idx>,<char_idx>**: Bluetooth GATT server read permission event (notifies that a remote client issued a read request on characteristic <char_idx> in service <srv_idx> for connection <idx>)
 - **+BLE:GATTREAD:<idx>,<srv_idx>,<char_idx>,<len>**: Bluetooth GATT read (<idx>: connection index, <srv_idx>: service index, <char_idx>: characteristic index, <len>: length)
-- **+BLE:INDICATION:<status>,<srv_idx>,<char_idx>**: Bluetooth indication (<status>: 0=disable, 1=enable, 2=ack, <srv_idx>, <char_idx>)
 - **+BLE:NOTIFICATION:<status>,<srv_idx>,<char_idx>**: Bluetooth notification (<status>: 0=disable, 1=enable, <srv_idx>, <char_idx>)
 - **+BLE:NOTIDATA:<idx>,<srv_idx>,<char_idx>,<len>,<data>**: Bluetooth notification data (<idx>: connection index, <srv_idx>: service index, <char_idx>: characteristic index, <len>: data_length , <data>: data)
 - **+BLE:SRV:<idx>,<srv_idx>,<uuid>,<type>,<start_handle>,<end_handle>**: Bluetooth service info
@@ -11302,7 +11301,7 @@ Enable ``CONFIG_ATMODULE_BT_CLASSIC`` to build the Classic Bluetooth commands.
        requirement), 0x0036 (54, link encryption required), and 0x3000 (12288, link encryption and
        authentication required). Authentication requires a suitable link key or pairing method.
    * - ``AT+BTSPPDISCONN=0``
-     - Disconnect the SPP link.
+     - Close the SPP session and keep the shared Classic Bluetooth ACL link.
    * - ``AT+BTSPPSEND=0,<length>``, ``AT+BTSPPSEND``
      - Send exactly the specified number of bytes after the ``>`` prompt, or enter serial passthrough.
 
@@ -11332,13 +11331,15 @@ removing a bond by index. Bond removal may disconnect the affected Classic
 Bluetooth link.
 
 ``AT+BTSPPCONN`` acknowledges the request with ``OK``. The client waits for the
-requested security level before opening RFCOMM. Send a pairing reply as soon
-as its report arrives. The result of the SPP connection attempt arrives
+requested security level before opening RFCOMM. The client can reuse an ACL link
+to the same peer. Send a pairing reply as soon as its report arrives. The result of the SPP connection attempt arrives
 asynchronously.
 
 SPP uses connection index 0. The connection and disconnection events are
 ``+BTSPPCONN:0,"<address>"`` and ``+BTSPPDISCONN:0,"<address>"``.
-Failures are reported as ``+BTSPPCONN:0,-1`` or ``+BTSPPDISCONN:-1``.
+A failed connection attempt reports ``+BTSPPCONN:0,-1``.
+With no active SPP session, ``AT+BTSPPCONN?`` returns ``+BTSPPCONN:-1`` and ``OK``.
+``AT+BTSPPDISCONN=0`` returns ``ERROR`` if the disconnect request fails.
 In command mode, received data is framed as ``+BTDATA:<length>,<data>``.
 In passthrough mode, the serial port emits the raw payload. Send ``+++`` by itself
 to return to command mode. A disconnect also returns the serial port to command mode.
@@ -11543,9 +11544,15 @@ provisioning. Bond persistence requires ``CONFIG_BT_SETTINGS``,
   ``AT+BLEGATTCINCLSRV=<conn_index>,<srv_index>`` lists included services.
 - ``AT+BLEGATTCWR=<conn_index>,<srv_index>,<char_index>,[<desc_index>,]<length>``,
   ``AT+BLEGATTSSETATTR=<srv_index>,<char_index>,[<desc_index>,]<length>`` and
-  the four-argument ``AT+BLEGATTSNTFY`` / ``AT+BLEGATTSIND`` forms for default services accept raw
+  the four-argument ``AT+BLEGATTSNTFY`` / ``AT+BLEGATTSIND`` forms accept raw
   bytes after ``>`` and return ``OK`` on success. For a characteristic, omit the
   descriptor argument or leave it empty.
+- When updating scripts for custom services, change the four notification and indication
+  arguments from ``<srv_slot>,<char_slot>,<length>,<conn_index>`` to
+  ``<conn_index>,<srv_index>,<char_index>,<length>``. Use the indexes returned by
+  the queries, which equal the creation slots plus 1. The three-argument form still
+  uses creation slots and defaults to connection 0. Both forms return ``OK`` on success.
+  Update any script that waits for ``SEND OK`` or the former ``+BLE:INDICATION`` event.
 - ``AT+BLESPPCFG=1,<tx_srv>,<tx_char>,<rx_srv>,<rx_char>[,<auto_conn>]``
   configures the GATT paths. ``AT+BLESPP`` enters passthrough in client or server
   mode. ``AT+SAVETRANSLINK=2,<role>,<tx_srv>,<tx_char>,<rx_srv>,<rx_char>,"<peer_addr>"``
@@ -12554,25 +12561,16 @@ GATTS discovers services.
 
  .. code::
 
-    +BLEGATTSSRV:<srv_index>,<srv_uuid>,<srv_type>,<uuid_type>
+    +BLEGATTSSRV:<srv_index>,<start>,<srv_uuid>,<srv_type>
 
     OK
 
 **Parameters**
 
-- <srv_index>: service's index starting from 0 to 2
-
-- <srv_uuid>: service's UUID
-
-- <srv_type>: service's type
-
-  * 0: not primary service
-  * 1: primary service
-
-- <uuid_type>: UUID's type
-
-  * 0: 16-bit UUID
-  * 2: 128-bit UUID
+- <srv_index>: Service index starting from 1.
+- <start>: 0 for an inactive service and 1 for an active service.
+- <srv_uuid>: Service UUID.
+- <srv_type>: 0 for a secondary service and 1 for a primary service.
 
 **Example**
 
@@ -12696,6 +12694,11 @@ GATTS services register/unregister.
 
 - <enable>: 1: Register; 0: Unregister
 
+Create services and characteristics before issuing ``AT+BLEGATTSREGISTER=1``.
+Once registered, commands to create a service, create a characteristic, or delete
+a service return ``ERROR``. To edit the service table, run ``AT+BLEGATTSREGISTER=0``
+first and register it again after making the changes.
+
 **Example**
 
 ::
@@ -12728,35 +12731,20 @@ GATTS discovers characteristics.
 
  .. code::
 
-    +BLEGATTSCHAR:<srv_index>,<char_index>,<char_uuid>,<char_prop>,<char_perm>,<uuid_type>
+    +BLEGATTSCHAR:"char",<srv_index>,<char_index>,<char_uuid>,<char_prop>
+    +BLEGATTSCHAR:"desc",<srv_index>,<char_index>,<desc_index>,<desc_uuid>
 
     OK
 
 **Parameters**
 
-- <srv_index>: service's index starting from 0 to 2
+- <srv_index>, <char_index>, <desc_index>: Indexes start at 1.
+- <char_uuid>, <desc_uuid>: Characteristic and descriptor UUIDs.
+- <char_prop>: Characteristic property bit mask.
 
-- <char_index>: characteristic's index starting from 0 to 4
+Custom service creation, deletion, and read-value configuration use zero-based slots.
+Queries and four-argument sends use one-based indexes.
 
-- <char_uuid>: characteristic's UUID
-
-- <char_prop>: characteristic's property
-
-  * 2: characteristic read property
-  * 4: characteristic write without response property
-  * 8: characteristic write with response property
-  * 16: characteristic notify property
-  * 32: characteristic indicate property
-
-- <char_perm>: characteristic's permissions
-
-  * 1: read permissions
-  * 2: write permissions
-
-- <uuid_type>: UUID's type
-
-  * 0: 16-bit UUID
-  * 2: 128-bit UUID
 
 AT+BLEGATTSCHARCRE
 -----------------------------------------------------------------------
@@ -12834,9 +12822,10 @@ Notify the characteristic value from the server to a client.
 
 ::
 
-    AT+BLEGATTSNTFY=<srv_index>,<char_index>,<length>[,<conn_index>]
+    AT+BLEGATTSNTFY=<conn_index>,<srv_index>,<char_index>,<length>
 
-For the default GATT services, use ``AT+BLEGATTSNTFY=<conn_index>,<srv_index>,<char_index>,<length>``. This form returns ``OK`` after sending the data. The following response applies to custom services.
+Custom services also accept three arguments. The connection defaults to index 0, and the service and characteristic use their creation slots.
+``AT+BLEGATTSNTFY=<srv_slot>,<char_slot>,<length>``
 
 **Response**
 
@@ -12854,18 +12843,13 @@ If the data transmission is successful, AT returns:
 
  .. code::
 
-    Recv <length> bytes
-    SEND OK
+    OK
 
 **Parameters**
 
-- <conn_index>: connection index(optional), default conn_index is zero.
-
-- <srv_index>: service's index starting from 0 to 2
-
-- <char_index>: characteristic's index starting from 0 to 4
-
-- <length>: maximum data length is 244.
+- <conn_index>: BLE connection index starting from 0.
+- <srv_index>, <char_index>: Use the one-based indexes from the query results.
+- <length>: At most the negotiated ATT MTU minus 3 bytes, up to 512 bytes.
 
 **Example**
 
@@ -12873,9 +12857,9 @@ If the data transmission is successful, AT returns:
 
     AT+BLEINIT=2 // Role: server
     AT+BLEGATTSSRVCRE=0,"01020304010203040102030401020304",1,2//create service first
-    AT+BLEGATTSCHARCRE=0,0,"01020304010203040102030401020305",8,2,2 //notify property
+    AT+BLEGATTSCHARCRE=0,0,"01020304010203040102030401020305",16,2,2 //notify property
     AT+BLEGATTSREGISTER=1 //Register Service
-    AT+BLEGATTSNTFY=0,0,4,0
+    AT+BLEGATTSNTFY=0,1,1,4
     // After the symbol ">" shows, enter the 4-byte data, such as "1234". Then the data will be transmitted automatically.
 
 
@@ -12894,9 +12878,10 @@ Indicate the characteristic value from the server to a client.
 
 ::
 
-    AT+BLEGATTSIND=<srv_index>,<char_index>,<length>[,<conn_index>]
+    AT+BLEGATTSIND=<conn_index>,<srv_index>,<char_index>,<length>
 
-For the default GATT services, use ``AT+BLEGATTSIND=<conn_index>,<srv_index>,<char_index>,<length>``. This form returns ``OK`` after sending the data. The following response applies to custom services.
+Custom services also accept three arguments. The connection defaults to index 0, and the service and characteristic use their creation slots.
+``AT+BLEGATTSIND=<srv_slot>,<char_slot>,<length>``
 
 **Response**
 
@@ -12912,18 +12897,13 @@ If the data transmission is successful, AT returns:
 
 ::
 
-    Recv <length> bytes
-    SEND OK
+    OK
 
 **Parameters**
 
-- <conn_index>: connection index(optional), default conn_index is zero.
-
-- <srv_index>: service's index starting from 0 to 2
-
-- <char_index>: characteristic's index starting from 0 to 4
-
-- <length>: maximum data length is 244.
+- <conn_index>: BLE connection index starting from 0.
+- <srv_index>, <char_index>: Use the one-based indexes from the query results.
+- <length>: At most the negotiated ATT MTU minus 3 bytes, up to 512 bytes.
 
 **Example**
 
@@ -12931,9 +12911,9 @@ If the data transmission is successful, AT returns:
 
     AT+BLEINIT=2 // Role: server
     AT+BLEGATTSSRVCRE=0,"01020304010203040102030401020304",1,2 //create service first
-    AT+BLEGATTSCHARCRE=0,0,"01020304010203040102030401020305",16,2,2 //indicate property
+    AT+BLEGATTSCHARCRE=0,0,"01020304010203040102030401020305",32,2,2 //indicate property
     AT+BLEGATTSREGISTER=1 //Register Service
-    AT+BLEGATTSIND=0,0,4,0
+    AT+BLEGATTSIND=0,1,1,4
     // After the symbol ">" shows, enter the 4-byte data, such as "1234". Then the data will be transmitted automatically.
 
 

@@ -11,6 +11,18 @@
 struct fhost_vif_tag;
 struct mac_addr;
 
+/* Check the destination before taking the mask lock so ordinary traffic skips it. */
+static inline bool fhost_wds_reserved_group(const uint8_t *da)
+{
+    return da[0] == 0x01 && da[1] == 0x80 && da[2] == 0xc2 &&
+           da[3] == 0 && da[4] == 0 && da[5] < 16;
+}
+
+/* RX and TX pass a reserved group address suffix in the range 0 to 15. */
+bool fhost_wds_group_blocked(struct fhost_vif_tag *vif, uint8_t suffix);
+int fhost_wds_group_fwd_mask_set(uint8_t vif_idx, uint16_t mask);
+int fhost_wds_group_fwd_mask_get(uint8_t vif_idx, uint16_t *mask);
+
 bool fhost_wds_enabled(struct fhost_vif_tag *vif);
 bool fhost_wds_allow_normal_sta(struct fhost_vif_tag *vif);
 /* Multi-AP callbacks may run before the peer appears in the MACSW STA table. */
@@ -40,12 +52,14 @@ void fhost_wds_sta_removed(uint8_t mac_vif_idx, uint8_t sta_idx,
                            const uint8_t peer_mac[6]);
 /* Caller holds rtos_protect(). ap_netif_busy is the manager AP-netif check. */
 int fhost_wds_config_set_locked(uint8_t vif_idx, const wifi_wds_config_t *config,
-                                bool ap_netif_busy);
+                                bool ap_netif_busy, void **retired);
 int fhost_wds_config_get(uint8_t vif_idx, wifi_wds_config_t *config);
 int fhost_wds_status_get(uint8_t vif_idx, wifi_wds_status_t *status);
 int fhost_wds_fdb_get(uint8_t vif_idx, uint16_t start,
                       wifi_wds_fdb_entry_t *entries,
                       uint16_t capacity, uint16_t *count);
+/* The management task sets capacity and timeout. Existing entries age from their last source frame. */
+int fhost_wds_fdb_set(uint8_t vif_idx, uint16_t capacity, uint32_t age_s);
 int fhost_wds_fdb_flush(uint8_t vif_idx);
 
 #endif /* FHOST_WDS_H */

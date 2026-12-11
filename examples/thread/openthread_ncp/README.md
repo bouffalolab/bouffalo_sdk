@@ -12,6 +12,7 @@ This is an example for OpenThread NCP and RCP example.
 | CHIP        | Remark |
 |:-----------:|:------:|
 | BL616/BL618 |        |
+| BL618DG     | RCP (AP core), verified end-to-end with host `ot-cli` |
 
 ## Compile
 
@@ -35,6 +36,16 @@ This is an example for OpenThread NCP and RCP example.
         make CHIP=bl616 BOARD=bl616dk CONFIG_OT_RCP=n CONFIG_OT_NCP=y CONFIG_OT_FTD=n CONFIG_OT_MTD=y
         ```
 
+- BL618DG (RCP on AP core, `CONFIG_OT_RCP` is selected by default)
+
+    ```shell
+    # ninja build (faster)
+    make ninja CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap
+
+    # or plain make
+    make CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap
+    ```
+
 - OpenThread feature options
 
   Please free modify OpenThread feature options in `openthread-core-proj-config.h`.
@@ -44,6 +55,125 @@ This is an example for OpenThread NCP and RCP example.
 ```
 make flash CHIP=chip_name COMX=xxx # xxx is your com name
 ```
+
+- BL618DG (AP core, note `CPU_ID=ap`):
+
+    ```shell
+    make flash CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap COMX=/dev/ttyUSB0 BAUDRATE=2000000
+    ```
+
+    > Flash it **twice** with a `sleep 2` in between. The first flash may
+    > occasionally not take effect on this board.
+
+## Test with host `ot-cli` (posix FTD) over RCP
+
+This workflow drives the RCP firmware from a Linux PC running the upstream
+`ot-cli` (FTD) via the spinel protocol over UART. It has been verified
+end-to-end on BL618DG: network formation (leader), attach of a second
+device, and ping. See `docs/openthread_rcp_ot_cli_testing.md` for the full
+test guide, results and known issues.
+
+There are two separate builds:
+
+- The **RCP firmware** (this example) is built on the host PC inside
+  `examples/thread/openthread_ncp` of the SDK, and flashed to the board.
+- The **host `ot-cli`** tool runs on the Linux PC. It is built from the
+  same OpenThread sources as this firmware
+  (`components/wireless/thread/openthread`, i.e. the thread submodule the
+  `openthread_ncp` firmware is compiled against), so host and device stay
+  protocol-compatible.
+
+### Build host `ot-cli`
+
+```shell
+mkdir -p ~/workspace/ot-host-build && cd ~/workspace/ot-host-build
+cmake -DOT_PLATFORM=posix -DOT_APP_CLI=ON -DOT_FTD=ON \
+      -DOT_COMMISSIONER=ON -DOT_JOINER=ON \
+      -DOT_LOG_LEVEL=DEBG -DOT_LOG_OUTPUT=APP -DOT_TREL=OFF \
+      <this sdk>/components/wireless/thread/openthread
+make ot-cli -j4        # output: src/posix/ot-cli
+```
+
+Notes:
+
+- `-DOT_COMMISSIONER=ON -DOT_JOINER=ON` are required for commissioning
+  tests; without them `commissioner start` fails with InvalidCommand.
+- `-DOT_LOG_OUTPUT=APP` relies on the `otPlatLog` shim in
+  `openthread/src/posix/main.c`, which also prints RCP-forwarded logs
+  (`RCP => ...` lines) into the CLI terminal.
+- After changing host-side sources in the thread repo
+  (`src/lib/spinel/spinel_driver.cpp`, `src/posix/main.c`,
+  `src/posix/platform/hdlc_interface.cpp`), re-run `make ot-cli` to pick
+  them up.
+- The build requires an mbedTLS source tree at
+  `components/wireless/thread/openthread/third_party/mbedtls/repo`
+  (upstream-style layout, 2.28.x). It is not part of the repo - provide it
+  by cloning `mbedtls-2.28.8` there, or by copying the SDK's mbedTLS tree
+  (`components/crypto/mbedtls/mbedtls`, 2.28.2, verified working).
+### Connect to the RCP
+
+```shell
+~/workspace/ot-host-build/src/posix/ot-cli \
+  "spinel+hdlc+uart:///dev/ttyUSB0?serial_baudrate=460800&uart-dtr-assert&uart-reset"
+```
+
+URL parameters:
+
+- `uart-dtr-assert` (bouffalo extension in `hdlc_interface.cpp`): asserts
+  DTR / de-asserts RTS on port open, matching the bouffalo download-circuit
+  reset gating.
+- `uart-reset` (bouffalo extension): resets the RCP when the port opens so
+  host and RCP spinel state machines start in sync.
+
+### Bring up a Thread network (host as leader)
+
+```shell
+# in ot-cli, RCP on the bl618dg board
+ifconfig up
+thread start          # wait ~40s, a lone FTD becomes leader
+state
+dataset active -x     # print the active dataset in hex
+ping <peer ML-EID> 20 4
+```
+
+Then configure a second Thread device (e.g. another ot-cli or a
+CLI-firmware device) with the same dataset and let it attach:
+
+```shell
+# on the second device
+dataset set active <host dataset hex>
+ifconfig up
+thread start
+state                 # poll until child/router
+ipaddr                # pick the ML-EID (fd:: address without ff:fe00:)
+```
+
+> Ordering matters: bring the leader up first and keep it online, then let
+> the second device attach. Starting both simultaneously may leave two
+> competing leaders.
+
+### Automated regression scripts
+
+`tools/thread_rcp_test/` (requires `python3 + pyserial`) automates the flow
+above, including the DTR reset pulse and ot-cli-over-pty handling:
+
+| Script | Purpose |
+|---|---|
+| `rcp_attach_ping_test.py` | Main regression: leader up, peer injects dataset, attach, ping (N rounds) |
+| `commissioning_join_test.py` | Commissioner/Joiner flow (needs ot-cli built with COMMISSIONER/JOINER) |
+| `port_probe.py` | Re-locate a USB dongle CLI port after `factoryreset` re-enumeration |
+
+### bl618dg RCP implementation notes
+
+- Do **not** call `lmac154_disableFrameTypeFiltering()`,
+  `lmac154_disableRx()` or `lmac154_enableRxPromiscuousMode()` in the RCP
+  init on BL618DG: they modify `M154_INT_EN` bits whose layout differs from
+  BL616, and reception then silently dies (no `RX_END` events at all). The
+  default frame-type filtering already accepts all frame types.
+- To receive frames with a foreign source PAN ID (e.g. joiner Discovery
+  Requests), set `M154_RX_02.RX_FILTER_BYPASS_SEL` (bit17 @ `0x2C0000C8`)
+  directly. Do **not** use the promiscuous-mode APIs for this purpose -
+  they break reception on BL618DG as well.
 
 ## Test with `pyspinel`
 

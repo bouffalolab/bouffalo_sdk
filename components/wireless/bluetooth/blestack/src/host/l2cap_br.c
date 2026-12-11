@@ -47,6 +47,11 @@
 #define L2CAP_BR_MIN_MTU	48
 #define L2CAP_BR_DEFAULT_MTU	672
 
+#if defined(BFLB_BREDR_PATCH_L2CAP_FLUSH_TIMEOUT)
+#define L2CAP_BR_MIN_FLUSH_TIMEOUT	0x0001
+#define L2CAP_BR_INFINITE_FLUSH_TIMEOUT	0xffff
+#endif
+
 #define L2CAP_BR_PSM_SDP	0x0001
 
 #define L2CAP_BR_INFO_TIMEOUT		K_SECONDS(4)
@@ -923,8 +928,13 @@ static void l2cap_br_send_reject(struct bt_conn *conn, uint8_t ident,
 	bt_l2cap_send(conn, BT_L2CAP_CID_BR_SIG, buf);
 }
 
+#if defined(BFLB_BREDR_PATCH_L2CAP_FLUSH_TIMEOUT)
+static uint16_t l2cap_br_conf_opt_mtu(struct net_buf_simple *buf, size_t len,
+				      uint16_t *tx_mtu)
+#else
 static uint16_t l2cap_br_conf_opt_mtu(struct bt_l2cap_chan *chan,
 				   struct net_buf *buf, size_t len)
+#endif
 {
 	uint16_t mtu, result = BT_L2CAP_CONF_SUCCESS;
 
@@ -936,15 +946,27 @@ static uint16_t l2cap_br_conf_opt_mtu(struct bt_l2cap_chan *chan,
 	}
 
 	/* pulling MTU value moves buf data to next option item */
+#if defined(BFLB_BREDR_PATCH_L2CAP_FLUSH_TIMEOUT)
+	mtu = net_buf_simple_pull_le16(buf);
+#else
 	mtu = net_buf_pull_le16(buf);
+#endif
 	if (mtu < L2CAP_BR_MIN_MTU) {
 		result = BT_L2CAP_CONF_UNACCEPT;
+#if defined(BFLB_BREDR_PATCH_L2CAP_FLUSH_TIMEOUT)
+		*tx_mtu = L2CAP_BR_MIN_MTU;
+#else
 		BR_CHAN(chan)->tx.mtu = L2CAP_BR_MIN_MTU;
+#endif
 		BT_DBG("tx MTU %u invalid", mtu);
 		goto done;
 	}
 
+#if defined(BFLB_BREDR_PATCH_L2CAP_FLUSH_TIMEOUT)
+	*tx_mtu = mtu;
+#else
 	BR_CHAN(chan)->tx.mtu = mtu;
+#endif
 	BT_DBG("tx MTU %u", mtu);
 done:
 	return result;
@@ -962,12 +984,25 @@ static void l2cap_br_conf_req(struct bt_l2cap_br *l2cap, uint8_t ident,
 
 	uint16_t flags, dcid, opt_len, hint, result = BT_L2CAP_CONF_SUCCESS;
 
+#if defined(BFLB_BREDR_PATCH_L2CAP_FLUSH_TIMEOUT)
+	struct net_buf_simple options = buf->b;
+	uint16_t rsp_flush_timeout = 0;
+	uint16_t tx_mtu;
+
+	if (len < sizeof(*req) || len > buf->len) {
+		BT_ERR("Invalid L2CAP conf req packet size");
+		return;
+	}
+	options.len = len;
+	req = net_buf_simple_pull_mem(&options, sizeof(*req));
+#else
 	if (buf->len < sizeof(*req)) {
 		BT_ERR("Too small L2CAP conf req packet size");
 		return;
 	}
 
 	req = net_buf_pull_mem(buf, sizeof(*req));
+#endif
 	flags = sys_le16_to_cpu(req->flags);
 	dcid = sys_le16_to_cpu(req->dcid);
 	opt_len = len - sizeof(*req);
@@ -986,17 +1021,31 @@ static void l2cap_br_conf_req(struct bt_l2cap_br *l2cap, uint8_t ident,
 		return;
 	}
 
+#if defined(BFLB_BREDR_PATCH_L2CAP_FLUSH_TIMEOUT)
+	tx_mtu = L2CAP_BR_DEFAULT_MTU;
+	if (opt_len && atomic_test_bit(BR_CHAN(chan)->flags, L2CAP_FLAG_CONN_RCONF_DONE)) {
+		tx_mtu = BR_CHAN(chan)->tx.mtu;
+	}
+#else
 	if (!opt_len) {
 		BT_DBG("tx default MTU %u", L2CAP_BR_DEFAULT_MTU);
 		BR_CHAN(chan)->tx.mtu = L2CAP_BR_DEFAULT_MTU;
 		goto send_rsp;
 	}
+#endif
 
+#if defined(BFLB_BREDR_PATCH_L2CAP_FLUSH_TIMEOUT)
+	while (options.len >= sizeof(*opt)) {
+		opt = net_buf_simple_pull_mem(&options, sizeof(*opt));
+
+		if (options.len < opt->len) {
+#else
 	while (buf->len >= sizeof(*opt)) {
 		opt = net_buf_pull_mem(buf, sizeof(*opt));
 
 		/* make sure opt object can get safe dereference in iteration */
 		if (buf->len < opt->len) {
+#endif
 			BT_ERR("Received too short option data");
 			result = BT_L2CAP_CONF_REJECT;
 			break;
@@ -1006,6 +1055,39 @@ static void l2cap_br_conf_req(struct bt_l2cap_br *l2cap, uint8_t ident,
 
 		switch (opt->type & BT_L2CAP_CONF_MASK) {
 		case BT_L2CAP_CONF_OPT_MTU:
+#if defined(BFLB_BREDR_PATCH_L2CAP_FLUSH_TIMEOUT)
+			result = l2cap_br_conf_opt_mtu(&options, opt->len, &tx_mtu);
+			if (result != BT_L2CAP_CONF_SUCCESS) {
+				goto send_rsp;
+			}
+			break;
+		case BT_L2CAP_CONF_OPT_FLUSH_TIMEOUT: {
+			uint16_t min_flush_timeout = CONFIG_BT_L2CAP_RX_FLUSH_TO;
+			uint16_t flush_timeout;
+
+			/* The peer applies its requested timeout when sending data. */
+			if (opt->len != sizeof(flush_timeout)) {
+				result = BT_L2CAP_CONF_REJECT;
+				goto send_rsp;
+			}
+			flush_timeout = net_buf_simple_pull_le16(&options);
+			if (flush_timeout == 0) {
+				result = BT_L2CAP_CONF_REJECT;
+				goto send_rsp;
+			}
+			if (min_flush_timeout == 0) {
+				min_flush_timeout = bt_dev.br.a2dp_role == BT_A2DP_SINK_ROLE ?
+						    L2CAP_BR_MIN_FLUSH_TIMEOUT :
+						    L2CAP_BR_INFINITE_FLUSH_TIMEOUT;
+			}
+			if (flush_timeout < min_flush_timeout) {
+				rsp_flush_timeout = min_flush_timeout;
+				result = BT_L2CAP_CONF_UNACCEPT;
+				goto send_rsp;
+			}
+			break;
+		}
+#else
 			/* getting MTU modifies buf internals */
 			result = l2cap_br_conf_opt_mtu(chan, buf, opt->len);
 			/*
@@ -1015,6 +1097,7 @@ static void l2cap_br_conf_req(struct bt_l2cap_br *l2cap, uint8_t ident,
 			 * way out here.
 			 */
 			goto send_rsp;
+#endif
 		default:
 			if (!hint) {
 				BT_DBG("option %u not handled", opt->type);
@@ -1023,7 +1106,11 @@ static void l2cap_br_conf_req(struct bt_l2cap_br *l2cap, uint8_t ident,
 			}
 
 			/* Update buffer to point at next option */
+#if defined(BFLB_BREDR_PATCH_L2CAP_FLUSH_TIMEOUT)
+			net_buf_simple_pull(&options, opt->len);
+#else
 			net_buf_pull(buf, opt->len);
+#endif
 			break;
 		}
 	}
@@ -1042,6 +1129,28 @@ send_rsp:
     if(flags)
         rsp->flags = 1;
 
+#if defined(BFLB_BREDR_PATCH_L2CAP_FLUSH_TIMEOUT)
+	if (result == BT_L2CAP_CONF_UNACCEPT) {
+		if (rsp_flush_timeout) {
+			net_buf_add_u8(buf, BT_L2CAP_CONF_OPT_FLUSH_TIMEOUT);
+			net_buf_add_u8(buf, sizeof(rsp_flush_timeout));
+			net_buf_add_le16(buf, rsp_flush_timeout);
+		} else {
+			l2cap_br_conf_add_mtu(buf, tx_mtu);
+		}
+	}
+
+	if (result == BT_L2CAP_CONF_UNKNOWN_OPTIONS) {
+		size_t opt_size = sizeof(*opt) + opt->len;
+
+		if (opt_size <= net_buf_tailroom(buf)) {
+			net_buf_add_mem(buf, opt, opt_size);
+		} else {
+			result = BT_L2CAP_CONF_REJECT;
+			rsp->result = sys_cpu_to_le16(result);
+		}
+	}
+#else
 	/*
 	 * TODO: If options other than MTU bacame meaningful then processing
 	 * the options chain need to be modified and taken into account when
@@ -1056,6 +1165,7 @@ send_rsp:
         net_buf_add(buf, opt_len);
         memcpy(rsp->data, opt, opt_len);
     }
+#endif
 	hdr->len = sys_cpu_to_le16(buf->len - sizeof(*hdr));
 
 	bt_l2cap_send(conn, BT_L2CAP_CID_BR_SIG, buf);
@@ -1064,6 +1174,9 @@ send_rsp:
 		return;
 	}
 
+#if defined(BFLB_BREDR_PATCH_L2CAP_FLUSH_TIMEOUT)
+	BR_CHAN(chan)->tx.mtu = tx_mtu;
+#endif
 	atomic_set_bit(BR_CHAN(chan)->flags, L2CAP_FLAG_CONN_RCONF_DONE);
 
 	if (atomic_test_bit(BR_CHAN(chan)->flags, L2CAP_FLAG_CONN_LCONF_DONE) &&

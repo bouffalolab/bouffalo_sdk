@@ -19,6 +19,7 @@
 #include "bflb_acomp.h"
 #include "bflb_efuse.h"
 #include "board.h"
+#include "bflb_build_info.h"
 #include "bl616cl_tzc_sec.h"
 #include "bl616cl_pm.h"
 
@@ -206,7 +207,7 @@ void bl_show_log(void)
     puts(" | |_) | (_) | |_| | | | || (_| | | (_) | | (_| | |_) |\r\n");
     puts(" |____/ \\___/ \\__,_|_| |_| \\__,_|_|\\___/|_|\\__,_|_.__/ \r\n");
     puts("\r\n");
-    puts("Build:" __TIME__ ", " __DATE__ "\r\n");
+    puts("Build:" BFLB_BUILD_TIME ", " BFLB_BUILD_DATE "\r\n");
     puts("Copyright (c) 2022 Bouffalolab team\r\n");
 }
 

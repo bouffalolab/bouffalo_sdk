@@ -4,7 +4,7 @@
 
 #if defined(BL602) || defined(BL702) || defined(BL702L)
 #define GLB_SPI_MODE_ADDRESS 0x40000080
-#elif  defined(BL616) || defined(BL616CL) || defined(BL618DG) 
+#elif  defined(BL616) || (defined(BL616CL) || defined(BL602P)) || defined(BL618DG) 
 #define GLB_SPI_MODE_ADDRESS 0x20000510
 #endif
 
@@ -44,7 +44,7 @@ void bflb_spi_init(struct bflb_device_s *dev, const struct bflb_spi_config_s *co
 
     /* GLB select master or slave mode */
     regval = getreg32(GLB_SPI_MODE_ADDRESS);
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
     if (config->role == SPI_ROLE_MASTER) {
         if (dev->idx == 0) {
             regval |= (1 << 12);
@@ -156,7 +156,7 @@ void bflb_spi_init(struct bflb_device_s *dev, const struct bflb_spi_config_s *co
     regval &= ~SPI_CR_SPI_FRAME_SIZE_MASK;
     regval |= (config->data_width - 1) << SPI_CR_SPI_FRAME_SIZE_SHIFT;
 
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
     /* not fast mode in slave role, MISO modify edge is different from sample edge */
     regval |= SPI_CR_SPI_S_TRANS_DATA_EDGE_SEL;
 #endif
@@ -862,7 +862,7 @@ int bflb_spi_feature_control(struct bflb_device_s *dev, int cmd, size_t arg)
             putreg32(regval, reg_base + SPI_CONFIG_OFFSET);
             break;
 
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
         case SPI_CMD_SLAVE_FAST_MODE_EN:
             regval = getreg32(reg_base + SPI_CONFIG_OFFSET);
             if (arg) {

@@ -5,7 +5,6 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "bus/dsi/display_dsi_hw.h"
-#include "scanout/bl618dg_dpu/display_bl618dg_dpu_clock.h"
 #include <stddef.h>
 
 /* The core hands out &bus->base and this backend casts it back: base has to stay the first member */
@@ -79,7 +78,7 @@ static bool dsi_packet_type(uint8_t flags, uint32_t params, uint8_t *type)
 }
 
 /**
- * @brief Check the video link against the board wiring and the PLL.
+ * @brief Check the video link against the board wiring and controller limits.
  */
 static int dsi_check_video(const display_dsi_host_t *host, const display_video_mode_t *video)
 {
@@ -100,7 +99,7 @@ static int dsi_check_video(const display_dsi_host_t *host, const display_video_m
     if (host->cfg.lane_rate_max_mbps && dsi->lane_mbps > host->cfg.lane_rate_max_mbps) {
         return -ENOTSUP;
     }
-    return display_bl618dg_dpu_dsipll_step(dsi->lane_mbps) < 0 ? -ENOTSUP : 0;
+    return 0;
 }
 
 static int dsi_init(display_bus_t *bus)
@@ -173,7 +172,6 @@ static int dsi_apply(display_bus_t *bus, display_io_t *io)
     if (ret) {
         return ret;
     }
-    dsi_close_video(host);
     ret = display_dsi_hw_open(host, io->video, dsi_vc(io));
     if (!ret) {
         host->video = io->video;

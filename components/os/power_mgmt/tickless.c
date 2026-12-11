@@ -12,6 +12,9 @@
 #elif defined(BL616CL)
 #include "bl616cl.h"
 #include "bl616cl_clock.h"
+#elif defined(BL602P)
+#include "bl602p.h"
+#include "bl602p_clock.h"
 #elif defined(BL618DG)
 #include "bl618dg.h"
 #include "bl618dg_clock.h"

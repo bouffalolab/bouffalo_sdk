@@ -12,6 +12,7 @@ wifi_wds config sta auto
 wifi_wds config ap <peer-mac>
 wifi_wds config sta <peer-mac>
 wifi_wds status
+wifi_wds group_fwd_mask [value]
 wifi_wds release
 ```
 
@@ -53,6 +54,31 @@ WDS still checks the Multi-AP backhaul capability, the peer identity, and the au
 `wifi_wds config` creates this bridge through netifd. Interface names come from the current interface. Do not create a second bridge with `netifd bridge create`.
 
 `running` becomes 1 after the AP has started or the STA has associated. Stop Wi-Fi before changing roles. Do not use `wifi_eth_bridge` or `wifi_wds_diag`.
+
+## WDS group forwarding
+
+Enable four-address WDS before you use `wifi_wds group_fwd_mask`. Each endpoint
+applies its own mask to wireless transmit and receive. Set the corresponding bit
+on both endpoints to forward a reserved group across the WDS link.
+
+| Command | Result |
+| --- | --- |
+| `wifi_wds group_fwd_mask` | Read the current mask in hexadecimal. |
+| `wifi_wds group_fwd_mask 0x4000` | Restore the default mask. |
+| `wifi_wds group_fwd_mask 0` | Block all 16 reserved group addresses. |
+
+The mask covers `01:80:c2:00:00:00` through `01:80:c2:00:00:0f`. The last
+byte of the address selects the bit. The default `0x4000` sets bit 14 for the
+LLDP group address `01:80:c2:00:00:0e`.
+Traffic between Ethernet ports follows the lwIP bridge forwarding policy.
+
+Enter the mask in decimal or with a `0x` prefix for hexadecimal. Bits 0 through 3
+are reserved. A write that sets any of those bits or exceeds `0xffff` returns
+`ret=-1` and leaves the current mask in effect. A valid request in
+three-address mode returns `ret=-4`.
+
+You can update the mask while the link is up. Reassociation preserves the
+current mask. Reconfiguring the WDS interface restores `0x4000`.
 
 ## Support CHIP
 

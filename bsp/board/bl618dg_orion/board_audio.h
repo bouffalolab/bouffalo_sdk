@@ -4,6 +4,12 @@
 
 #include "xcodec_dev.h"
 
+#ifdef CONFIG_AUDIO_CODEC_JY6416_ENABLE
+#define BOARD_AUDIO_CHANNELS 6U
+#else
+#define BOARD_AUDIO_CHANNELS 4U
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif

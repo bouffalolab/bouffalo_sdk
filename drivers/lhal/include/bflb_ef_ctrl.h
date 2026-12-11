@@ -14,7 +14,7 @@ extern "C" {
 /** @addtogroup EF_CTRL
   * @{
   */
-#if defined(BL616CL) || defined(BL618DG)
+#if (defined(BL616CL) || defined(BL602P)) || defined(BL618DG)
 #define EF_CTRL_SF_AES_NONE (0) /*!< No AES */
 #define EF_CTRL_SF_AES_128  (1) /*!< AES 128 */
 #define EF_CTRL_SF_AES_192  (2) /*!< AES 192 */

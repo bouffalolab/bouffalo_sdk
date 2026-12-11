@@ -12,7 +12,7 @@
   */
 
 #if defined(BL616) ||   \
-    defined(BL616CL) || \
+    (defined(BL616CL) || defined(BL602P)) || \
     (defined(BL618DG) && defined(CPU_MODEL_A0) && !defined(CPU_LP))
 
 /* Xuantie T-head E907 */

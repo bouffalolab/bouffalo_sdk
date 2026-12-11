@@ -94,6 +94,11 @@ lfs_kv_err_t _lfs_kv_init(void)
     return LFS_KV_OK;
 }
 
+lfs_t *lfs_kv_fs(void)
+{
+    return lfs;
+}
+
 #if IS_ENABLED(CONFIG_COMPAT_V2)
 lfs_kv_err_t lfs_kv_init(void)
 {

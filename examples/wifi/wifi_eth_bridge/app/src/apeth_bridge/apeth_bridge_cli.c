@@ -1,4 +1,5 @@
 #include <string.h>
+#include <stdlib.h>
 #include "netif/bridgeif.h"
 #include "shell.h"
 
@@ -201,12 +202,100 @@ static void br_fdb_dump(int argc, char **argv)
     }
 }
 
+static void br_fdb_print_snapshot(void)
+{
+    size_t max = 0, count = 0;
+    char ports[BRIDGEIF_MAX_PORTS][NETIF_NAMESIZE] = {0};
+    LOCK_TCPIP_CORE();
+    err_t ret = bridgeif_fdb_snapshot(g_bridge, NULL, 0, &max);
+    UNLOCK_TCPIP_CORE();
+    if (ret != ERR_OK) {
+        printf("bridge not created (run wifi_wds config first)\r\n");
+        return;
+    }
+    bridgeif_fdb_row_t *rows = calloc(max, sizeof(*rows));
+    if (!rows) {
+        printf("br_fdb snapshot out of memory\r\n");
+        return;
+    }
+    /* Recheck capacity after relocking in case the bridge was rebuilt. Keep only port names. */
+    LOCK_TCPIP_CORE();
+    ret = bridgeif_fdb_snapshot(g_bridge, rows, max, &count);
+    if (ret == ERR_OK) {
+        for (unsigned i = 0; i < BRIDGEIF_MAX_PORTS; ++i) {
+            const struct netif *n = bridgeif_port_get(g_bridge, i);
+            if (n)
+                snprintf(ports[i], sizeof(ports[i]), "%c%c%u", n->name[0], n->name[1], n->num);
+        }
+    }
+    UNLOCK_TCPIP_CORE();
+    if (ret == ERR_OK) {
+        printf("%-4s %-8s %-18s %-10s %s\r\n", "idx", "type", "mac", "port", "age(s)");
+        for (size_t i = 0; i < count; ++i) {
+            const bridgeif_fdb_row_t *r = &rows[i];
+            const u8_t *a = r->addr.addr;
+            printf("%-4u %-8s %02x:%02x:%02x:%02x:%02x:%02x  ", (unsigned)i,
+                   r->is_static ? "static" : "dynamic", a[0], a[1], a[2], a[3], a[4], a[5]);
+            if (r->ports == BR_FLOOD) {
+                printf("flood");
+            } else {
+                const char *sep = "";
+                for (unsigned bit = 0; bit < sizeof(r->ports) * 8; ++bit) {
+                    if (r->ports & ((bridgeif_portmask_t)1 << bit)) {
+                        if (bit < BRIDGEIF_MAX_PORTS && ports[bit][0])
+                            printf("%s%s", sep, ports[bit]);
+                        else
+                            printf("%sport%u", sep, bit);
+                        sep = ",";
+                    }
+                }
+            }
+            if (!r->is_static)
+                printf(" %u", r->age);
+            printf("\r\n");
+        }
+        printf("br_fdb end\r\n");
+    } else {
+        printf("br_fdb snapshot ret=%d\r\n", ret);
+    }
+    free(rows);
+}
+
 static void cmd_br_fdb(int argc, char **argv)
 {
+    if (argc == 1) {
+        br_fdb_print_snapshot();
+        return;
+    }
+    if (argc >= 2 && !strcmp(argv[1], "config")) {
+        int ret = -1;
+        if (argc == 3 && argv[2][0] >= '0' && argv[2][0] <= '9') {
+            char *end;
+            unsigned long seconds = strtoul(argv[2], &end, 10);
+            if (!*end && seconds && seconds <= 65535)
+                ret = app_wds_bridge_fdb_age((uint16_t)seconds);
+        }
+        printf("br_fdb config ret=%d\r\n", ret);
+        return;
+    }
+    if (argc == 2 && !strcmp(argv[1], "stats")) {
+        bridgeif_fdb_stats_t stats;
+        /* Copy the counters under the lock, then print outside it so UART output cannot stall forwarding. */
+        LOCK_TCPIP_CORE();
+        err_t ret = bridgeif_fdb_manage(g_bridge, 0, &stats);
+        UNLOCK_TCPIP_CORE();
+        if (!ret)
+            printf("used=%u allocated=%u capacity=%u age_s=%u full=%lu oom=%lu\r\n",
+                   stats.used, stats.allocated, stats.capacity, stats.age_s,
+                   (unsigned long)stats.full, (unsigned long)stats.oom);
+        else
+            printf("br_fdb stats ret=%d\r\n", ret);
+        return;
+    }
     /* The upstream release command can detach and free the bridge. */
     LOCK_TCPIP_CORE();
     br_fdb_dump(argc, argv);
     UNLOCK_TCPIP_CORE();
 }
 
-SHELL_CMD_EXPORT_ALIAS(cmd_br_fdb, br_fdb, bridge fdb dump | get <mac>.);
+SHELL_CMD_EXPORT_ALIAS(cmd_br_fdb, br_fdb, bridge fdb dump | get <mac> | stats | config <age_seconds>.);

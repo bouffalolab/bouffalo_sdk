@@ -44,19 +44,18 @@ The shared BSP audio player exports these device controls:
 | `speaker_vol <0-100> [slot_mask]` | Set speaker playback volume |
 | `speaker_mute <0\|1> [slot_mask]` | Unmute/mute speaker playback, retaining its volume |
 | `mic_vol <0-100> [slot_mask]` | Set codec input digital volume |
-| `mic_gain_db <dB> [slot_mask]` | Set analog microphone gain in physical dB |
+| `mic_gain_db <dB> [slot_mask]` | Set microphone or hardware reference gain in dB |
 | `mic_mute <0\|1> [slot_mask]` | Unmute/mute microphone samples, retaining input gain and capture clocks |
 | `audio_info` | Show playback/capture configuration and explicit speaker/microphone mute states |
 
 Speaker volume zero does not change the speaker mute flag. Use `speaker_mute`
 for temporary silence; unmuting keeps the selected volume, including zero.
-`mic_gain_db` uses the nearest supported analog dB step, not a percentage.
+`mic_gain_db` uses the nearest hardware gain step.
 Zero dB is not microphone mute. The optional `slot_mask` is a nonzero decimal
 mask: bit N selects physical PCM slot N in that direction. Omitting the mask
-selects all declared channels of that role; explicitly passing zero is invalid. Volume and
-gain controls reject reference and unknown slots; unsupported independent
-controls return an error rather than changing all ADCs. Microphone mute silences
-only the selected declared microphone slots while preserving reference slots.
+selects all declared channels of that role. An explicit gain mask can include
+hardware reference slots with codec gain support. Use `audio_channel mic 0` to
+query slot 0 gain. Microphone volume and mute select declared microphone slots.
 
 The composite codec maps PCM slots 2/3 (`0x04`/`0x08`) to its ADC helper's local
 ADC0/1 bits (`0x01`/`0x02`). These masks belong to different API layers; callers

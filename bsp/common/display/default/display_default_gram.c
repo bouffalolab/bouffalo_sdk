@@ -27,15 +27,6 @@
  * display_default_get_module() */
 static display_dcs_module_t module_ram;
 
-/* Pixel format in memory */
-#if defined(CONFIG_DISPLAY_DEFAULT_FORMAT_XRGB8888)
-#define DEFAULT_FORMAT DISPLAY_FMT_XRGB8888
-#elif defined(CONFIG_DISPLAY_DEFAULT_FORMAT_RGB888)
-#define DEFAULT_FORMAT DISPLAY_FMT_RGB888
-#else
-#define DEFAULT_FORMAT DISPLAY_FMT_RGB565
-#endif
-
 /* Pixel format on the wire; unset options retain the endpoint's AUTO behavior. */
 #if defined(CONFIG_DISPLAY_DEFAULT_WIRE_16)
 #define DEFAULT_WIRE DISPLAY_WIRE_16
@@ -127,9 +118,9 @@ static display_dbi_bus_t bus =
 #endif
 
 /* Endpoint */
-static display_io_t io = DISPLAY_IO(&bus, .cs = DEFAULT_CS, .iface = DEFAULT_IFACE,
-                                    .freq_hz = CONFIG_DISPLAY_DEFAULT_FREQ_HZ, .format = DEFAULT_FORMAT,
-                                    .wire = DEFAULT_WIRE);
+static display_io_t io =
+    DISPLAY_IO(&bus, .cs = DEFAULT_CS, .iface = DEFAULT_IFACE, .freq_hz = CONFIG_DISPLAY_DEFAULT_FREQ_HZ,
+               .format = DISPLAY_DEFAULT_FORMAT, .wire = DEFAULT_WIRE);
 
 /* Panel: power, reset and backlight, see display_default_board.h */
 static display_dcs_panel_t panel = DISPLAY_DCS_PANEL(&io, &module_ram, DEFAULT_PANEL_BOARD);

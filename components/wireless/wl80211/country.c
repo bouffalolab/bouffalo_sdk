@@ -1,5 +1,10 @@
 #include <assert.h>
 #include <stddef.h>
+#include <string.h>
+
+#if !defined(__NuttX__)
+#include "wireless_config.h"
+#endif
 
 #include "wl80211_mac.h"
 
@@ -395,6 +400,23 @@ const struct ieee80211_dot_d country_list[] = {
     },
 };
 
+int wl80211_country_code_supported(const char *country_code)
+{
+    int i;
+
+    if (!country_code) {
+        return -1;
+    }
+
+    for (i = 0; i < sizeof(country_list) / sizeof(country_list[0]); i++) {
+        if (0 == strcmp(country_list[i].code, country_code)) {
+            return 0;
+        }
+    }
+
+    return -1;
+}
+
 int wl80211_set_country_code(const char *country_code)
 {
     int ret, i;
@@ -421,6 +443,11 @@ int wl80211_set_country_code(const char *country_code)
         wl80211_printf("%s channel config failed\r\n", __func__);
         return -1;
     }
+
+#if !defined(__NuttX__)
+    // update for phy
+    wireless_config_update_country(country_list[i].code);
+#endif
 
     return 0;
 }

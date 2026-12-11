@@ -408,25 +408,44 @@ void SpinelDriver::HandleInitialFrame(const uint8_t *aFrame, uint16_t aLength, u
         }
         else if (key == SPINEL_PROP_CAPS)
         {
+            // The CAPS list is spec'd as 'A(i)' (a bare list of packed
+            // uints), but some NCP builds wrap it in a DATA block (a packed
+            // length prefix followed by the packed-uint list). The DATA form
+            // is consistent only when its prefix and block consume the whole
+            // payload; otherwise parse the payload as a bare packed-uint
+            // list. This keeps SPINEL_CAP_OPENTHREAD_LOG_METADATA and other
+            // trailing capabilities from being silently truncated.
             uint8_t        capsBuffer[kCapsBufferSize];
             spinel_size_t  capsLength = sizeof(capsBuffer);
-            const uint8_t *capsData   = capsBuffer;
+            const uint8_t *capsData   = data;
+            spinel_size_t  capsBytes  = len;
 
             unpacked = spinel_datatype_unpack_in_place(data, len, SPINEL_DATATYPE_DATA_S, capsBuffer, &capsLength);
 
-            VerifyOrExit(unpacked > 0, error = OT_ERROR_PARSE);
+            if (unpacked > 0 && static_cast<uint16_t>(unpacked) == len)
+            {
+                // DATA-wrapped form consumed the whole payload
+                capsData  = capsBuffer;
+                capsBytes = capsLength;
+            }
+            else
+            {
+                // Bare packed-uint list
+                capsData  = data;
+                capsBytes = len;
+            }
 
-            while (capsLength > 0)
+            while (capsBytes > 0)
             {
                 unsigned int capability;
 
-                unpacked = spinel_datatype_unpack(capsData, capsLength, SPINEL_DATATYPE_UINT_PACKED_S, &capability);
+                unpacked = spinel_datatype_unpack(capsData, capsBytes, SPINEL_DATATYPE_UINT_PACKED_S, &capability);
                 VerifyOrExit(unpacked > 0, error = OT_ERROR_PARSE);
 
                 SuccessOrExit(error = mCoprocessorCaps.PushBack(capability));
 
-                capsData += unpacked;
-                capsLength -= static_cast<spinel_size_t>(unpacked);
+                capsData  += unpacked;
+                capsBytes -= static_cast<spinel_size_t>(unpacked);
             }
         }
 

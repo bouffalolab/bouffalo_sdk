@@ -106,14 +106,15 @@ typedef enum {
 } display_rotation_t;
 
 /**
- * @brief Rectangle in the current rotation.
+ * @brief GRAM draw destination in the current rotation and source row spacing.
  */
 typedef struct {
     uint16_t x; /**< Left */
     uint16_t y; /**< Top */
     uint16_t w; /**< Width */
     uint16_t h; /**< Height */
-} display_area_t;
+    uint32_t src_stride_bytes; /**< Bytes between source row starts, at least one visible row, or 0 for packed rows */
+} display_draw_area_t;
 
 /**
  * @brief A frame buffer for a scanout engine.

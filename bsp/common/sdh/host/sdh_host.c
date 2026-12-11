@@ -127,7 +127,7 @@ int sdh_host_init(struct sdh_host_s *host)
     GLB_AHB_MCU_Software_Reset(GLB_AHB_MCU_SW_EXT_SDH);
     host->clk_src_hz = 96000000 / 8;
     host->sdh_div = 1;
-#elif defined(BL616CL)
+#elif (defined(BL616CL) || defined(BL602P))
     /* clock en */
     GLB_Set_SDH_CLK(ENABLE, GLB_SDH_CLK_WIFIPLL_96M, 7);
     PERIPHERAL_CLOCK_SDH_ENABLE();
@@ -183,7 +183,7 @@ int sdh_host_deinit(struct sdh_host_s *host)
     /* disable sdh */
 #if defined(BL616)
     GLB_AHB_MCU_Software_Reset(GLB_AHB_MCU_SW_EXT_SDH);
-#elif defined(BL616CL)
+#elif (defined(BL616CL) || defined(BL602P))
     GLB_AHB_MCU_Software_Reset(GLB_AHB_MCU_SW_SDH);
 #elif defined(BL618DG)
     GLB_AHB_MCU_Software_Reset(GLB_AHB_MCU_SW_EXT_SDH);

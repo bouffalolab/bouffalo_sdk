@@ -11,7 +11,7 @@
 #endif
 #endif
 
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
 /* MCU_MISC reg */
 #define BFLB_MISC_BASE                      (0x20009000)
 #define MCU_MISC_MCU_E907_RTC_LOAD_L_OFFSET (0x08)
@@ -187,7 +187,7 @@ void ATTR_TCM_SECTION bflb_mtimer_delay_ms(uint32_t time)
 #endif
 }
 
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
 void ATTR_TCM_SECTION bflb_mtimer_set_val(uint64_t val)
 {
     putreg32((val & 0xFFFFFFFF), (BFLB_MISC_BASE + MCU_MISC_MCU_E907_RTC_LOAD_L_OFFSET));

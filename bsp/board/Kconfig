@@ -14,10 +14,10 @@ config DVP_RASTER
     default n if CHIP = "bl618dg"
 
 config MULTIMEDIA_VIDEO
-    default y if CHIP = "bl616cl" || CHIP = "bl618dg"
+    default y if CHIP = "bl616cl" || CHIP = "bl618dg" || CHIP = "bl602p"
 
 config GCC_OPTIMISE_LEVEL
-    default "-Os" if CHIP = "bl616cl" || CHIP = "bl616" || CHIP = "bl618dg"
+    default "-Os" if CHIP = "bl616cl" || CHIP = "bl616" || CHIP = "bl618dg" || CHIP = "bl602p"
 
 config CPU_ID
     default "ap" if CHIP = "bl618dg"
@@ -30,11 +30,11 @@ config ROMAPI
 
 config WRAM_LENGTH
     hex "WRAM region length in bytes"
-    depends on CHIP = "bl616" || CHIP = "bl616cl"
+    depends on CHIP = "bl616" || CHIP = "bl616cl" || CHIP = "bl602p"
     default 0x28000 if WIFI6 || WLAN
     default 0x10000
     help
-      Size in bytes of the WRAM region reserved by the BL616/BL616CL
+      Size in bytes of the WRAM region reserved by the BL616/BL616CL/BL602P
       linker layout. The Wi-Fi region excludes the separately reserved
       EM size. Changing this value also changes the remaining SRAM size.
 

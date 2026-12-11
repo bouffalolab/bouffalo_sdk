@@ -44,7 +44,7 @@ typedef enum {
 #define TP_DEVICE_NAME         __TIME__
 #define TP_SERVICE_UUID        BT_UUID_DECLARE_16(0x28a5)
 #define TP_CHARACTERISTIC_UUID BT_UUID_DECLARE_16(0x28a9)
-#define TP_NOTIFY_ATTR_INDEX   (3)
+#define TP_NOTIFY_ATTR_INDEX   (2)
 #define TP_RATE_SAMPLE_COUNT   16 /* Must be a power of two. */
 #define TP_PAYLOAD_SIZE        244
 #define TP_TOTAL_STR_SIZE      21 /* 20 decimal digits for uint64_t + NUL */
@@ -239,7 +239,7 @@ static uint8_t tp_discover_cb(struct bt_conn *conn, const struct bt_gatt_attr *a
             if (tp_test_mode == TP_TEST_NOTIFY || tp_test_mode == TP_TEST_NOTIFY_WRITE) {
                 bt_uuid_to_str(gatt_chrc->uuid, uuid_text, sizeof(uuid_text));
                 tp_sessions[conn_index].subscribe_params.ccc_handle = attr->handle + 2;
-                tp_sessions[conn_index].subscribe_params.value_handle = attr->handle + 2;
+                tp_sessions[conn_index].subscribe_params.value_handle = gatt_chrc->value_handle;
                 tp_sessions[conn_index].subscribe_params.value = BT_GATT_CCC_NOTIFY;
                 tp_sessions[conn_index].subscribe_params.notify = tp_notify_received_cb;
 
@@ -305,6 +305,11 @@ static void tp_connected_cb(struct bt_conn *conn, uint8_t err)
     char addr[BT_ADDR_LE_STR_LEN];
     int ret;
 
+    /* LE and BR/EDR connection pools have independent indices. */
+    if (conn->type != BT_CONN_TYPE_LE) {
+        return;
+    }
+
     bt_addr_le_to_str(bt_conn_get_dst(conn), addr, sizeof(addr));
 
     if (err) {
@@ -346,8 +351,13 @@ static void tp_connected_cb(struct bt_conn *conn, uint8_t err)
 static void tp_disconnected_cb(struct bt_conn *conn, uint8_t reason)
 {
     char addr[BT_ADDR_LE_STR_LEN];
-    uint8_t conn_index = bt_conn_index(conn);
+    uint8_t conn_index;
 
+    if (conn->type != BT_CONN_TYPE_LE) {
+        return;
+    }
+
+    conn_index = bt_conn_index(conn);
     bt_addr_le_to_str(bt_conn_get_dst(conn), addr, sizeof(addr));
 
     printf("Disconnected:%s role:%d reason:0x%x\r\n", addr, conn->role, reason);

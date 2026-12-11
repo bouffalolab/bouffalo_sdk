@@ -284,16 +284,35 @@ display_t lcd = DISPLAY_GRAM(&panel);
 |---|---|
 | `display_init()` | 检查配置、上电复位初始化；视频输出配置但不读帧。清理失败保留 ERROR 和资源以便 deinit 重试。背光仍关闭。 |
 | `display_set_backlight()` | 设置背光，0 到 1000（`DISPLAY_BACKLIGHT_MAX`）；没有背光的板返回 `-ENOTSUP`。 |
-| `display_deinit()` | 关背光、关显示、睡眠、断电、释放。 |
+| `display_deinit()` | 关背光，视频屏先停止 scanout，再关闭显示、休眠、断电并释放面板。 |
+
+清理失败时，`display_get_info()` 报告 `DISPLAY_STATE_ERROR`。绘制、翻帧、旋转和背光操作返回 `-EPIPE`。
+重试 `display_deinit()` 可继续释放剩余资源。
 
 请在 `display_init()` 之后绘制第一帧，再打开背光。不希望自动打开显示的屏幕 IC（例如 AMOLED）在它的描述里有标志，此时由应用在
 第一帧送出之后自己发命令打开显示。
 
 `display_get_info()` 返回分辨率、方向、像素格式、对齐要求、单次绘制的最大长度以及是否使用 DMA，GUI 适配层据此确定缓冲区大小。
 
-GRAM 屏的绘制使用 `display_draw()`（同步）或 `display_draw_async()`。异步调用立即返回，在 `display_set_callback()` 注册的回调收到
-`DISPLAY_EVT_DRAW_DONE` 事件之前，不能修改像素缓冲区。方向用 `display_set_rotation()` 修改，宽高随之交换。
+GRAM 屏使用 `display_draw()` 或 `display_draw_async()` 绘制。两个接口都可能等待取得总线，并同步发送窗口命令。
+`display_draw()` 等待像素传输完成。使用 DMA 时，`display_draw_async()` 启动像素传输后返回。
+异步调用方须保持像素缓冲区有效，且在收到 `DISPLAY_EVT_DRAW_DONE` 之前保持其内容不变。
+完成事件可能在函数返回前到达。由 CPU 传输时，像素发送和完成回调都在调用任务中执行，随后函数才返回。
+提交出错时，函数返回错误码，无完成事件。
+
+使用 `display_set_callback()` 注册完成回调，使用 `display_set_rotation()` 修改方向和逻辑宽高。
 需要底层访问时，`display_get_panel()` 和 `display_panel_get_io()` 返回下层对象，端点提供发送命令、读取屏幕 ID 和写入像素数据的函数。
+
+`display_draw_area_t` 的 `x`、`y`、`w` 和 `h` 表示当前旋转方向下的屏幕目标区域。`pixels` 指向源矩形的第一个像素。
+源像素紧凑排列时，`src_stride_bytes` 填 0，`len` 必须等于 `w * h * bytes_per_pixel`。
+从大帧缓冲送显子矩形时，`src_stride_bytes` 填相邻源行起点的字节距离，且至少为 `w * bytes_per_pixel`。
+`len` 从 `pixels` 起算，至少覆盖 `(h - 1) * src_stride_bytes + w * bytes_per_pixel` 字节。
+
+`src_stride_bytes` 非零时，DBI 和 SPI 使用逐行 DMA 传输。只有一行或行步长等于可见行字节数时同样如此。
+每行须包含端点格式的完整像素。首像素地址、行步长和可见行字节数在 SPI RGB565 下须按 2 字节对齐，
+在 DBI 和 SPI XRGB8888 下须按 4 字节对齐。每次带行步长的绘制使用一条 DMA 链，每行一个 LLI。
+调用方通过 `display_get_info()` 获取 `max_strided_row_bytes` 和 `strided_row_align`，检查可见行字节数上限以及行步长和可见行字节数的对齐。
+矩形过高时，按 `max_strided_rows` 和 `max_draw_bytes` 分段提交。`max_strided_rows` 非零表示当前端点支持带行步长的绘制。
 
 ### 3.5 视频屏（RGB 和 MIPI DSI）
 
@@ -330,7 +349,7 @@ BL618DG DPU 的并行 RGB 输出支持 PCLK 反转（默认下降采样沿，反
 | `DISPLAY_EVT_FB_FIRST` | 首帧生效，没有旧缓冲归还；等此事件再开背光。 |
 | `DISPLAY_EVT_FB_RETIRED` | 上一帧已经不再被读取，可以重写。事件不带地址：应用自己记着被替换的是哪一帧。 |
 | `DISPLAY_EVT_FB_LAST` | 层已关闭，最后一帧归还。 |
-| `display_deinit()` | 排空 pending、提交 LAST 并等 IRQ 确认，再停输出/DSI HS，之后才关显示、睡眠、断电。失败进入 ERROR，保留未确认帧/资源供重试；不以超时或固定延时假释放。 |
+| `display_deinit()` | 先停止视频输出，再关显示、休眠和断电。scanout 释放成功即归还其帧缓冲区。scanout 释放失败时，尚未归还的帧须保持有效。若只剩面板清理，重试从该处继续。 |
 
 注意事项：
 
@@ -360,7 +379,8 @@ BL618DG DPU 的并行 RGB 输出支持 PCLK 反转（默认下降采样沿，反
 - **片选。**除非另有说明，CS 是软件 GPIO；板级引脚函数不会把 CS 引脚复用给控制器。定义时不写 CS 的屏幕始终处于选中状态，
   必须独占总线，否则挂接返回 `-EBUSY`。
 - **接口兼容。**端点的接口必须同时被总线、屏幕 IC 和模组支持，否则 `display_init()` 返回 `-ENOTSUP`。QSPI 的协议细节来自 IC 描述。
-- **缓冲区。**像素缓冲区地址要按 `info.buf_align` 对齐（DBI 和 SPI 为 4 字节），绘制区域要按 `x_align` / `y_align` 对齐。
+- **缓冲区。**像素缓冲区地址要按 `info.buf_align` 对齐（SPI RGB565 为 2 字节，DBI 和 SPI XRGB8888 为 4 字节），
+  绘制区域要按 `x_align` / `y_align` 对齐。
   单次绘制不能超过 `max_draw_bytes`，它由 DMA 链表节点数（`LLI_COUNT`）决定：DBI 外设每个节点约 16 KB，SPI（RGB565）每个节点约 8 KB。
 - **回调。**GRAM 的 DRAW_DONE 在 DMA 完成中断中运行（总线没有 DMA 时在调用者任务中运行），仍以通知为主，ISR 内不得续交 IO/Bus 传输。
   视频回调在帧中断中运行，完成事件回调中可查询、设置视频回调或续交下一帧，遵守 3.5 节约束，不得阻塞等待。
@@ -505,7 +525,10 @@ default/                     默认屏：Kconfig 和实现（GRAM 屏和视频�
 
 - SIM v1（BL616，并行 RGB）需要额外提供 ROM 函数表符号 `__edata_etext_final` 的库。该符号是弱符号，所以 BL616 上带 `DISPLAY_SCANOUT_SIM_V1`（在 BL616 上默认打开）的构建仍能链接，但没有这个库时，RGB 屏在该 scanout 上 `display_init()` 返回 `-ENOTSUP`。
 - BL618DG 的 DPU：YUYV 和 NV12 帧只能给 Base 层；OSD 换窗口必须同时提交相应大小的帧（layer_flip 的 win 参数）。视频屏不支持旋转。
-- DSI Host 只支持 40 MHz 晶振和 400、500、550、650、750、850 Mbit/s 这几档 lane 速率，一个 Host 一块屏，不支持读，不支持命令模式的屏。通信出错后 Host 进入失败状态（之后每个调用都返回 `-EIO`），
+- 在面板的视频模式中设置 `.dsi.lane_mbps = 600` 即可按每条 lane 600 Mbit/s 自动计算 PLL 和 D-PHY 时序。像素时钟用 `.clock_hz` 单独设置。
+  PLL 接受 101 至 1499 Mbit/s 的整数速率。40 MHz 晶振的自动 D-PHY 时序范围是 115 至 1499 Mbit/s，52 MHz 晶振是 109 至 1499 Mbit/s。
+  需要专用时序的面板可用 `.dsi.phy` 覆盖自动计算值，lane 速率仍须满足板级上限 `lane_rate_max_mbps`。
+- 每个 DSI Host 支持一块视频模式的屏，命令接口只支持写。通信出错后 Host 进入失败状态（之后每个调用都返回 `-EIO`），
   因为控制器不能单独复位。视频运行期间不能向屏幕发命令。
 - 信号反转选项只在后端支持时生效（3.5 节），不支持的项忽略。DPU 像素时钟映射到芯片能产生的最接近的时钟（例如标准 800x480 模组的 33.39 MHz 实际是 34.29 MHz）。
 - DSI 链路的像素时钟达到 60 MHz 及以上时，行缓冲计算会加 4 MHz。

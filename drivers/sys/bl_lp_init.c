@@ -12,7 +12,7 @@
 #include "bl_lp_internal.h"
 #include "sysinit.h"
 
-#if defined(BL616) || defined(BL616CL) || defined(BL618DG) || (defined(BL702) && defined(CONFIG_PM))
+#if defined(BL616) || defined(BL616CL) || defined(BL602P) || defined(BL618DG) || (defined(BL702) && defined(CONFIG_PM))
 
 #if defined(CONFIG_COMPAT_V2) && CONFIG_COMPAT_V2
 int bl_lp_init(void)

@@ -45,6 +45,7 @@
 
 #define BFLB_BOOT2_READBUF_SIZE         (5 * 1024)
 #define BFLB_FW_IMG_OFFSET_AFTER_HEADER HAL_BOOT2_FW_IMG_OFFSET_AFTER_HEADER
+#define BFLB_BOOT2_FW_MAX_ATTEMPTS      3 /* Includes the first attempt. */
 
 /* Image owner type */
 #define BFLB_BOOT2_CPU_0 0

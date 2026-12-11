@@ -21,6 +21,7 @@
 #include "at_pal.h"
 
 #include "conn.h"
+#include "at_bt_conn.h"
 #include "conn_internal.h"
 #include "gatt.h"
 #include "hci_core.h"
@@ -96,8 +97,30 @@
         return 0; \
     }
 
+enum ble_event {
+    BLE_HOST_READY,
+    BLE_CONNECT_DONE,
+    BLE_GATT_DISCOVER_DONE,
+    BLE_GATT_READ_DONE,
+    BLE_GATT_WRITE_DONE,
+    BLE_GATT_INDICATE_DONE,
+    BLE_EVENT_COUNT,
+};
+
+static StaticSemaphore_t ble_event_storage[BLE_EVENT_COUNT];
+static SemaphoreHandle_t ble_events[BLE_EVENT_COUNT];
+
+static void ble_event_reset(enum ble_event event)
+{
+    if (!ble_events[event]) {
+        ble_events[event] = xSemaphoreCreateBinaryStatic(&ble_event_storage[event]);
+    }
+    xSemaphoreTake(ble_events[event], 0);
+}
+
 static volatile int g_ble_is_inited = 0;
-static int g_ble_dynamic_init = 0;
+static int ble_host_error;
+static bool g_ble_dynamic_init;
 
 static ble_work_role g_ble_role = BLE_DISABLE;
 static uint8_t g_ble_public_addr[6] = {0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
@@ -131,7 +154,6 @@ struct ble_conn_data
     uint16_t tx_time;
     uint16_t rx_octets;
     uint16_t rx_time;
-    uint8_t indicate_finish;
 };
 
 static struct ble_conn_data g_ble_conn_data[BLE_CONN_MAX_NUM];
@@ -176,12 +198,13 @@ struct ble_char_data
     uint8_t uuid_type;
     char *read_data;
     int read_data_len;
-    struct bt_gatt_attr *attr;
+    const struct bt_gatt_attr *attr;
 };
 
 struct ble_srv_data
 {
     uint8_t valid;
+    bool started;
     struct bt_uuid_128 srv_uuid;
     struct bt_uuid_16 srv_uuid_16;
     uint8_t srv_type;
@@ -258,7 +281,6 @@ static void ble_conn_data_set(int idx, u8_t role, const uint8_t *addr, uint8_t a
     g_ble_conn_data[idx].latency = 0;
     g_ble_conn_data[idx].timeout = 0;
     g_ble_conn_data[idx].valid = 1;
-    g_ble_conn_data[idx].indicate_finish = 0;
 }
 
 static void ble_addr_trans(uint8_t *src, uint8_t *dst)
@@ -310,106 +332,94 @@ static void ble_uuid_16_trans_set(uint8_t *src, uint16_t *dst)
     *dst = (uint16_t)(src[0] << 8) | src[1];
 }
 
-static int check_attr_ismatch(struct ble_char_data *srv_char, struct bt_gatt_attr *attr)
+static int find_index_by_attr(const struct bt_gatt_attr *attr, int *srv_idx, int *char_idx)
 {
-
-    if(srv_char->uuid_type == BT_UUID_TYPE_128)
-    {
-        if(ble_dynamic_gatt_get_attr(&srv_char->char_uuid.uuid)==(attr))
-        {
-            return 1;
-        }
-
-        if(ble_dynamic_gatt_get_attr(&srv_char->char_uuid.uuid)==(attr-1))
-        {
-            return 1;
-        }
+    if (!g_ble_srv_data) {
+        return 0;
     }
-    if(srv_char->uuid_type == BT_UUID_TYPE_16)
-    {
-        if(ble_dynamic_gatt_get_attr(&srv_char->char_uuid_16.uuid)==(attr))
-        {
-            return 1;
-        }
-        if(ble_dynamic_gatt_get_attr(&srv_char->char_uuid_16.uuid)==(attr-1))
-        {
-            return 1;
+    for (int i = 0; i < BLE_SRV_MAX_NUM; i++) {
+        for (int j = 0; j < BLE_CHAR_MAX_NUM; j++) {
+            if (g_ble_srv_data[i].srv_char[j].attr == attr) {
+                *srv_idx = i;
+                *char_idx = j;
+                return 1;
+            }
         }
     }
     return 0;
 }
 
-static int find_index_by_attr(const struct bt_gatt_attr *attr, int *srv_idx, int *char_idx)
+static uint8_t ble_gatts_last_handle(const struct bt_gatt_attr *attr, void *data)
 {
-    int i, j;
-
-    for (i = 0; i < BLE_SRV_MAX_NUM; i++) {
-        if (g_ble_srv_data[i].valid) {
-            for (j = 0; j < BLE_CHAR_MAX_NUM; j++) {
-                if (g_ble_srv_data[i].srv_char[j].valid && check_attr_ismatch(&g_ble_srv_data[i].srv_char[j], (struct bt_gatt_attr *)attr)) {
-                    AT_BLE_PRINTF("find attr = %d %d\r\n", i,j);
-                    *srv_idx = i;
-                    *char_idx = j;
-                    return 1;
-                }
-            }
-        }
-    }
-
-    return 0;
+    *(uint16_t *)data = attr->handle;
+    return BT_GATT_ITER_CONTINUE;
 }
 
 static void ble_add_service(void)
 {
+    for (int i = 0; i < BLE_SRV_MAX_NUM; i++) {
+        struct ble_srv_data *service = &g_ble_srv_data[i];
+        if (!service->valid) {
+            continue;
+        }
 
-    for (int i = 0; i < BLE_SRV_MAX_NUM; i++)
-    {
-        if (g_ble_srv_data[i].valid)
-        {
-            if(g_ble_srv_data[i].srv_type)
-            {
-                if(g_ble_srv_data[i].uuid_type == BT_UUID_TYPE_128)
-                    ble_dynamic_gatt_add_service(&g_ble_srv_data[i].srv_uuid.uuid,BT_UUID_TYPE_128,GATT_SERVICE_PRIMARY);
-                if(g_ble_srv_data[i].uuid_type == BT_UUID_TYPE_16)
-                    ble_dynamic_gatt_add_service(&g_ble_srv_data[i].srv_uuid_16.uuid,BT_UUID_TYPE_16,GATT_SERVICE_PRIMARY);
+        struct bt_uuid *uuid =
+            service->uuid_type == BT_UUID_TYPE_16 ? &service->srv_uuid_16.uuid : &service->srv_uuid.uuid;
+        uint8_t type = service->srv_type ? GATT_SERVICE_PRIMARY : GATT_SERVICE_SECONDARY;
+        if (ble_dynamic_gatt_add_service(uuid, service->uuid_type, type)) {
+            continue;
+        }
 
+        uint16_t value_offsets[BLE_CHAR_MAX_NUM] = { 0 };
+        uint16_t attr_count = 1;
+        for (int j = 0; j < BLE_CHAR_MAX_NUM; j++) {
+            struct ble_char_data *characteristic = &service->srv_char[j];
+            if (!characteristic->valid) {
+                continue;
             }
-            else
-            {
-                if(g_ble_srv_data[i].uuid_type == BT_UUID_TYPE_128)
-                    ble_dynamic_gatt_add_service(&g_ble_srv_data[i].srv_uuid.uuid,BT_UUID_TYPE_128,GATT_SERVICE_SECONDARY);
-                if(g_ble_srv_data[i].uuid_type == BT_UUID_TYPE_16)
-                    ble_dynamic_gatt_add_service(&g_ble_srv_data[i].srv_uuid_16.uuid,BT_UUID_TYPE_16,GATT_SERVICE_SECONDARY);
 
+            struct gatt_add_characteristic cmd = {
+                .uuid = characteristic->uuid_type == BT_UUID_TYPE_16 ? &characteristic->char_uuid_16.uuid :
+                                                                       &characteristic->char_uuid.uuid,
+                .properties = characteristic->char_prop,
+                .permissions = characteristic->char_perm,
+            };
+            if (ble_dynamic_gatt_add_characteristic(&cmd)) {
+                break;
             }
-            for (int n = 0; n < BLE_CHAR_MAX_NUM; n++)
-            {
-                if(g_ble_srv_data[i].srv_char[n].valid)
-                {
-                    struct gatt_add_characteristic cmd_data;
-                    cmd_data.char_id = 0U;
-                    cmd_data.properties  = g_ble_srv_data[i].srv_char[n].char_prop;
-                    cmd_data.permissions = g_ble_srv_data[i].srv_char[n].char_perm;
-                    if(g_ble_srv_data[i].srv_char[n].uuid_type == BT_UUID_TYPE_128)
-                        cmd_data.uuid = &g_ble_srv_data[i].srv_char[n].char_uuid.uuid;
-                    if(g_ble_srv_data[i].srv_char[n].uuid_type == BT_UUID_TYPE_16)
-                        cmd_data.uuid = &g_ble_srv_data[i].srv_char[n].char_uuid_16.uuid;
-                    ble_dynamic_gatt_add_characteristic(&cmd_data);
+            value_offsets[j] = attr_count + 1;
+            attr_count += 2;
 
-                    if(g_ble_srv_data[i].srv_char[n].char_prop&(BLE_GATT_CHAR_PROP_INDICATE|BLE_GATT_CHAR_PROP_NOTIFY))
-                    {
-                        struct gatt_add_descriptor desc_cmd;
-                        desc_cmd.desc_id=0U;
-                        desc_cmd.permissions= BT_GATT_PERM_READ | BT_GATT_PERM_WRITE;
-                        desc_cmd.uuid=BT_UUID_GATT_CCC;
-                        ble_dynamic_gatt_add_descriptor(&desc_cmd);
-                    }
+            if (characteristic->char_prop & (BLE_GATT_CHAR_PROP_INDICATE | BLE_GATT_CHAR_PROP_NOTIFY)) {
+                struct gatt_add_descriptor ccc = {
+                    .permissions = BT_GATT_PERM_READ | BT_GATT_PERM_WRITE,
+                    .uuid = BT_UUID_GATT_CCC,
+                };
+                if (!ble_dynamic_gatt_add_descriptor(&ccc)) {
+                    attr_count++;
                 }
             }
-            ble_dynamic_gatt_start_server();
+        }
+
+        /* The Host appends the new attributes in the order they were added. */
+        uint16_t last_handle = 0;
+        bt_gatt_foreach_attr(1, UINT16_MAX, ble_gatts_last_handle, &last_handle);
+        ble_dynamic_gatt_start_server();
+
+        const struct bt_gatt_attr *declaration = bt_gatt_find_attr(last_handle + 1);
+        const struct bt_uuid *declaration_uuid = service->srv_type ? BT_UUID_GATT_PRIMARY : BT_UUID_GATT_SECONDARY;
+        if (!declaration || bt_uuid_cmp(declaration->uuid, declaration_uuid) ||
+            bt_uuid_cmp(declaration->user_data, uuid)) {
+            continue;
+        }
+
+        service->started = true;
+        for (int j = 0; j < BLE_CHAR_MAX_NUM; j++) {
+            if (value_offsets[j]) {
+                service->srv_char[j].attr = bt_gatt_find_attr(declaration->handle + value_offsets[j]);
+            }
         }
     }
-
 }
 
 static bool at_ble_link_state_report_enabled(void)
@@ -442,10 +452,14 @@ static void ble_connected(struct bt_conn *conn, u8_t err)
         taskENTER_CRITICAL();
         struct ble_conn_data *conn_data = ble_conn_data_get_by_conn(conn);
         if (conn_data) {
+            bool pending = conn_data->state == BLE_CONN_STATE_CONNCTING;
             conn_data->state = err ? BLE_CONN_STATE_DISCONNECTED : BLE_CONN_STATE_CONNECTED;
             conn_data->cur_interval = conn->le.interval;
             conn_data->latency = conn->le.latency;
             conn_data->timeout = conn->le.timeout;
+            if (pending) {
+                xSemaphoreGive(ble_events[BLE_CONNECT_DONE]);
+            }
         }
         taskEXIT_CRITICAL();
 
@@ -509,6 +523,9 @@ static void ble_disconnected(struct bt_conn *conn, u8_t reason)
     }
     ble_disc_conn_clear(conn_data->idx);
     memset(conn_data, 0, sizeof(*conn_data));
+    if (disconnected.state == BLE_CONN_STATE_CONNCTING) {
+        xSemaphoreGive(ble_events[BLE_CONNECT_DONE]);
+    }
     taskEXIT_CRITICAL();
 
     if (at_ble_link_state_report_enabled()) {
@@ -621,10 +638,13 @@ static void bt_enable_cb(int err)
                bt_addr.a.val[5], bt_addr.a.val[4], bt_addr.a.val[3], bt_addr.a.val[2], bt_addr.a.val[1], bt_addr.a.val[0]);
         AT_BLE_PRINTF("SUPPORT %d CONN\r\n",BLE_CONN_MAX_NUM);
         bt_conn_cb_register(&ble_conn_callbacks);
-        g_ble_is_inited = 2;
-    } else {
-        g_ble_is_inited = 0;
     }
+
+    taskENTER_CRITICAL();
+    ble_host_error = err;
+    g_ble_is_inited = err ? 0 : 2;
+    xSemaphoreGive(ble_events[BLE_HOST_READY]);
+    taskEXIT_CRITICAL();
 }
 
 static void __attribute__((unused)) ble_notification_all_cb(struct bt_conn *conn, u16_t handle,const void *data, u16_t length)
@@ -866,17 +886,17 @@ int at_ble_sec_auth_passkey(int idx, int passkey)
 
 int at_ble_sec_start_security(int idx, int level)
 {
-    struct ble_conn_data *conn_data = ble_conn_data_get_by_idx(idx);
-
-    if (conn_data == NULL || conn_data->state != BLE_CONN_STATE_CONNECTED)
-        return -EINVAL;
-
-    if((bt_conn_get_security(conn_data->conn) >= level) || (at_ble_config->ble_sec_lvl > level))
-    {
+    AT_BT_CONN_REF(conn, ble_conn_ref_by_idx(idx));
+    if (!conn) {
         return -EINVAL;
     }
 
-    return bt_conn_set_security(conn_data->conn, level);
+    if (bt_conn_get_security(conn) >= level || at_ble_config->ble_sec_lvl > level) {
+        return -EINVAL;
+    }
+
+    int ret = bt_conn_set_security(conn, level);
+    return ret;
 }
 
 int at_ble_sec_encrypt(int idx, int action)
@@ -887,7 +907,7 @@ int at_ble_sec_encrypt(int idx, int action)
     if (action < 0 || action >= ARRAY_SIZE(level)) {
         return -EINVAL;
     }
-    struct bt_conn *conn = ble_conn_ref_by_idx(idx);
+    AT_BT_CONN_REF(conn, ble_conn_ref_by_idx(idx));
     if (!conn) {
         return -ENOTCONN;
     }
@@ -895,7 +915,6 @@ int at_ble_sec_encrypt(int idx, int action)
     if (action) {
         err = bt_conn_set_security(conn, level[action]);
     }
-    bt_conn_unref(conn);
     return err;
 }
 
@@ -993,8 +1012,7 @@ static void ble_write_callback(int conn_idx, int srv_idx, int char_idx, const vo
         return;
     }
 
-    data_len = snprintf(data, BLE_AT_FORMAT_MAX_LEN, "+WRITE:%d,%d,%d,,%d,",
-                        conn_idx, srv_idx, char_idx, len);
+    data_len = snprintf(data, BLE_AT_FORMAT_MAX_LEN, "+WRITE:%d,%d,%d,,%d,", conn_idx, srv_idx + 1, char_idx + 1, len);
     memcpy(data + data_len, buf, len);
     data_len += len;
     memcpy(data + data_len, "\r\n", 2);
@@ -1004,47 +1022,45 @@ static void ble_write_callback(int conn_idx, int srv_idx, int char_idx, const vo
     at_free(data);
 }
 
-void ble_dynamic_wr_cb(struct bt_conn *conn,const struct bt_gatt_attr* attr,const u8_t *data, u16_t length)
+void ble_dynamic_wr_cb(struct bt_conn *conn, const struct bt_gatt_attr *attr, const u8_t *data, u16_t length)
 {
     int srv_idx, char_idx;
-    if (find_index_by_attr(attr, &srv_idx, &char_idx) == 0)
-        return;
+    taskENTER_CRITICAL();
     struct ble_conn_data *conn_data = ble_conn_data_get_by_conn(conn);
-    if (conn_data == NULL)
+    if (!g_ble_dynamic_init || !conn_data || !find_index_by_attr(attr, &srv_idx, &char_idx)) {
+        taskEXIT_CRITICAL();
         return;
-    if (!ble_spp_receive(conn_data->idx, srv_idx, char_idx, data, length) &&
+    }
+    int conn_idx = conn_data->idx;
+    taskEXIT_CRITICAL();
+
+    if (!ble_spp_receive(conn_idx, srv_idx, char_idx, data, length) &&
         at_get_work_mode() != AT_WORK_MODE_THROUGHPUT) {
-        ble_write_callback(conn_data->idx, srv_idx, char_idx, data, length);
+        ble_write_callback(conn_idx, srv_idx, char_idx, data, length);
     }
 }
-void ble_dynamic_rd_cb(struct bt_conn *conn,const struct bt_gatt_attr* attr,u8_t *data, u16_t *length)
+
+void ble_dynamic_rd_cb(struct bt_conn *conn, const struct bt_gatt_attr *attr, u8_t *data, u16_t *length)
 {
     int srv_idx, char_idx;
-    if (find_index_by_attr(attr, &srv_idx, &char_idx) == 0)
-        return;
+    *length = 0;
+    taskENTER_CRITICAL();
     struct ble_conn_data *conn_data = ble_conn_data_get_by_conn(conn);
-    if (conn_data == NULL)
+    if (!g_ble_dynamic_init || !conn_data || !find_index_by_attr(attr, &srv_idx, &char_idx)) {
+        taskEXIT_CRITICAL();
         return;
+    }
+    int conn_idx = conn_data->idx;
+    const struct ble_char_data *characteristic = &g_ble_srv_data[srv_idx].srv_char[char_idx];
+    if (characteristic->read_data && characteristic->read_data_len > 0) {
+        *length = characteristic->read_data_len;
+        memcpy(data, characteristic->read_data, *length);
+    }
+    taskEXIT_CRITICAL();
 
     /* Notify AT host that a remote client issued a read request. */
     if (at_get_work_mode() != AT_WORK_MODE_THROUGHPUT) {
-        at_report_string("+BLE:READPERMISSION:%d,%d,%d\r\n", conn_data->idx, srv_idx, char_idx);
-    }
-
-    // Initialize length to 0
-    *length = 0;
-
-    // Check if read_data buffer exists (only allocated for characteristics with read permission)
-    if(g_ble_srv_data[srv_idx].srv_char[char_idx].read_data == NULL)
-    {
-        AT_BLE_PRINTF("Warning: read_data is NULL for char %d,%d (no read permission or not allocated)\r\n", srv_idx, char_idx);
-        return;
-    }
-
-    u16_t read_len = g_ble_srv_data[srv_idx].srv_char[char_idx].read_data_len;
-    if (read_len > 0) {
-        memcpy(data, g_ble_srv_data[srv_idx].srv_char[char_idx].read_data, read_len);
-        *length = read_len;
+        at_report_string("+BLE:READPERMISSION:%d,%d,%d\r\n", conn_idx, srv_idx, char_idx);
     }
 }
 int at_ble_set_public_addr(uint8_t *addr)
@@ -1466,7 +1482,6 @@ int at_ble_is_connected(int idx)
 int at_ble_conn(int idx, uint8_t *addr, int addr_type, int timeout)
 {
     bt_addr_le_t ble_addr;
-    struct bt_conn *conn;
     struct bt_le_conn_param param = {
         .interval_min =  BT_GAP_INIT_CONN_INT_MIN,
         .interval_max =  BT_GAP_INIT_CONN_INT_MAX,
@@ -1481,6 +1496,8 @@ int at_ble_conn(int idx, uint8_t *addr, int addr_type, int timeout)
     ble_addr.type = addr_type;
     ble_addr_trans(addr, ble_addr.a.val);
 
+    ble_event_reset(BLE_CONNECT_DONE);
+
     /* Reserve this index before the Host can receive a peripheral connection. */
     taskENTER_CRITICAL();
     if (conn_data->valid) {
@@ -1491,46 +1508,44 @@ int at_ble_conn(int idx, uint8_t *addr, int addr_type, int timeout)
                       param.interval_min, param.interval_max, 0, BLE_CONN_STATE_CONNCTING);
     taskEXIT_CRITICAL();
 
-    uint64_t start_time = at_current_ms_get();
+    uint64_t deadline = at_current_ms_get() + (uint64_t)timeout * 1000;
     /* The Bouffalo Host releases its creation reference in the connection callbacks. */
-    conn = bt_conn_create_le(&ble_addr, &param);
+    struct bt_conn *created = bt_conn_create_le(&ble_addr, &param);
     taskENTER_CRITICAL();
-    if (!conn || ble_conn_data_get_by_conn(conn) || conn->role != BT_CONN_ROLE_MASTER) {
+    if (!created || ble_conn_data_get_by_conn(created) || created->role != BT_CONN_ROLE_MASTER) {
         conn_data->valid = 0;
         taskEXIT_CRITICAL();
         return -EIO;
     }
-    bt_conn_ref(conn);
+    AT_BT_CONN_REF(conn, at_bt_conn_acquire(created));
     conn_data->conn = conn;
+    /* The Host may complete the connection before the slot has its pointer. */
+    if (conn->state == BT_CONN_CONNECTED) {
+        conn_data->state = BLE_CONN_STATE_CONNECTED;
+        conn_data->cur_interval = conn->le.interval;
+        conn_data->latency = conn->le.latency;
+        conn_data->timeout = conn->le.timeout;
+    }
+    bool pending = conn_data->state == BLE_CONN_STATE_CONNCTING && conn->state != BT_CONN_DISCONNECTED;
     taskEXIT_CRITICAL();
 
-    bool connected;
-    for (;;) {
-        bool timed_out = at_current_ms_get() - start_time >= (uint64_t)timeout * 1000;
-        taskENTER_CRITICAL();
-        connected = conn->state == BT_CONN_CONNECTED &&
-                    conn_data->valid && conn_data->conn == conn;
-        if (connected) {
-            conn_data->state = BLE_CONN_STATE_CONNECTED;
-            conn_data->cur_interval = conn->le.interval;
-            conn_data->latency = conn->le.latency;
-            conn_data->timeout = conn->le.timeout;
-            taskEXIT_CRITICAL();
-            break;
-        }
-        if (conn->state == BT_CONN_DISCONNECTED || timed_out || conn_data->conn != conn) {
-            if (conn_data->conn == conn) {
-                conn_data->conn = NULL;
-                conn_data->valid = 0;
-            }
-            taskEXIT_CRITICAL();
-            bt_conn_disconnect(conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
-            break;
-        }
-        taskEXIT_CRITICAL();
-        vTaskDelay(pdMS_TO_TICKS(50));
+    uint64_t now = at_current_ms_get();
+    if (pending && now < deadline) {
+        xSemaphoreTake(ble_events[BLE_CONNECT_DONE], (deadline - now) / portTICK_PERIOD_MS);
     }
-    bt_conn_unref(conn);
+
+    taskENTER_CRITICAL();
+    bool connected =
+        conn_data->conn == conn && conn->state == BT_CONN_CONNECTED && conn_data->state == BLE_CONN_STATE_CONNECTED;
+    if (!connected && conn_data->conn == conn) {
+        conn_data->conn = NULL;
+        conn_data->valid = 0;
+    }
+    taskEXIT_CRITICAL();
+    if (!connected) {
+        bt_conn_disconnect(conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+    }
+    at_bt_conn_release(&conn);
 
     if (at_ble_link_state_report_enabled()) {
         if (connected) {
@@ -1600,16 +1615,14 @@ int at_ble_conn_update_param(int idx, int min_interval, int max_interval, int la
 
 int at_ble_disconn(int idx)
 {
-    struct ble_conn_data *conn_data = ble_conn_data_get_by_idx(idx);
-    if (!conn_data)
-        return 0;
-
-    if(!conn_data->conn){
+    AT_BT_CONN_REF(conn, ble_conn_ref_by_idx(idx));
+    if (!conn) {
         AT_BLE_PRINTF("Not connected\r\n");
         return 0;
     }
 
-    if (bt_conn_disconnect(conn_data->conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN)) {
+    int ret = bt_conn_disconnect(conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+    if (ret) {
         AT_BLE_PRINTF("Disconnection failed\r\n");
         return 0;
     } else {
@@ -1621,11 +1634,12 @@ int at_ble_disconn(int idx)
 
 int at_ble_conn_update_datalen(int idx, int data_len, int time)
 {
-    struct ble_conn_data *conn_data = ble_conn_data_get_by_idx(idx);
-    if (!conn_data)
+    AT_BT_CONN_REF(conn, ble_conn_ref_by_idx(idx));
+    if (!conn) {
         return 1;
+    }
 
-    int ret = bt_le_set_data_len(conn_data->conn, data_len, time);
+    int ret = bt_le_set_data_len(conn, data_len, time);
     if(ret == 0)
     {
         AT_BLE_PRINTF("ble set data length success.");
@@ -1644,8 +1658,9 @@ static struct bt_conn *ble_conn_ref_by_idx(int idx)
 
     taskENTER_CRITICAL();
     struct ble_conn_data *conn_data = ble_conn_data_get_by_idx(idx);
-    if (conn_data && conn_data->state == BLE_CONN_STATE_CONNECTED && conn_data->conn) {
-        conn = bt_conn_ref(conn_data->conn);
+    if (conn_data && conn_data->state == BLE_CONN_STATE_CONNECTED && conn_data->conn &&
+        conn_data->conn->type == BT_CONN_TYPE_LE) {
+        conn = at_bt_conn_acquire(conn_data->conn);
     }
     taskEXIT_CRITICAL();
     return conn;
@@ -1653,7 +1668,7 @@ static struct bt_conn *ble_conn_ref_by_idx(int idx)
 
 int at_ble_conn_read_rssi(int idx, int8_t *rssi)
 {
-    struct bt_conn *conn = ble_conn_ref_by_idx(idx);
+    AT_BT_CONN_REF(conn, ble_conn_ref_by_idx(idx));
     uint16_t handle;
     int err;
 
@@ -1665,7 +1680,6 @@ int at_ble_conn_read_rssi(int idx, int8_t *rssi)
     if (!err) {
         err = bt_le_read_rssi(handle, rssi);
     }
-    bt_conn_unref(conn);
     return err;
 }
 
@@ -1695,12 +1709,11 @@ static void ble_restore_local_mtu(void)
 
 int at_ble_conn_get_mtu(int idx, int *mtu_size)
 {
-    struct bt_conn *conn = ble_conn_ref_by_idx(idx);
+    AT_BT_CONN_REF(conn, ble_conn_ref_by_idx(idx));
     if (!conn)
         return 0;
 
     *mtu_size = bt_gatt_get_mtu(conn);
-    bt_conn_unref(conn);
     return *mtu_size != 0;
 }
 
@@ -1717,14 +1730,13 @@ static void configure_mtu_complete(struct bt_conn *conn, u8_t err,
 
 static int ble_conn_exchange_mtu(int idx, uint16_t mtu)
 {
-    struct bt_conn *conn = ble_conn_ref_by_idx(idx);
+    AT_BT_CONN_REF(conn, ble_conn_ref_by_idx(idx));
     if (!conn)
         return 0;
 
     struct bt_gatt_exchange_params *params = &exchange_params[bt_conn_index(conn)];
     int err = -EBUSY;
     if (params->_req.func) {
-        bt_conn_unref(conn);
         return 0;
     }
 
@@ -1732,7 +1744,6 @@ static int ble_conn_exchange_mtu(int idx, uint16_t mtu)
 #if defined(BFLB_BLE_SET_LOCAL_ATT_MTU_SIZE)
     if (saved_local_mtu ||
         (mtu && (mtu > BT_ATT_MTU || bt_conn_get_remote_dev_info(NULL, BT_CONN_TYPE_LE) != 1))) {
-        bt_conn_unref(conn);
         return 0;
     }
     if (mtu) {
@@ -1743,7 +1754,6 @@ static int ble_conn_exchange_mtu(int idx, uint16_t mtu)
     }
 #else
     if (mtu) {
-        bt_conn_unref(conn);
         return 0;
     }
 #endif
@@ -1753,7 +1763,6 @@ static int ble_conn_exchange_mtu(int idx, uint16_t mtu)
         ble_restore_local_mtu();
     }
 #endif
-    bt_conn_unref(conn);
     return err == 0;
 }
 
@@ -2041,7 +2050,7 @@ static int at_ble_char_idx_is_valid(int idx)
         return 1;
 }
 
-int at_ble_gatts_service_get(int srv_idx, uint8_t *srv_uuid, uint8_t *srv_type,uint8_t *uuid_type)
+int at_ble_gatts_service_get(int srv_idx, uint8_t *srv_uuid, uint8_t *srv_type, uint8_t *uuid_type, bool *started)
 {
     CHECK_BLE_SRV_IDX_VALID(srv_idx);
 
@@ -2053,13 +2062,14 @@ int at_ble_gatts_service_get(int srv_idx, uint8_t *srv_uuid, uint8_t *srv_type,u
         ble_uuid_16_trans_get(g_ble_srv_data[srv_idx].srv_uuid_16.val, srv_uuid);
     *srv_type = g_ble_srv_data[srv_idx].srv_type;
     *uuid_type = g_ble_srv_data[srv_idx].uuid_type;
+    *started = g_ble_srv_data[srv_idx].started;
     return 1;
 }
 
 int at_ble_gatts_service_set(int srv_idx, uint8_t *srv_uuid, uint8_t srv_type,uint8_t uuid_type)
 {
     CHECK_BLE_SRV_IDX_VALID(srv_idx);
-    if (g_ble_srv_data[srv_idx].valid == 1)
+    if (g_ble_dynamic_init || g_ble_srv_data[srv_idx].valid == 1)
         return 0;
 	// TODO
     /*if (check_uuid_is_unique)
@@ -2077,6 +2087,11 @@ int at_ble_gatts_service_set(int srv_idx, uint8_t *srv_uuid, uint8_t srv_type,ui
         g_ble_srv_data[srv_idx].srv_uuid.uuid.type = BT_UUID_TYPE_128;
         ble_uuid_trans(srv_uuid, g_ble_srv_data[srv_idx].srv_uuid.val);
     }
+    const struct bt_uuid *uuid = uuid_type == BT_UUID_TYPE_16 ? &g_ble_srv_data[srv_idx].srv_uuid_16.uuid :
+                                                                &g_ble_srv_data[srv_idx].srv_uuid.uuid;
+    if (srv_type == BLE_GATT_SRV_PRIMARY && (!bt_uuid_cmp(uuid, BT_UUID_GAP) || !bt_uuid_cmp(uuid, BT_UUID_GATT))) {
+        return 0;
+    }
     g_ble_srv_data[srv_idx].srv_type = srv_type;
     g_ble_srv_data[srv_idx].valid = 1;
     return 1;
@@ -2087,8 +2102,7 @@ int at_ble_gatts_service_del(int srv_idx)
     int i;
 
     CHECK_BLE_SRV_IDX_VALID(srv_idx);
-
-    if (g_ble_srv_data[srv_idx].valid == 0)
+    if (g_ble_dynamic_init || g_ble_srv_data[srv_idx].valid == 0)
         return 0;
 
     g_ble_srv_data[srv_idx].valid = 0;
@@ -2114,7 +2128,7 @@ int at_ble_gatts_service_del(int srv_idx)
     return 1;
 }
 
-int at_ble_gatts_service_char_get(int srv_idx, int char_idx, uint8_t *char_uuid, uint32_t *char_prop,uint32_t *char_perm,uint8_t *uuidtype)
+int at_ble_gatts_service_char_get(int srv_idx, int char_idx, uint8_t *char_uuid, uint32_t *char_prop, uint8_t *uuidtype)
 {
     CHECK_BLE_SRV_IDX_VALID(srv_idx);
     CHECK_BLE_CHAR_IDX_VALID(char_idx);
@@ -2128,34 +2142,50 @@ int at_ble_gatts_service_char_get(int srv_idx, int char_idx, uint8_t *char_uuid,
     if (g_ble_srv_data[srv_idx].srv_char[char_idx].uuid_type == BT_UUID_TYPE_128)
         ble_uuid_trans(g_ble_srv_data[srv_idx].srv_char[char_idx].char_uuid.val, char_uuid);
     *char_prop = g_ble_srv_data[srv_idx].srv_char[char_idx].char_prop;
-    *char_perm = g_ble_srv_data[srv_idx].srv_char[char_idx].char_perm;
     *uuidtype=g_ble_srv_data[srv_idx].srv_char[char_idx].uuid_type;
     return 1;
 }
 
 int at_ble_gatts_service_register(int enable)
 {
-    if(enable == 1)
-    {
-        if(g_ble_dynamic_init == 0)
-        {
-            ble_dynamic_gatt_server_init();
-            ble_dynamic_gatt_cb_register(ble_dynamic_rd_cb, ble_dynamic_wr_cb, NULL);
-            g_ble_dynamic_init = 1;
-        }
-        ble_add_service();
+    if (!!enable == g_ble_dynamic_init) {
+        return 0;
     }
-    if(enable == 0)
-    {
-        if(g_ble_dynamic_init == 1)
-        {
-            if(ble_dynamic_unregister_service())
-            {
-              return 1;
-            }
-            ble_dynamic_gatt_server_deinit();
 
-            g_ble_dynamic_init = 0;
+    if (enable) {
+        int srv_idx;
+        for (srv_idx = 0; srv_idx < BLE_SRV_MAX_NUM; srv_idx++) {
+            if (g_ble_srv_data[srv_idx].valid) {
+                break;
+            }
+        }
+        if (srv_idx == BLE_SRV_MAX_NUM) {
+            return 0;
+        }
+        ble_dynamic_gatt_server_init();
+        ble_dynamic_gatt_cb_register(ble_dynamic_rd_cb, ble_dynamic_wr_cb, NULL);
+        ble_add_service();
+        taskENTER_CRITICAL();
+        g_ble_dynamic_init = true;
+        taskEXIT_CRITICAL();
+        return 0;
+    }
+
+    /* Stop AT callbacks from looking up attributes during SDK teardown. */
+    taskENTER_CRITICAL();
+    g_ble_dynamic_init = false;
+    taskEXIT_CRITICAL();
+    if (ble_dynamic_unregister_service()) {
+        taskENTER_CRITICAL();
+        g_ble_dynamic_init = true;
+        taskEXIT_CRITICAL();
+        return 1;
+    }
+    ble_dynamic_gatt_server_deinit();
+    for (int i = 0; i < BLE_SRV_MAX_NUM; i++) {
+        g_ble_srv_data[i].started = false;
+        for (int j = 0; j < BLE_CHAR_MAX_NUM; j++) {
+            g_ble_srv_data[i].srv_char[j].attr = NULL;
         }
     }
 
@@ -2166,8 +2196,7 @@ int at_ble_gatts_service_char_set(int srv_idx, int char_idx, uint8_t *char_uuid,
 {
     CHECK_BLE_SRV_IDX_VALID(srv_idx);
     CHECK_BLE_CHAR_IDX_VALID(char_idx);
-
-    if (g_ble_srv_data[srv_idx].valid == 0)
+    if (g_ble_dynamic_init || g_ble_srv_data[srv_idx].valid == 0)
         return 0;
     if (g_ble_srv_data[srv_idx].srv_char[char_idx].valid == 1)
         return 0;
@@ -2212,107 +2241,16 @@ int at_ble_gatts_service_char_set(int srv_idx, int char_idx, uint8_t *char_uuid,
     return 1;
 }
 
-int at_ble_gatts_service_notify(int idx,int srv_idx, int char_idx, void * buffer, int length)
-{
-    CHECK_BLE_SRV_IDX_VALID(srv_idx);
-    CHECK_BLE_CHAR_IDX_VALID(char_idx);
-
-    struct ble_conn_data *conn_data = NULL;
-    conn_data = ble_conn_data_get_by_idx(idx);
-    if (conn_data == NULL || conn_data->state != BLE_CONN_STATE_CONNECTED||conn_data->role != BT_CONN_ROLE_SLAVE)
-        return 0;
-
-    if (g_ble_srv_data[srv_idx].valid == 0)
-        return 0;
-    if (g_ble_srv_data[srv_idx].srv_char[char_idx].valid == 0)
-        return 0;
-    if (g_ble_srv_data[srv_idx].srv_char[char_idx].char_prop & BLE_GATT_CHAR_PROP_NOTIFY && length <= 244) {
-
-        struct bt_gatt_attr* noti_attr =NULL;
-        if(g_ble_srv_data[srv_idx].srv_char[char_idx].uuid_type == BT_UUID_TYPE_16)
-        {
-            noti_attr=ble_dynamic_gatt_get_attr(&g_ble_srv_data[srv_idx].srv_char[char_idx].char_uuid_16.uuid);
-        }
-        else
-        {
-            noti_attr=ble_dynamic_gatt_get_attr(&g_ble_srv_data[srv_idx].srv_char[char_idx].char_uuid.uuid);
-        }
-        if(noti_attr)
-        {
-            if(bt_gatt_is_subscribed(conn_data->conn,noti_attr+1,BT_GATT_CCC_NOTIFY)==true)
-            {
-                int err = bt_gatt_notify(conn_data->conn,noti_attr, buffer, length);
-                if (err != 0) {
-                    AT_BLE_PRINTF("ble send notify data failed: %d\r\n", err);
-                    noti_attr = NULL;
-                    return 0;
-                }
-                noti_attr = NULL;
-                return length;
-            }
-            else
-            {
-                AT_BLE_PRINTF("ble send notify not enable\r\n");
-                noti_attr = NULL;
-                return 0;
-            }
-        }
-        else
-        {
-            noti_attr = NULL;
-            return 0;
-        }
-    } else {
-        return 0;
-    }
-}
-
-static void ble_gatt_send_indicate_cb(struct bt_conn *conn, const struct bt_gatt_attr *attr,	u8_t err)
-{
-    struct ble_conn_data *conn_data = ble_conn_data_get_by_conn(conn);
-    if (!conn_data)
-        return;
-
-    conn_data->indicate_finish = 0;
-    at_report_string("+BLE:INDICATION:2,%d\r\n",err);
-
-}
-
-static int ble_gatt_send_indicate(struct bt_conn *conn, const struct bt_gatt_attr *attr,
-				                    const void *data, u16_t len)
-{
-    //indicate paramete must be allocated statically
-    struct ble_conn_data *conn_data = ble_conn_data_get_by_conn(conn);
-    if (!conn_data)
-        return 1;
-    if(conn_data->indicate_finish)
-        return 1;
-    static struct bt_gatt_indicate_params ind_params;
-    ind_params.attr = attr;
-    ind_params.data = data;
-    ind_params.len = len;
-    ind_params.func = ble_gatt_send_indicate_cb;
-    ind_params.uuid = NULL;
-    /*it is possible to indicate by UUID by setting it on the
-      parameters, when using this method the attribute given is used as the
-      start range when looking up for possible matches.In this case,set uuid as follows.*/
-    //ind_params->uuid = attrs[6].uuid;
-
-    if(bt_gatt_indicate(conn, &ind_params)==0)
-    {
-        conn_data->indicate_finish = 1;
-        return 0;
-    }
-    return 1;
-}
-
 static volatile bool g_ble_default_indication_pending;
 static volatile uint8_t g_ble_default_indication_error;
 
 static void ble_default_indication_done(struct bt_conn *conn, const struct bt_gatt_attr *attr, uint8_t err)
 {
+    taskENTER_CRITICAL();
     g_ble_default_indication_error = err;
     g_ble_default_indication_pending = false;
+    xSemaphoreGive(ble_events[BLE_GATT_INDICATE_DONE]);
+    taskEXIT_CRITICAL();
 }
 
 static int ble_gatts_indication_result(int err)
@@ -2321,10 +2259,7 @@ static int ble_gatts_indication_result(int err)
         g_ble_default_indication_pending = false;
         return err;
     }
-    uint64_t start_time = at_current_ms_get();
-    while (g_ble_default_indication_pending && at_current_ms_get() - start_time < 5000) {
-        vTaskDelay(pdMS_TO_TICKS(20));
-    }
+    xSemaphoreTake(ble_events[BLE_GATT_INDICATE_DONE], pdMS_TO_TICKS(5000));
     return g_ble_default_indication_pending || g_ble_default_indication_error ? -EIO : 0;
 }
 
@@ -2345,7 +2280,7 @@ int at_ble_gatts_service_changed(int idx)
     if (g_ble_default_indication_pending) {
         return -EBUSY;
     }
-    struct bt_conn *conn = ble_conn_ref_by_idx(idx);
+    AT_BT_CONN_REF(conn, ble_conn_ref_by_idx(idx));
     if (!conn) {
         return -ENOTCONN;
     }
@@ -2362,7 +2297,6 @@ int at_ble_gatts_service_changed(int idx)
                                  ble_copy_gatt_attr, &ccc);
     }
     if (!ccc.handle || !bt_gatt_is_subscribed(conn, &ccc, BT_GATT_CCC_INDICATE)) {
-        bt_conn_unref(conn);
         return -EACCES;
     }
 
@@ -2374,29 +2308,19 @@ int at_ble_gatts_service_changed(int idx)
         .data = full_range,
         .len = sizeof(full_range),
     };
+    ble_event_reset(BLE_GATT_INDICATE_DONE);
     g_ble_default_indication_pending = true;
     int err = ble_gatts_indication_result(bt_gatt_indicate(conn, &params));
-    bt_conn_unref(conn);
     return err;
 #else
     return -ENOTSUP;
 #endif
 }
 
-int at_ble_gatts_default_send(int idx, int srv_idx, int char_idx, const void *data, uint16_t len, bool indicate)
+static int ble_gatts_send(int idx, const struct bt_gatt_attr *attr, const struct bt_gatt_attr *ccc, const void *data,
+                          uint16_t len, bool indicate)
 {
-    const struct bt_gatt_attr *attr = ble_default_attr(srv_idx, char_idx, 0);
-    const struct bt_gatt_attr *ccc = ble_default_attr(srv_idx, char_idx, 1);
-    if (!attr || !ccc || bt_uuid_cmp(ccc->uuid, BT_UUID_GATT_CCC) ||
-        !g_ble_default_started[srv_idx - 1]) {
-        return -EINVAL;
-    }
-    const struct bt_gatt_chrc *decl = (attr - 1)->user_data;
-    uint8_t prop = indicate ? BT_GATT_CHRC_INDICATE : BT_GATT_CHRC_NOTIFY;
-    if (!(decl->properties & prop)) {
-        return -EINVAL;
-    }
-    struct bt_conn *conn = ble_conn_ref_by_idx(idx);
+    AT_BT_CONN_REF(conn, ble_conn_ref_by_idx(idx));
     if (!conn) {
         return -ENOTCONN;
     }
@@ -2408,74 +2332,54 @@ int at_ble_gatts_default_send(int idx, int srv_idx, int char_idx, const void *da
             err = bt_gatt_notify(conn, attr, data, len);
         } else if (!g_ble_default_indication_pending) {
             static struct bt_gatt_indicate_params params;
-            params = (struct bt_gatt_indicate_params) {
-                .attr = attr,
+            static struct bt_gatt_attr indication_attr;
+            indication_attr = *attr;
+            params = (struct bt_gatt_indicate_params){
+                .attr = &indication_attr,
                 .func = ble_default_indication_done,
                 .data = data,
                 .len = len,
             };
+            ble_event_reset(BLE_GATT_INDICATE_DONE);
             g_ble_default_indication_pending = true;
             err = ble_gatts_indication_result(bt_gatt_indicate(conn, &params));
         }
     }
-    bt_conn_unref(conn);
     return err;
 }
 
-int at_ble_gatts_service_indicate(int idx,int srv_idx, int char_idx, void * buffer, int length)
+int at_ble_gatts_default_send(int idx, int srv_idx, int char_idx, const void *data, uint16_t len, bool indicate)
 {
-    CHECK_BLE_SRV_IDX_VALID(srv_idx);
-    CHECK_BLE_CHAR_IDX_VALID(char_idx);
-
-    if (g_ble_srv_data[srv_idx].valid == 0)
-        return 0;
-    if (g_ble_srv_data[srv_idx].srv_char[char_idx].valid == 0)
-        return 0;
-    struct ble_conn_data *conn_data = NULL;
-    conn_data = ble_conn_data_get_by_idx(idx);
-    if (conn_data == NULL || conn_data->state != BLE_CONN_STATE_CONNECTED||conn_data->role != BT_CONN_ROLE_SLAVE)
-        return 0;
-    if (g_ble_srv_data[srv_idx].srv_char[char_idx].char_prop & BLE_GATT_CHAR_PROP_INDICATE && length <= 244) {
-
-        struct bt_gatt_attr* indicate_attr =NULL;
-        if(g_ble_srv_data[srv_idx].srv_char[char_idx].uuid_type == BT_UUID_TYPE_16)
-        {
-            indicate_attr=ble_dynamic_gatt_get_attr(&g_ble_srv_data[srv_idx].srv_char[char_idx].char_uuid_16.uuid);
-        }
-        else
-        {
-            indicate_attr=ble_dynamic_gatt_get_attr(&g_ble_srv_data[srv_idx].srv_char[char_idx].char_uuid.uuid);
-        }
-        if(indicate_attr)
-        {
-            if(bt_gatt_is_subscribed(conn_data->conn,indicate_attr+1,BT_GATT_CCC_INDICATE)==true)
-            {
-                int err = ble_gatt_send_indicate(conn_data->conn, indicate_attr, buffer, length);
-                if (err != 0) {
-                    AT_BLE_PRINTF("ble send indicate data failed: %d\r\n", err);
-                    indicate_attr = NULL;
-                    return 0;
-                }
-                indicate_attr = NULL;
-                return length;
-
-            }
-            else
-            {
-                AT_BLE_PRINTF("ble send indicate not enable\r\n");
-                indicate_attr = NULL;
-                return 0;
-            }
-        }
-        else
-        {
-            indicate_attr = NULL;
-            return 0;
-        }
-
-    } else {
-        return 0;
+    const struct bt_gatt_attr *attr = ble_default_attr(srv_idx, char_idx, 0);
+    const struct bt_gatt_attr *ccc = ble_default_attr(srv_idx, char_idx, 1);
+    if (!attr || !ccc || bt_uuid_cmp(ccc->uuid, BT_UUID_GATT_CCC) || !g_ble_default_started[srv_idx - 1]) {
+        return -EINVAL;
     }
+    const struct bt_gatt_chrc *decl = (attr - 1)->user_data;
+    uint8_t prop = indicate ? BT_GATT_CHRC_INDICATE : BT_GATT_CHRC_NOTIFY;
+    if (!(decl->properties & prop)) {
+        return -EINVAL;
+    }
+    return ble_gatts_send(idx, attr, ccc, data, len, indicate);
+}
+
+int at_ble_gatts_dynamic_send(int idx, int srv_idx, int char_idx, const void *data, uint16_t len, bool indicate)
+{
+    if (!g_ble_dynamic_init || !g_ble_srv_data || !at_ble_srv_idx_is_valid(srv_idx) ||
+        !at_ble_char_idx_is_valid(char_idx)) {
+        return -EINVAL;
+    }
+    const struct ble_char_data *characteristic = &g_ble_srv_data[srv_idx].srv_char[char_idx];
+    uint32_t property = indicate ? BLE_GATT_CHAR_PROP_INDICATE : BLE_GATT_CHAR_PROP_NOTIFY;
+    if (!characteristic->attr || !(characteristic->char_prop & property)) {
+        return -EINVAL;
+    }
+
+    const struct bt_gatt_attr *ccc = bt_gatt_attr_next(characteristic->attr);
+    if (!ccc || bt_uuid_cmp(ccc->uuid, BT_UUID_GATT_CCC)) {
+        return -EINVAL;
+    }
+    return ble_gatts_send(idx, characteristic->attr, ccc, data, len, indicate);
 }
 
 int at_ble_gatts_service_read(int srv_idx, int char_idx, void * buffer, int length)
@@ -2506,6 +2410,7 @@ int at_ble_gatts_service_read(int srv_idx, int char_idx, void * buffer, int leng
         return 0;
     }
 
+    taskENTER_CRITICAL();
     // Clear data buffer
     memset(g_ble_srv_data[srv_idx].srv_char[char_idx].read_data, 0, 244);
 
@@ -2515,6 +2420,7 @@ int at_ble_gatts_service_read(int srv_idx, int char_idx, void * buffer, int leng
     }
 
     g_ble_srv_data[srv_idx].srv_char[char_idx].read_data_len = length;
+    taskEXIT_CRITICAL();
     return length;
 }
 
@@ -2714,6 +2620,15 @@ static int ble_disc_srv_set_char(int idx, int srv_idx, uint16_t handle, uint16_t
 
     return 0;
 }
+static void ble_discover_complete(bool success)
+{
+    taskENTER_CRITICAL();
+    g_ble_discover_success = success;
+    g_ble_discover_pending = false;
+    xSemaphoreGive(ble_events[BLE_GATT_DISCOVER_DONE]);
+    taskEXIT_CRITICAL();
+}
+
 static u8_t ble_discover_func(struct bt_conn *conn, const struct bt_gatt_attr *attr, struct bt_gatt_discover_params *params)
 {
     struct bt_gatt_service_val *gatt_service;
@@ -2723,22 +2638,21 @@ static u8_t ble_discover_func(struct bt_conn *conn, const struct bt_gatt_attr *a
     uint32_t props = 0;
 
     if (!attr) {
-        g_ble_discover_success = conn != NULL;
+        bool success = conn != NULL;
 #if defined(BFLB_BLE_PATCH_ADD_ERRNO_IN_DISCOVER_CALLBACK)
-        g_ble_discover_success &= params->err == 0 || params->err == BT_ATT_ERR_ATTRIBUTE_NOT_FOUND;
+        success &= params->err == 0 || params->err == BT_ATT_ERR_ATTRIBUTE_NOT_FOUND;
 #endif
-        g_ble_discover_pending = false;
+        ble_discover_complete(success);
         return BT_GATT_ITER_STOP;
     }
 
     if (!g_ble_discover_report) {
-        g_ble_discover_pending = false;
+        ble_discover_complete(false);
         return BT_GATT_ITER_STOP;
     }
     int conn_idx = at_ble_get_idx_by_conn(conn);
     if (conn_idx < 0 || !g_ble_disc_srv) {
-        g_ble_discover_success = false;
-        g_ble_discover_pending = false;
+        ble_discover_complete(false);
         return BT_GATT_ITER_STOP;
     }
 
@@ -2750,7 +2664,7 @@ static u8_t ble_discover_func(struct bt_conn *conn, const struct bt_gatt_attr *a
                 AT_BLE_PRINTF("Service %s found: start handle %x, end_handle %x\r\n", str, attr->handle, gatt_service->end_handle);
                 uint8_t primary = params->type == BT_GATT_DISCOVER_PRIMARY;
                 if (!ble_disc_srv_set(conn_idx, attr->handle, gatt_service->end_handle, primary, str)) {
-                    g_ble_discover_pending = false;
+                    ble_discover_complete(false);
                     return BT_GATT_ITER_STOP;
                 }
                 int srv_idx = ble_get_disc_srv_idx(conn_idx, attr->handle);
@@ -2772,7 +2686,7 @@ static u8_t ble_discover_func(struct bt_conn *conn, const struct bt_gatt_attr *a
                 {
                     if (!ble_disc_srv_set_char(conn_idx, g_ble_discover_service_index, attr->handle,
                                                gatt_chrc->value_handle, props)) {
-                        g_ble_discover_pending = false;
+                        ble_discover_complete(false);
                         return BT_GATT_ITER_STOP;
                     }
 
@@ -2791,7 +2705,7 @@ static u8_t ble_discover_func(struct bt_conn *conn, const struct bt_gatt_attr *a
                 gatt_include = attr->user_data;
                 struct ble_discover_data *parent = ble_disc_srv_get_char(g_ble_discover_service_index, conn_idx);
                 if (!parent || !gatt_include->uuid) {
-                    g_ble_discover_pending = false;
+                    ble_discover_complete(false);
                     return BT_GATT_ITER_STOP;
                 }
                 int included_idx = ble_get_disc_srv_idx(conn_idx, gatt_include->start_handle);
@@ -2806,7 +2720,7 @@ static u8_t ble_discover_func(struct bt_conn *conn, const struct bt_gatt_attr *a
             case BT_GATT_DISCOVER_DESCRIPTOR: {
                 struct ble_discover_data *service = ble_disc_srv_get_char(g_ble_discover_service_index, conn_idx);
                 if (!service) {
-                    g_ble_discover_pending = false;
+                    ble_discover_complete(false);
                     return BT_GATT_ITER_STOP;
                 }
                 for (int i = BLE_GATTC_CHAR_MAX_NUM - 1; i >= 0; i--) {
@@ -2816,7 +2730,7 @@ static u8_t ble_discover_func(struct bt_conn *conn, const struct bt_gatt_attr *a
                     }
                     if (attr->handle > characteristic->char_value_handle) {
                         if (characteristic->desc_count >= ARRAY_SIZE(characteristic->desc_handles)) {
-                            g_ble_discover_pending = false;
+                            ble_discover_complete(false);
                             return BT_GATT_ITER_STOP;
                         }
                         characteristic->desc_handles[characteristic->desc_count++] = attr->handle;
@@ -2856,6 +2770,7 @@ static bool ble_discover_wait(struct bt_conn *conn, uint8_t type, uint16_t start
         .end_handle = end,
         .type = type,
     };
+    ble_event_reset(BLE_GATT_DISCOVER_DONE);
     g_ble_discover_report = true;
     g_ble_discover_success = false;
     g_ble_discover_pending = true;
@@ -2864,10 +2779,7 @@ static bool ble_discover_wait(struct bt_conn *conn, uint8_t type, uint16_t start
         return false;
     }
 
-    uint64_t start_time = at_current_ms_get();
-    while (g_ble_discover_pending && at_current_ms_get() - start_time < (uint64_t)timeout) {
-        vTaskDelay(pdMS_TO_TICKS(20));
-    }
+    xSemaphoreTake(ble_events[BLE_GATT_DISCOVER_DONE], pdMS_TO_TICKS(timeout));
     g_ble_discover_report = false;
     return !g_ble_discover_pending && g_ble_discover_success;
 }
@@ -2877,12 +2789,11 @@ int at_ble_gattc_service_discover(int idx, int timeout, bool esp_format)
     if (!g_ble_disc_srv || g_ble_discover_pending) {
         return 0;
     }
-    struct bt_conn *conn = ble_conn_ref_by_idx(idx);
+    AT_BT_CONN_REF(conn, ble_conn_ref_by_idx(idx));
     if (!conn) {
         return 0;
     }
     if (!esp_format && conn->role != BT_CONN_ROLE_MASTER) {
-        bt_conn_unref(conn);
         return 0;
     }
 
@@ -2893,7 +2804,6 @@ int at_ble_gattc_service_discover(int idx, int timeout, bool esp_format)
     if (success) {
         success = ble_discover_wait(conn, BT_GATT_DISCOVER_SECONDARY, 1, UINT16_MAX, timeout);
     }
-    bt_conn_unref(conn);
     if (!success) {
         ble_disc_conn_clear(idx);
     }
@@ -2905,18 +2815,14 @@ int at_ble_gattc_included_discover(int idx, int srv_idx, int timeout)
     if (g_ble_discover_pending) {
         return 0;
     }
-    struct bt_conn *conn = ble_conn_ref_by_idx(idx);
+    AT_BT_CONN_REF(conn, ble_conn_ref_by_idx(idx));
     struct ble_discover_data *service = ble_disc_srv_get_char(srv_idx, idx);
     if (!conn || !service) {
-        if (conn) {
-            bt_conn_unref(conn);
-        }
         return 0;
     }
     g_ble_discover_service_index = srv_idx;
     bool success = ble_discover_wait(conn, BT_GATT_DISCOVER_INCLUDE,
                                      service->start_handle, service->end_handle, timeout);
-    bt_conn_unref(conn);
     return success;
 }
 
@@ -2925,13 +2831,12 @@ int at_ble_gattc_service_char_discover(int idx, int srv_idx, int timeout, bool e
     if (g_ble_discover_pending) {
         return 0;
     }
-    struct bt_conn *conn = ble_conn_ref_by_idx(idx);
+    AT_BT_CONN_REF(conn, ble_conn_ref_by_idx(idx));
     if (!conn) {
         return 0;
     }
     struct ble_discover_data *service = ble_disc_srv_get_char(srv_idx, idx);
     if (!service || (!esp_format && conn->role != BT_CONN_ROLE_MASTER)) {
-        bt_conn_unref(conn);
         return 0;
     }
 
@@ -2945,7 +2850,6 @@ int at_ble_gattc_service_char_discover(int idx, int srv_idx, int timeout, bool e
         success = ble_discover_wait(conn, BT_GATT_DISCOVER_DESCRIPTOR,
                                     first->char_value_handle + 1, service->end_handle, timeout);
     }
-    bt_conn_unref(conn);
     if (!success) {
         ble_disc_srv_clean_char(srv_idx, idx);
     }
@@ -3186,8 +3090,11 @@ static void ble_write_func(struct bt_conn *conn, u8_t err, struct bt_gatt_write_
         }
         taskEXIT_CRITICAL();
     }
+    taskENTER_CRITICAL();
     g_ble_write_error = err;
     g_ble_write_pending = false;
+    xSemaphoreGive(ble_events[BLE_GATT_WRITE_DONE]);
+    taskEXIT_CRITICAL();
 }
 
 bool at_ble_gattc_service_write(int idx, int srv_idx, int char_idx, int desc_idx,
@@ -3198,7 +3105,7 @@ bool at_ble_gattc_service_write(int idx, int srv_idx, int char_idx, int desc_idx
     if (!handle || g_ble_write_pending || g_ble_read_pending || length > sizeof(g_ble_gatt_data)) {
         return false;
     }
-    struct bt_conn *conn = ble_conn_ref_by_idx(idx);
+    AT_BT_CONN_REF(conn, ble_conn_ref_by_idx(idx));
     if (!conn) {
         return false;
     }
@@ -3212,12 +3119,10 @@ bool at_ble_gattc_service_write(int idx, int srv_idx, int char_idx, int desc_idx
             .data = g_ble_gatt_data,
             .func = ble_write_func,
         };
+        ble_event_reset(BLE_GATT_WRITE_DONE);
         g_ble_write_pending = true;
         if (bt_gatt_write(conn, &g_ble_write_params) == 0) {
-            uint64_t start_time = at_current_ms_get();
-            while (g_ble_write_pending && at_current_ms_get() - start_time < 5000) {
-                vTaskDelay(pdMS_TO_TICKS(20));
-            }
+            xSemaphoreTake(ble_events[BLE_GATT_WRITE_DONE], pdMS_TO_TICKS(5000));
             success = !g_ble_write_pending && !g_ble_write_error;
         } else {
             g_ble_write_pending = false;
@@ -3225,7 +3130,6 @@ bool at_ble_gattc_service_write(int idx, int srv_idx, int char_idx, int desc_idx
     } else if (props & BLE_GATT_CHAR_PROP_WRITE_WITHOUT_RESP) {
         success = bt_gatt_write_without_response(conn, handle, buffer, length, 0) == 0;
     }
-    bt_conn_unref(conn);
     return success;
 }
 
@@ -3240,8 +3144,11 @@ static u8_t ble_read_func(struct bt_conn *conn, u8_t err, struct bt_gatt_read_pa
         }
         err = BT_ATT_ERR_INVALID_ATTRIBUTE_LEN;
     }
+    taskENTER_CRITICAL();
     g_ble_read_error = err;
     g_ble_read_pending = false;
+    xSemaphoreGive(ble_events[BLE_GATT_READ_DONE]);
+    taskEXIT_CRITICAL();
     return BT_GATT_ITER_STOP;
 }
 
@@ -3252,7 +3159,7 @@ bool at_ble_gattc_service_read(int idx, int srv_idx, int char_idx, int desc_idx,
     if (!handle || g_ble_read_pending || g_ble_write_pending || (!desc_idx && !(props & BLE_GATT_CHAR_PROP_READ))) {
         return false;
     }
-    struct bt_conn *conn = ble_conn_ref_by_idx(idx);
+    AT_BT_CONN_REF(conn, ble_conn_ref_by_idx(idx));
     if (!conn) {
         return false;
     }
@@ -3263,18 +3170,16 @@ bool at_ble_gattc_service_read(int idx, int srv_idx, int char_idx, int desc_idx,
         .handle_count = 1,
         .single.handle = handle,
     };
+    ble_event_reset(BLE_GATT_READ_DONE);
     g_ble_read_pending = true;
     int err = bt_gatt_read(conn, &g_ble_read_params);
-    bt_conn_unref(conn);
+    at_bt_conn_release(&conn);
     if (err) {
         g_ble_read_pending = false;
         return false;
     }
 
-    uint64_t start_time = at_current_ms_get();
-    while (g_ble_read_pending && at_current_ms_get() - start_time < (uint64_t)timeout) {
-        vTaskDelay(pdMS_TO_TICKS(20));
-    }
+    xSemaphoreTake(ble_events[BLE_GATT_READ_DONE], pdMS_TO_TICKS(timeout));
     if (g_ble_read_pending || g_ble_read_error) {
         return false;
     }
@@ -3452,6 +3357,17 @@ bool at_ble_host_ready(void)
     return g_ble_is_inited == 2;
 }
 
+int at_ble_host_wait_ready(void)
+{
+    if (g_ble_is_inited == 1) {
+        xSemaphoreTake(ble_events[BLE_HOST_READY], pdMS_TO_TICKS(5000));
+    }
+    if (at_ble_host_ready()) {
+        return 0;
+    }
+    return g_ble_is_inited == 1 ? -ETIMEDOUT : (ble_host_error ? ble_host_error : -EIO);
+}
+
 int at_ble_host_start(void)
 {
     AT_MODULE_INIT_WAIT(at_wifi_is_busy);
@@ -3459,6 +3375,7 @@ int at_ble_host_start(void)
     if (g_ble_is_inited != 0) {
         return 0;
     }
+    ble_event_reset(BLE_HOST_READY);
 #if (CONFIG_BLE_USING_DYNAMIC_RAM)
     if (p_bt_dev && atomic_test_bit(bt_dev.flags, BT_DEV_READY)) {
 #else
@@ -3477,6 +3394,7 @@ int at_ble_host_start(void)
     hci_driver_init();
     int ret = bt_enable(bt_enable_cb);
     if (ret != 0) {
+        ble_host_error = ret;
         g_ble_is_inited = 0;
     }
     return ret;
@@ -3493,7 +3411,27 @@ static void disconnect_le(struct bt_conn *conn, void *arg)
 }
 #endif
 
-int at_ble_init(int role)
+static int ble_alloc_role_data(int role)
+{
+    if (role == BLE_CLIENT || role == BLE_DUALMODE) {
+        g_ble_disc_srv = at_calloc(BLE_CONN_MAX_NUM, sizeof(*g_ble_disc_srv));
+        if (!g_ble_disc_srv) {
+            return -ENOMEM;
+        }
+    }
+
+    if (role == BLE_SERVER || role == BLE_DUALMODE) {
+        g_ble_srv_data = at_calloc(BLE_SRV_MAX_NUM, sizeof(*g_ble_srv_data));
+        if (!g_ble_srv_data) {
+            ble_disc_srv_clean();
+            return -ENOMEM;
+        }
+    }
+
+    return 0;
+}
+
+static int ble_init(int role, bool wait_for_host)
 {
 #if defined(CONFIG_ATMODULE_BLE_HID)
     if (at_ble_hid_active()) {
@@ -3508,16 +3446,31 @@ int at_ble_init(int role)
     AT_MODULE_INIT_WAIT(at_wifi_is_busy);
 
     if (g_ble_role == BLE_DISABLE && role != BLE_DISABLE) {
+        /* Reserve the GATT tables before Host startup allocates its buffers. */
+        int err = ble_alloc_role_data(role);
+        if (err) {
+            return err;
+        }
+
 #if defined(CONFIG_ATMODULE_BT_CLASSIC) && defined(CONFIG_BT_SMP)
-        if (register_ble_auth(&auth_cb_default, true)) {
+        err = register_ble_auth(&auth_cb_default, true);
+        if (err) {
+            ble_gatts_srv_clean();
+            ble_disc_srv_clean();
             return -EBUSY;
         }
 #endif
-        if (at_ble_host_start() != 0) {
+        err = at_ble_host_start();
+        if (!err && wait_for_host) {
+            err = at_ble_host_wait_ready();
+        }
+        if (err) {
 #if defined(CONFIG_ATMODULE_BT_CLASSIC) && defined(CONFIG_BT_SMP)
             register_ble_auth(&auth_cb_default, false);
 #endif
-            return -1;
+            ble_gatts_srv_clean();
+            ble_disc_srv_clean();
+            return err;
         }
     }
     else {
@@ -3540,17 +3493,9 @@ int at_ble_init(int role)
                     at_ble_scan_stop();
                 }
 
-                if(g_ble_role==BLE_SERVER)
-                {
-                    ble_gatts_srv_clean();
-                    at_ble_gatts_service_register(0);
-
-                }
-
-                if(g_ble_role == BLE_DUALMODE)
-                {
-                    ble_gatts_srv_clean();
-                    at_ble_gatts_service_register(0);
+                if ((g_ble_role == BLE_SERVER || g_ble_role == BLE_DUALMODE) &&
+                    at_ble_gatts_service_register(0)) {
+                    return -1;
                 }
                 bool keep_host = false;
                 int disable_error;
@@ -3570,8 +3515,11 @@ int at_ble_init(int role)
                 }
                 else
                 {
+                    ble_gatts_srv_clean();
                     ble_disc_srv_clean();
-                    g_ble_discover_pending = false;
+                    if (!keep_host) {
+                        g_ble_discover_pending = false;
+                    }
                     at_ble_config_default();
 #if defined(CONFIG_BT_SMP)
                     memset(&ble_security_params, 0, sizeof(ble_security_params));
@@ -3594,46 +3542,6 @@ int at_ble_init(int role)
     }
 
     g_ble_role = role;
-
-    if(g_ble_role == BLE_CLIENT)
-    {
-        if(g_ble_disc_srv == NULL)
-            g_ble_disc_srv = at_malloc(sizeof(struct ble_client_disc)*BLE_CONN_MAX_NUM);
-
-        if (!g_ble_disc_srv) {
-            return -1;
-        }
-        memset(g_ble_disc_srv, 0, sizeof(struct ble_client_disc)*BLE_CONN_MAX_NUM);
-    }
-
-    if(g_ble_role == BLE_SERVER)
-    {
-        if(g_ble_srv_data == NULL)
-            g_ble_srv_data = at_malloc(sizeof(struct ble_srv_data)*BLE_SRV_MAX_NUM);
-        if (!g_ble_srv_data) {
-            return -1;
-        }
-        memset(g_ble_srv_data,0,sizeof(struct ble_srv_data)*BLE_SRV_MAX_NUM);
-
-    }
-
-    if(g_ble_role == BLE_DUALMODE)
-    {
-        if(g_ble_disc_srv == NULL)
-            g_ble_disc_srv = at_malloc(sizeof(struct ble_client_disc)*BLE_CONN_MAX_NUM);
-
-        if (!g_ble_disc_srv) {
-            return -1;
-        }
-        memset(g_ble_disc_srv, 0, sizeof(struct ble_client_disc)*BLE_CONN_MAX_NUM);
-
-        if(g_ble_srv_data == NULL)
-            g_ble_srv_data = at_malloc(sizeof(struct ble_srv_data)*BLE_SRV_MAX_NUM);
-        if (!g_ble_srv_data) {
-            return -1;
-        }
-        memset(g_ble_srv_data,0,sizeof(struct ble_srv_data)*BLE_SRV_MAX_NUM);
-    }
 
 #if defined(CONFIG_BT_GATT_CLIENT) && defined(BFLB_BLE_NOTIFY_ALL) && !defined(CONFIG_BT_CLASSIC)
     bt_gatt_register_notification_callback(g_ble_role == BLE_CLIENT || g_ble_role == BLE_DUALMODE
@@ -3658,6 +3566,11 @@ int at_ble_init(int role)
 #endif
 
     return 0;
+}
+
+int at_ble_init(int role)
+{
+    return ble_init(role, false);
 }
 
 int at_ble_start(void)
@@ -3855,7 +3768,7 @@ static int ble_spp_write(const uint8_t *data, size_t length)
 {
     const struct at_ble_spp_config *cfg = &at_ble_spp_config;
     int index = spp_connection;
-    struct bt_conn *conn = ble_conn_ref_by_idx(index);
+    AT_BT_CONN_REF(conn, ble_conn_ref_by_idx(index));
     if (!conn) {
         if (ble_spp_reconnect() < 0) {
             return -1;
@@ -3867,7 +3780,7 @@ static int ble_spp_write(const uint8_t *data, size_t length)
         }
     }
     int capacity = bt_gatt_get_mtu(conn) - 3;
-    bt_conn_unref(conn);
+    at_bt_conn_release(&conn);
     if (capacity <= 0) {
         return -1;
     }
@@ -3932,7 +3845,7 @@ int at_ble_spp_save(int role, const struct at_ble_spp_config *config, const uint
 void at_ble_spp_restore(void)
 {
     struct saved_ble_spp_link stored;
-    uint8_t type;
+    uint8_t type = 0;
     void *value = NULL;
     int size = at_kv_get(BLE_SPP_KV_NAMESPACE, BLE_SPP_KV_KEY, &type, &value);
     if (size != sizeof(stored) || type != AT_KV_BINARY) {
@@ -3941,19 +3854,23 @@ void at_ble_spp_restore(void)
     }
     memcpy(&stored, value, sizeof(stored));
     free(value);
-    if ((stored.role != BLE_CLIENT && stored.role != BLE_SERVER) || at_ble_init(stored.role)) {
+    if (stored.role == BLE_DISABLE) {
         return;
     }
-    uint64_t start = at_current_ms_get();
-    while (!at_ble_host_ready() && at_current_ms_get() - start < 5000) {
-        vTaskDelay(1);
+    if (stored.role != BLE_CLIENT && stored.role != BLE_SERVER) {
+        AT_BLE_PRINTF("BLE SPP restore: invalid role %u\r\n", (unsigned int)stored.role);
+        return;
     }
-    if (!at_ble_host_ready()) {
+
+    int err = ble_init(stored.role, true);
+    if (err) {
+        AT_BLE_PRINTF("BLE SPP restore: BLE initialization failed (%d)\r\n", err);
         return;
     }
     at_ble_config->work_role = stored.role;
     if (stored.role == BLE_SERVER &&
         (!at_ble_gatts_create_default() || at_ble_gatts_default_set_started(0, true))) {
+        AT_BLE_PRINTF("BLE SPP restore: default GATT service setup failed\r\n");
         return;
     }
 

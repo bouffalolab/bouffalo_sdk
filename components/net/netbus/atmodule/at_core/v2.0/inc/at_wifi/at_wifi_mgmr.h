@@ -185,6 +185,10 @@ int at_wifi_mgmr_set_country(const char *code, uint8_t start_channel, uint8_t ch
 int at_wifi_mgmr_get_channel_nums(const char *country_code, uint8_t *c24g_cnt, uint8_t *c5g_cnt);
 int at_wifi_mgmr_set_country_code(const char *code);
 
+/* FHOST can register an unknown code using the supplied channel range. */
+int at_wifi_mgmr_check_country_code(const char *code, uint8_t start_channel, uint8_t channel_count);
+void at_wifi_mgmr_ieee80211d_enable(bool enable);
+
 int wifi_mgmr_ieee80211d_enable(bool enable);
 
 // WiFi utility functions

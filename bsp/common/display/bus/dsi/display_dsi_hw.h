@@ -29,7 +29,7 @@ extern "C" {
 int display_dsi_hw_init(display_dsi_host_t *host);
 
 /**
- * @brief Bring the link up: DSI PLL, escape and display clocks, controller and D-PHY, for a validated video link.
+ * @brief Validate the clocks and PHY timing, then replace any open link with the requested configuration.
  *
  * @param [in] host  DSI host
  * @param [in] video video link, DISPLAY_VLINK_DSI

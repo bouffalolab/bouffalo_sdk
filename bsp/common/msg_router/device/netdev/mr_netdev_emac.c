@@ -52,7 +52,7 @@ static volatile int g_speed_mode = 0;
 static struct bflb_emac_config_s g_emac_cfg = {
     .mac_addr = { 0x18, 0xB9, 0x05, 0x12, 0x34, 0x56 },
     .clk_internal_mode = false,
-#if defined(BL616CL) || defined(BL618DG)
+#if (defined(BL616CL) || defined(BL602P)) || defined(BL618DG)
     .md_clk_div = 79,
 #else
     .md_clk_div = 39,

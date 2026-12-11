@@ -9,7 +9,7 @@
 #undef CONFIG_USB_DBG_LEVEL
 #define CONFIG_USB_DBG_LEVEL (-1)
 
-#if defined(BL616) || defined(BL616CL) || defined(BL618DG)
+#if defined(BL616) || (defined(BL616CL) || defined(BL602P)) || defined(BL618DG)
 #define CONFIG_USB_HS
 #endif
 

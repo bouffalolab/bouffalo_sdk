@@ -2074,7 +2074,7 @@ static int at_setup_cmd_cwcountry(int argc, const char **argv)
             sizeof(at_wifi_config->wifi_country.country_code));
     at_wifi_config->wifi_country.start_channel = start_channel;
     at_wifi_config->wifi_country.channel_num = channel_count;
-    wifi_mgmr_ieee80211d_enable(country_policy == AT_WIFI_COUNTRY_POLICY_AUTO);
+    at_wifi_mgmr_ieee80211d_enable(country_policy == AT_WIFI_COUNTRY_POLICY_AUTO);
     at_wifi_config->wifi_country.country_policy = (uint8_t)country_policy;
     return AT_RESULT_CODE_OK;
 }

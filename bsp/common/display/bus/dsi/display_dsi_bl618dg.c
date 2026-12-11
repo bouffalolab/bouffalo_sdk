@@ -13,64 +13,74 @@
 #include "bflb_dsi.h"
 #include "bl618dg_clock.h"
 
-#define DSI_XTAL_HZ         40000000u
 #define DSI_PCLK_BOOST_FROM 60000000u /**< From this pixel clock on the line buffer is sized with 4 MHz more */
 #define DSI_PCLK_BOOST      4000000u
 
-/*
- * DSI PLL of a 40 MHz crystal, one entry per step of display_bl618dg_dpu_dsipll_step(). The bit clock is the VCO
- * divided by bitclk_div; the loop filter settings are the same for all steps. sdmin = VCO / PFD * 2^11 with
- * PFD = 40 MHz / refdiv_ratio.
- */
-#define DSIPLL_BASIC(_refdiv, _vco_speed, _tdc, _dtc, _bitclk_div) \
-    {                                                              \
-        .refdiv_ratio = (_refdiv),                                 \
-        .vco_speed = (_vco_speed),                                 \
-        .vco_idac_extra = 2,                                       \
-        .tdc_dly_sel = (_tdc),                                     \
-        .dtc_r_sel = (_dtc),                                       \
-        .lf_alpha_base = 1,                                        \
-        .lf_alpha_exp = 2,                                         \
-        .lf_alpha_fast = 1,                                        \
-        .lf_beta_base = 0,                                         \
-        .lf_beta_exp = 3,                                          \
-        .lf_beta_fast = 0,                                         \
-        .spd_gain = 2,                                             \
-        .lms_ext_en = 0,                                           \
-        .lms_ext_value = 32,                                       \
-        .bitclk_div = (_bitclk_div),                               \
-        .resv0_1_0 = 1,                                            \
+/* The dsipll sheet of 616d_plls_info_20260902 places the VCO in (750, 1500] MHz. */
+static void dsi_pll_power_on(uint32_t lane_mbps, uint32_t xtal_mhz)
+{
+    uint32_t vco_mhz = lane_mbps;
+    uint8_t bitclk_div = 1;
+
+    while (vco_mhz <= 750u) {
+        vco_mhz *= 2u;
+        bitclk_div *= 2u;
     }
+    const GLB_DSIPLL_CFG_BASIC_Type basic = {
+        .refdiv_ratio = vco_mhz <= 1100u ? 4 : 2,
+        /* Speed 2 starts at 760 MHz, with a new band every 130 MHz up to speed 7. */
+        .vco_speed = vco_mhz < 760u ? 1u : 2u + (vco_mhz - 760u) / 130u,
+        .vco_idac_extra = 2,
+        .tdc_dly_sel = vco_mhz <= 1100u ? 1 : 0,
+        .dtc_r_sel = vco_mhz <= 1100u ? 2 : 0,
+        .lf_alpha_base = 1,
+        .lf_alpha_exp = 2,
+        .lf_alpha_fast = 1,
+        .lf_beta_exp = 3,
+        .spd_gain = 2,
+        .lms_ext_value = 32,
+        .bitclk_div = bitclk_div,
+        .resv0_1_0 = 1,
+    };
+    const GLB_DSIPLL_Cfg_Type pll = {
+        .basicCfg = &basic,
+        .sdmin = vco_mhz * basic.refdiv_ratio * 2048u / xtal_mhz,
+    };
 
-static const GLB_DSIPLL_CFG_BASIC_Type ATTR_CLOCK_CONST_SECTION pll_basic[DISPLAY_BL618DG_DPU_DSIPLL_STEPS] = {
-    DSIPLL_BASIC(4, 2, 1, 2, 2), /* 400 Mbit/s */
-    DSIPLL_BASIC(4, 3, 1, 2, 2), /* 500 */
-    DSIPLL_BASIC(4, 4, 1, 2, 2), /* 550 */
-    DSIPLL_BASIC(2, 6, 0, 0, 2), /* 650 */
-    DSIPLL_BASIC(2, 7, 0, 0, 2), /* 750 */
-    DSIPLL_BASIC(4, 2, 1, 2, 1), /* 850 */
-};
+    GLB_DSIPLL_Ref_Clk_Sel(GLB_DSIPLL_REFCLK_XTAL_SOC);
+    GLB_Power_On_DSIPLL(&pll, 1);
+}
 
-static const GLB_DSIPLL_Cfg_Type ATTR_CLOCK_CONST_SECTION pll_cfg[DISPLAY_BL618DG_DPU_DSIPLL_STEPS] = {
-    { &pll_basic[0], 0x28000 }, { &pll_basic[1], 0x32000 }, { &pll_basic[2], 0x37000 },
-    { &pll_basic[3], 0x20800 }, { &pll_basic[4], 0x25800 }, { &pll_basic[5], 0x2A800 },
-};
+/* mipi_reg_20250411_wyan, rows 19-31. One UI is 1000 / lane_mbps ns.
+ * For a time of (ns + ui * UI), the escape clock counts esc_mhz * (ns * lane_mbps + ui * 1000) / scale cycles.
+ */
+static int dsi_dphy_timing(uint32_t lane_mbps, uint32_t esc_mhz, bflb_dsi_dphy_config_t *phy)
+{
+    uint32_t scale = 1000u * lane_mbps;
+    /* Round the shared HS/CLK prepare time up to the first cycle meeting 40 ns + 4 UI. */
+    uint32_t prepare_cycles = ((40u * lane_mbps + 4000u) * esc_mhz + scale - 1u) / scale;
+    uint32_t lpx = 50u * esc_mhz / 1000u + 1u;
+    uint32_t exit_time = 100u * esc_mhz / 1000u + 1u;
 
-/* D-PHY timing shared by the verified panels (400 to 850 Mbit/s) */
-static const bflb_dsi_dphy_config_t dphy_default = {
-    .time_clk_exit = 5,
-    .time_clk_trail = 3,
-    .time_clk_zero = 0xf,
-    .time_data_exit = 5,
-    .time_data_prepare = 1,
-    .time_data_trail = 3,
-    .time_data_zero = 6,
-    .time_lpx = 3,
-    .time_req_ready = 0,
-    .time_ta_get = 0x13,
-    .time_ta_go = 0xf,
-    .time_wakeup = 0x9c41,
-};
+    if (prepare_cycles * 1000u > 95u * esc_mhz || prepare_cycles * scale > (85u * lane_mbps + 6000u) * esc_mhz) {
+        return -ENOTSUP;
+    }
+    *phy = (bflb_dsi_dphy_config_t){
+        .time_clk_exit = exit_time,
+        .time_clk_trail = 60u * esc_mhz / 1000u + 1u,
+        .time_clk_zero = 300u * esc_mhz / 1000u + prepare_cycles + 1u,
+        .time_data_exit = exit_time,
+        .time_data_prepare = prepare_cycles - 1u,
+        /* For the supported rates, 60 ns + 4 UI always exceeds 8 UI. */
+        .time_data_trail = (60u * lane_mbps + 4000u) * esc_mhz / scale + 1u,
+        .time_data_zero = (145u * lane_mbps + 10000u) * esc_mhz / scale - prepare_cycles + 2u,
+        .time_lpx = lpx,
+        .time_ta_get = 5u * (lpx + 1u) - 1u,
+        .time_ta_go = 4u * (lpx + 1u) - 1u,
+        .time_wakeup = 1000u * esc_mhz + 1u,
+    };
+    return 0;
+}
 
 /** @brief DSI data type of the controller for a link format. */
 static uint8_t dsi_data_type(display_dsi_format_t format)
@@ -101,20 +111,44 @@ int display_dsi_hw_open(display_dsi_host_t *host, const display_video_mode_t *vi
 {
     const display_dsi_link_t *link = &video->dsi;
     display_bl618dg_dpu_clk_t clk;
-    int step = display_bl618dg_dpu_dsipll_step(link->lane_mbps);
+    bflb_dsi_dphy_config_t phy;
+    uint32_t xtal_hz = Clock_System_Clock_Get(BL_SYSTEM_CLOCK_XTAL);
+    uint32_t xtal_mhz = xtal_hz / 1000000u;
     uint32_t lane_mask = BFLB_DSI_LANE_CLOCK;
 
-    if (step < 0 || Clock_System_Clock_Get(BL_SYSTEM_CLOCK_XTAL) != DSI_XTAL_HZ) {
-        return -ENOTSUP; /* the PLL steps are for a 40 MHz crystal */
+    if ((xtal_hz != 40000000u && xtal_hz != 52000000u) || link->lane_mbps <= 100u || link->lane_mbps >= 1500u) {
+        return -ENOTSUP;
+    }
+    if (link->phy) {
+        phy = (bflb_dsi_dphy_config_t){
+            .time_clk_zero = link->phy->clk_zero,
+            .time_clk_trail = link->phy->clk_trail,
+            .time_clk_exit = link->phy->clk_exit,
+            .time_data_zero = link->phy->data_zero,
+            .time_data_trail = link->phy->data_trail,
+            .time_data_exit = link->phy->data_exit,
+            .time_data_prepare = link->phy->data_prepare,
+            .time_ta_go = link->phy->ta_go,
+            .time_ta_get = link->phy->ta_get,
+            .time_req_ready = link->phy->req_ready,
+            .time_lpx = link->phy->lpx,
+            .time_wakeup = link->phy->wakeup,
+        };
+    } else if (dsi_dphy_timing(link->lane_mbps, xtal_mhz, &phy)) {
+        return -ENOTSUP;
     }
     if (display_bl618dg_dpu_clock_select(Clock_System_Clock_Get(BL_SYSTEM_CLOCK_XCLK), video->clock_hz, &clk)) {
         return -ENOTSUP;
     }
 
-    GLB_Power_Off_DSIPLL();
-    GLB_DSIPLL_Ref_Clk_Sel(GLB_DSIPLL_REFCLK_XTAL_SOC);
-    GLB_Power_On_DSIPLL(&pll_cfg[step], 1);
-    GLB_Set_DSI_ESC_CLK(1, 0, 0);
+    /* Validate the new timing before taking down the current link. */
+    if (host->video) {
+        display_dsi_hw_close(host);
+    } else {
+        GLB_Power_Off_DSIPLL();
+    }
+    dsi_pll_power_on(link->lane_mbps, xtal_mhz);
+    GLB_Set_DSI_ESC_CLK(1, 0, 0); /* XTAL, divide by 1 */
     GLB_Set_Display_CLK(ENABLE, (uint8_t)clk.src, clk.div);
 
     bflb_dsi_config_t cfg = {
@@ -130,26 +164,7 @@ int display_dsi_hw_open(display_dsi_host_t *host, const display_video_mode_t *vi
     bflb_dsi_init(host->dsi, &cfg);
     bflb_dsi_phy_reset(host->dsi);
     bflb_dsi_phy_enable(host->dsi);
-    if (link->phy) {
-        const bflb_dsi_dphy_config_t phy = {
-            .time_clk_zero = link->phy->clk_zero,
-            .time_clk_trail = link->phy->clk_trail,
-            .time_clk_exit = link->phy->clk_exit,
-            .time_data_zero = link->phy->data_zero,
-            .time_data_trail = link->phy->data_trail,
-            .time_data_exit = link->phy->data_exit,
-            .time_data_prepare = link->phy->data_prepare,
-            .time_ta_go = link->phy->ta_go,
-            .time_ta_get = link->phy->ta_get,
-            .time_req_ready = link->phy->req_ready,
-            .time_lpx = link->phy->lpx,
-            .time_wakeup = link->phy->wakeup,
-        };
-
-        bflb_dsi_phy_config(host->dsi, &phy);
-    } else {
-        bflb_dsi_phy_config(host->dsi, &dphy_default);
-    }
+    bflb_dsi_phy_config(host->dsi, &phy);
 
     /* The clock lane is always on; data lanes are enabled from lane 0 up */
     for (uint8_t i = 0; i < link->lanes; i++) {

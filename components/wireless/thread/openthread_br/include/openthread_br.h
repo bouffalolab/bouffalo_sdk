@@ -7,7 +7,7 @@
 
 #define VERSION_OT_BR_MAJOR 1
 #define VERSION_OT_BR_MINOR 7
-#define VERSION_OT_BR_PATCH 5
+#define VERSION_OT_BR_PATCH 6
 
 // #define VERSION_OT_BR_EXTRA_INFO "customer-1"
 
@@ -35,6 +35,7 @@ otbrError_t otbr_netif_output(otbr_lwip_netif_type_t aNetif, struct pbuf *aBuffe
 
 bool otbr_netif_request_action(otbr_action_cb_t cb, uint32_t arg);
 bool otbr_netif_request_frame_handle(otbr_action_cb_t cb, struct pbuf * p);
+void otbr_netif_defer_routing_init(void);
 
 #ifdef __cplusplus
 }

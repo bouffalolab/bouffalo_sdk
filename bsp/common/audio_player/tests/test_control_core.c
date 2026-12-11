@@ -47,7 +47,7 @@ static int native_caps(audio_codec_dev_t *dev, uint8_t slot, audio_codec_channel
     }
     *caps = (audio_codec_channel_caps_t){
         .controls = (AUDIO_CODEC_CONTROL_VOLUME | AUDIO_CODEC_CONTROL_MUTE) & ~unsupported,
-        .linked_mask = linked ? 3 : 0,
+        .linked_mask = linked ? (speaker ? 3 : native_capture_mask) : 0,
     };
     if (dev == &g_audio.cap_codec) {
         caps->controls |= AUDIO_CODEC_CONTROL_GAIN_DB & ~unsupported;
@@ -233,6 +233,40 @@ static void initialization_validation_and_retry(void)
     assert(wave_player_set_mic_mute(true) == -ENODEV);
 }
 
+static void swapped_capture_controls(void)
+{
+    /* DMA slot 1 is the left ADC. Model the reference as unavailable to
+     * microphone controls to exercise both capability lookup and masks. */
+    prepare_roles(3, 1);
+    const audio_controls_config_t config = {
+        .playback = &g_audio.play_codec,
+        .capture = &g_audio.cap_codec,
+        .speaker_mask = 3,
+        .mic_mask = 2,
+        .tx_slots = 2,
+        .tx_slot_bytes = sizeof(int16_t),
+        .capture_lr_swapped = true,
+    };
+    assert(audio_controls_init(&config) == 0 && last_mask == 1);
+    assert(audio_controls_get_mic_mask() == 2);
+    assert(wave_player_set_mic_channel_gain_db(2, 6.0f) == 0);
+    assert(last_mask == 1 && last_value == 6.0f);
+    assert(wave_player_set_mic_channel_volume(2, 55) == 0);
+    assert(last_mask == 1 && hardware[0] == 55);
+    assert(wave_player_set_mic_channel_volume(1, 55) == -EINVAL);
+
+    audio_codec_channel_caps_t caps;
+    linked = true;
+    assert(wave_player_get_mic_channel_caps(1, &caps) == 0);
+    assert(caps.linked_mask == 2);
+    linked = false;
+    audio_codec_channel_state_t state;
+    assert(wave_player_get_mic_channel_state(1, &state) == 0);
+    assert(state.gain_db == 6.0f && state.volume_percent == 55);
+    assert(wave_player_set_mic_channel_mute(2, true) == 0);
+    assert(wave_player_get_mic_mute_mask() == 2);
+}
+
 static void software_only_controls(void)
 {
     prepare_roles(1, 4);
@@ -410,6 +444,7 @@ int main(void)
     linked_packing_and_initialization();
     narrow_role_preserves_other_output();
     initialization_validation_and_retry();
+    swapped_capture_controls();
     software_only_controls();
     failed_caps_do_not_publish_controls();
     puts("Player controls: native masks, initialization retry, software mute and conservative failure state passed");

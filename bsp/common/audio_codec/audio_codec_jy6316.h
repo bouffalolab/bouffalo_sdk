@@ -20,6 +20,16 @@ extern "C" {
 #define JY6316_JY6311_REG(reg) (reg)
 #define JY6316_JY6166_REG(reg) (0x100 | (reg))
 
+typedef struct {
+    uint8_t codec_percent[5];
+} audio_codec_jy6316_volume_curve_t;
+
+/* Board overlays may provide a strong definition with static storage.
+ * Entries are nondecreasing native percentages in 1..100 at user levels
+ * 1, 25, 50, 75 and 100. User level 0 always selects DAC silence.
+ * Return NULL to use the native percentage scale. */
+const audio_codec_jy6316_volume_curve_t *audio_codec_jy6316_speaker_volume_curve(void);
+
 extern const audio_codec_driver_t audio_codec_jy6316_driver;
 
 #ifdef __cplusplus

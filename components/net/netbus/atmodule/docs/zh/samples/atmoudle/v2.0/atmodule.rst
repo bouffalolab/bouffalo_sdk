@@ -133,8 +133,6 @@ AT会报告系统中的重要状态变化或消息。
        - 发现蓝牙低功耗连接服务
      * - +BLE:SRVCHAR
        - 发现蓝牙低功耗连接特征
-     * - +BLE:INDICATION
-       - 蓝牙服务指示状态：0：禁用，1：启用，2：确认
      * - +BLE:NOTIFICATION
        - 蓝牙服务通知状态
      * - +BLE:NOTIDATA
@@ -10758,7 +10756,7 @@ AT+WSCLOSE
        0x0036（54，要求链路加密）和 0x3000（12288，要求链路加密和认证）。
        认证需要满足要求的链路密钥或配对方式。
    * - ``AT+BTSPPDISCONN=0``
-     - 断开 SPP 连接。
+     - 关闭 SPP 会话，保留共享的经典蓝牙 ACL 链路。
    * - ``AT+BTSPPSEND=0,<length>``、``AT+BTSPPSEND``
      - 在 ``>`` 提示后发送指定字节数，或进入串口透传。
 
@@ -10784,11 +10782,14 @@ BLE 和经典蓝牙共用认证回调。两者同时使用时，先初始化 BLE
 删除绑定时可能会断开对应的经典蓝牙连接。
 
 ``AT+BTSPPCONN`` 先返回 ``OK``。客户端达到请求的安全等级后才打开 RFCOMM。
-收到配对请求后即可通过 AT 应答。SPP 建连结果异步上报。
+已有同地址的经典蓝牙 ACL 链路时，客户端可复用该链路。收到配对请求后即可通过 AT 应答。
+SPP 建连结果异步上报。
 
 SPP 连接索引为 0。建连和断开分别上报 ``+BTSPPCONN:0,"<address>"`` 和
-``+BTSPPDISCONN:0,"<address>"``。失败时分别上报 ``+BTSPPCONN:0,-1`` 和
-``+BTSPPDISCONN:-1``。命令模式以 ``+BTDATA:<length>,<data>`` 上报收到的数据。
+``+BTSPPDISCONN:0,"<address>"``。建连失败时上报 ``+BTSPPCONN:0,-1``。
+未建立 SPP 会话时，``AT+BTSPPCONN?`` 返回 ``+BTSPPCONN:-1`` 和 ``OK``。
+断开请求提交失败时，``AT+BTSPPDISCONN=0`` 返回 ``ERROR``。
+命令模式以 ``+BTDATA:<length>,<data>`` 上报收到的数据。
 透传模式直接输出数据。单独发送 ``+++`` 或链路断开时，串口回到命令模式。
 
 
@@ -10981,8 +10982,14 @@ BLE OTA 和配网分别由 ``CONFIG_ATMODULE_BLE_OTA`` 和 ``CONFIG_ATMODULE_BLU
   ``AT+BLEGATTCINCLSRV=<conn_index>,<srv_index>`` 查询包含服务。
 - ``AT+BLEGATTCWR=<conn_index>,<srv_index>,<char_index>,[<desc_index>,]<length>``、
   ``AT+BLEGATTSSETATTR=<srv_index>,<char_index>,[<desc_index>,]<length>``
-  和默认服务的四参数 ``AT+BLEGATTSNTFY`` / ``AT+BLEGATTSIND`` 在 ``>`` 后接收指定长度的
+  和四参数 ``AT+BLEGATTSNTFY`` / ``AT+BLEGATTSIND`` 在 ``>`` 后接收指定长度的
   原始字节，成功后返回 ``OK``。写特征时可省略描述符参数或留空。
+- 迁移旧版动态服务脚本时，将通知和指示命令的四参数
+  ``<srv_slot>,<char_slot>,<length>,<conn_index>`` 改为
+  ``<conn_index>,<srv_index>,<char_index>,<length>``。
+  服务索引和特征索引用查询值，分别等于创建时的槽位加 1。
+  三参数用法仍使用创建时的槽位，默认连接 0。两种用法成功后均返回
+  ``OK``，旧脚本需更新对 ``SEND OK`` 和 ``+BLE:INDICATION`` 的等待逻辑。
 - ``AT+BLESPPCFG=1,<tx_srv>,<tx_char>,<rx_srv>,<rx_char>[,<auto_conn>]``
   配置透传使用的 GATT 路径。客户端或服务端模式下执行 ``AT+BLESPP`` 进入透传。
   ``AT+SAVETRANSLINK=2,<role>,<tx_srv>,<tx_char>,<rx_srv>,<rx_char>,"<peer_addr>"``
@@ -11892,21 +11899,17 @@ GATTS 发现服务。
 
 ::
 
-    +BLEGATTSSRV:<srv_index>,<srv_uuid>,<srv_type>,<uuid_type>
+    +BLEGATTSSRV:<srv_index>,<start>,<srv_uuid>,<srv_type>
 
     OK
 
 参数
 """"""""
 
-- <srv_index>: 服务索引，从0开始到2
-- <srv_uuid>: 服务UUID
-- <srv_type>: 服务类型
-  * 0: 非主服务
-  * 1: 主服务
-- <uuid_type>: UUID 类型
-  * 0: 16位 UUID
-  * 2: 128位 UUID
+- <srv_index>：服务索引，从 1 开始。
+- <start>：0 表示未启用，1 表示已启用。
+- <srv_uuid>：服务 UUID。
+- <srv_type>：0 表示次服务，1 表示主服务。
 
 示例
 """"""""
@@ -12022,6 +12025,9 @@ GATTS 服务注册/注销。
 
 - <enable>: 1 表示注册，0 表示注销。
 
+先创建服务和特征，再执行 ``AT+BLEGATTSREGISTER=1``。注册后，创建服务、创建特征和删除服务
+会返回 ``ERROR``。要修改服务表，先执行 ``AT+BLEGATTSREGISTER=0``，完成修改后重新注册。
+
 示例
 """"""""
 ::
@@ -12052,25 +12058,20 @@ GATTS 发现特征值。
 
 ::
 
-    +BLEGATTSCHAR:<srv_index>,<char_index>,<char_uuid>,<char_prop>,<uuid_type>
+    +BLEGATTSCHAR:"char",<srv_index>,<char_index>,<char_uuid>,<char_prop>
+    +BLEGATTSCHAR:"desc",<srv_index>,<char_index>,<desc_index>,<desc_uuid>
 
     OK
 
 参数
 """"""""
 
-- <srv_index>: 服务索引，从 0 到 2
-- <char_index>: 特征值索引，从 0 到 4
-- <char_uuid>: 特征值 UUID
-- <char_prop>: 特征值属性
-  * 2: 特征值可读属性
-  * 4: 特征值无响应写入属性
-  * 8: 特征值有响应写入属性
-  * 16: 特征值通知属性
-  * 32: 特征值指示属性
-- <uuid_type>: UUID 类型
-  * 0: 16 位 UUID
-  * 2: 128 位 UUID
+- <srv_index>、<char_index>、<desc_index>：索引从 1 开始。
+- <char_uuid>、<desc_uuid>：特征和描述符 UUID。
+- <char_prop>：特征属性位掩码。
+
+动态服务的创建、删除和读值配置使用从 0 开始的槽位。查询和四参数发送使用从 1 开始的索引。
+
 
 AT+BLEGATTSCHARCRE
 ^^^^^^^^^^^^^^^^^^
@@ -12138,9 +12139,10 @@ AT+BLEGATTSNTFY
 
 ::
 
-    AT+BLEGATTSNTFY=<srv_index>,<char_index>,<length>[,<conn_index>]
+    AT+BLEGATTSNTFY=<conn_index>,<srv_index>,<char_index>,<length>
 
-默认 GATT 服务使用 ``AT+BLEGATTSNTFY=<conn_index>,<srv_index>,<char_index>,<length>``，发送成功后返回 ``OK``。下列响应适用于自定义服务。
+动态服务也可使用三参数形式。连接索引默认为 0，服务和特征使用创建时的槽位。
+``AT+BLEGATTSNTFY=<srv_slot>,<char_slot>,<length>``
 
 **响应：**
 
@@ -12159,9 +12161,9 @@ AT+BLEGATTSNTFY
 参数
 """"""""
 
-- <srv_index>: 服务索引，从 0 到 2
-- <char_index>: 特征值索引，从 0 到 4
-- <length>: 最大数据长度为 244。
+- <conn_index>：BLE 连接索引，从 0 开始。
+- <srv_index>、<char_index>：使用查询返回的索引，从 1 开始。
+- <length>：最大为协商后的 ATT MTU 减 3 字节，且不超过 512 字节。
 
 示例
 """"""""
@@ -12169,8 +12171,9 @@ AT+BLEGATTSNTFY
 
     AT+BLEINIT=2 // 角色：服务器
     AT+BLEGATTSSRVCRE=0,"01020304010203040102030401020304",1,2// 先创建服务
-    AT+BLEGATTSCHARCRE=0,0,"01020304010203040102030401020305",8,2 // 通知属性
-    AT+BLEGATTSNTFY=0,0,4
+    AT+BLEGATTSCHARCRE=0,0,"01020304010203040102030401020305",16,2,2 // 通知属性
+    AT+BLEGATTSREGISTER=1
+    AT+BLEGATTSNTFY=0,1,1,4
     // 出现符号 ">" 后，输入 4 字节数据，如 "1234"，数据将自动传输。
 
 
@@ -12189,9 +12192,10 @@ AT+BLEGATTSIND
 
 ::
 
-    AT+BLEGATTSIND=<srv_index>,<char_index>,<length>[,<conn_index>]
+    AT+BLEGATTSIND=<conn_index>,<srv_index>,<char_index>,<length>
 
-默认 GATT 服务使用 ``AT+BLEGATTSIND=<conn_index>,<srv_index>,<char_index>,<length>``，发送成功后返回 ``OK``。下列响应适用于自定义服务。
+动态服务也可使用三参数形式。连接索引默认为 0，服务和特征使用创建时的槽位。
+``AT+BLEGATTSIND=<srv_slot>,<char_slot>,<length>``
 
 **响应：**
 
@@ -12210,9 +12214,9 @@ AT+BLEGATTSIND
 参数
 """"""""
 
-- <srv_index>: 服务索引，从 0 到 2
-- <char_index>: 特征值索引，从 0 到 4
-- <length>: 最大数据长度为 244。
+- <conn_index>：BLE 连接索引，从 0 开始。
+- <srv_index>、<char_index>：使用查询返回的索引，从 1 开始。
+- <length>：最大为协商后的 ATT MTU 减 3 字节，且不超过 512 字节。
 
 示例
 """"""""
@@ -12220,8 +12224,9 @@ AT+BLEGATTSIND
 
     AT+BLEINIT=2 // 角色：服务器
     AT+BLEGATTSSRVCRE=0,"01020304010203040102030401020304",1,2 // 创建服务
-    AT+BLEGATTSCHARCRE=0,0,"01020304010203040102030401020305",16,2 // 指示属性
-    AT+BLEGATTSIND=0,0,4
+    AT+BLEGATTSCHARCRE=0,0,"01020304010203040102030401020305",32,2,2 // 指示属性
+    AT+BLEGATTSREGISTER=1
+    AT+BLEGATTSIND=0,1,1,4
     // 出现符号 ">" 后，输入 4 字节数据，如 "1234"，数据将自动传输。
 
 

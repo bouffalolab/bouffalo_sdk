@@ -65,7 +65,7 @@
 #else
 #define CAM_FRONT_CONFIG_OFFSET            (0x0) /* config */
 #define CAM_FRONT_DVP2BUS_SRC_SEL_1_OFFSET (0x8) /* dvp2bus_src_sel_1 */
-#if defined(BL616) || defined(BL616CL)
+#if defined(BL616) || (defined(BL616CL) || defined(BL602P))
 #define CAM_FRONT_SNSR_CTRL_OFFSET  (0xC)  /* snsr_ctrl */
 #define CAM_FRONT_EMI_MISC_OFFSET   (0x10) /* emi_misc */
 #define CAM_FRONT_ISP_ID_YUV_OFFSET (0x14) /* isp_id_yuv */
@@ -329,7 +329,7 @@
 #define CAM_FRONT_RG_Y2RA_MTX_22_MASK        (0xfff << CAM_FRONT_RG_Y2RA_MTX_22_SHIFT)
 #endif
 
-#if defined(BL616) || defined(BL616CL)
+#if defined(BL616) || (defined(BL616CL) || defined(BL602P))
 /* 0x8 : dvp2bus_src_sel_1 */
 #define CAM_FRONT_RG_D2X_DVP_SEL       (1 << 0U)
 

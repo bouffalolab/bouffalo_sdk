@@ -1,17 +1,17 @@
 # BSP audio device controls
 
 The application, GMF device, PCM owner and legacy player use the same direction
-names and units. `volume` is a normalized 0-100 percent device level, microphone
-`gain_db` is physical analog gain, and `mute` preserves the selected volume and gain.
-The PGA is the hardware implementation of input analog gain, not a second
-independent setting. Software PCM gain remains a separate GMF processing element.
+names and units. `volume` is a normalized 0-100 percent device level.
+Microphone `gain_db` sets the analog PGA, and hardware reference gain uses the
+codec's reference path. `mute` preserves the selected volume and gain.
+Software PCM gain remains a separate GMF processing element.
 
 | Shell command | Public API suffix | Meaning |
 | --- | --- | --- |
 | `speaker_vol <0-100> [slot_mask]` | `set_speaker_volume`, `set_speaker_channel_volume` | Playback volume |
 | `speaker_mute <0\|1> [slot_mask]` | `set_speaker_mute`, `set_speaker_channel_mute` | Playback mute |
 | `mic_vol <0-100> [slot_mask]` | `set_mic_volume`, `set_mic_channel_volume` | Input digital volume |
-| `mic_gain_db <dB> [slot_mask]` | `set_mic_gain_db`, `set_mic_channel_gain_db` | Analog microphone gain in dB |
+| `mic_gain_db <dB> [slot_mask]` | `set_mic_gain_db`, `set_mic_channel_gain_db` | Microphone or hardware reference gain in dB |
 | `mic_mute <0\|1> [slot_mask]` | `set_mic_mute`, `set_mic_channel_mute` | Capture mute |
 
 Prefixes are `solution_audio_`, `bflb_gmf_audio_device_`, `audio_pcm_` and
@@ -39,8 +39,9 @@ repeat their restore operations.
 
 Channel setters require a nonzero mask. Bit N selects physical interleaved PCM
 slot N in that direction; slot zero is bit `0x01`, not mask zero. Omitting the
-shell mask invokes the global setter. Microphone masks must be subsets of the
-configured `mic_mask`; reference and unknown slots are rejected. Playback masks
+shell mask invokes the global setter. Microphone volume and mute use the
+configured `mic_mask`. An explicit gain mask can also select declared hardware
+reference slots in `ref_mask` where the codec supports gain. Playback masks
 come from actual codec outputs, optionally narrowed by `speaker_mask` in the
 hardware configuration. They are not inferred from mono/stereo source samples.
 
@@ -48,6 +49,12 @@ For a declared array with microphone slots 2 and 3 (`mic_mask=12`),
 `mic_gain_db 18 4` selects only slot 2 and `mic_gain_db 24 8` selects only slot 3.
 `mic_vol 80` sets both microphones. A slot identifies wiring, not a spatial
 position; the board integration supplies the array's physical placement mapping.
+
+For the default AVE layout, `mic_gain_db 6 1` sets the slot 0 reference ADC
+PGA to 6 dB. This PGA supports 0 to 24 dB in 3 dB steps. For the default Sirius
+layout, `mic_gain_db -6 1` sets the slot 0 DAC input reference mixer to −6 dB.
+The mixer supports −6 and 0 dB. `mic_gain_db <dB>` selects all declared
+microphones.
 
 `audio_channel <mic|speaker> <slot>` prints capabilities and confirmed state.
 
@@ -57,7 +64,8 @@ hardware channels. A linked operation requires the complete linked group and
 never silently changes an unselected peer. Software playback mute is independent
 only where the actual PCM/DMA packing can address the selected output slots.
 
-Gain requests must be finite and within the device's range. They use the closest
+Gain requests must be finite and within the range of every selected slot.
+The player checks each slot before programming the codec. Requests use the closest
 native step, with ties selecting the lower gain. A single min/max percentage
 formula cannot represent codecs with missing or nonuniform steps. The startup
 `CONFIG_WAVE_PLAYER_REC_DEFAULT_MIC_GAIN_DB` is bounded to the available range;
@@ -117,6 +125,12 @@ The declared speaker mask selects application outputs. The physical playback
 mask still describes all codec outputs: muting a narrowed role must not silence
 unselected outputs. The data path uses `audio_controls_playback_is_muted()` only
 for its whole-block silence optimization and applies the slot mute mask otherwise.
+
+The JY6316 driver interpolates its default speaker volume curve at user levels
+1, 25, 50, 75 and 100 percent. Boards can supply their own curve by implementing
+`audio_codec_jy6316_speaker_volume_curve()` in the board overlay. Player getters
+report the requested percentage. At 0%, the player sends silence so the
+captured DAC-input reference is silent. Explicit speaker mute remains independent.
 
 Direct `wave_player_start()` requires an initial format configuration. After
 stop, it restores that format and the current recording-enable setting before

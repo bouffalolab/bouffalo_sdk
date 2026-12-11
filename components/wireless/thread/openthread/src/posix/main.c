@@ -379,6 +379,14 @@ int main(int argc, char *argv[])
 
 #if !OPENTHREAD_POSIX_CONFIG_DAEMON_ENABLE
     otAppCliInit(instance);
+
+#if OPENTHREAD_CONFIG_LOG_LEVEL_DYNAMIC_ENABLE
+    /* The posix port enables dynamic log levels; the runtime default is low
+     * (CRIT), which silently drops RCP logs forwarded over STREAM_LOG (they
+     * arrive as NOTE). Raise it so `RCP =>` lines show up without manual
+     * `log level` commands. */
+    IgnoreError(otLoggingSetLevel(OT_LOG_LEVEL_NOTE));
+#endif
 #endif
 
 #if !OPENTHREAD_POSIX_CONFIG_DAEMON_ENABLE || OPENTHREAD_POSIX_CONFIG_DAEMON_CLI_ENABLE
@@ -428,3 +436,19 @@ exit:
 
     return rval;
 }
+
+#if OPENTHREAD_CONFIG_LOG_OUTPUT == OPENTHREAD_CONFIG_LOG_OUTPUT_APP
+/**
+ * Route all OpenThread logs (including RCP logs forwarded over
+ * SPINEL_PROP_STREAM_LOG, shown with the "RCP =>" prefix) to the
+ * CLI console so they are visible in the ot-cli terminal.
+ */
+void otPlatLog(otLogLevel aLogLevel, otLogRegion aLogRegion, const char *aFormat, ...)
+{
+    va_list args;
+
+    va_start(args, aFormat);
+    otCliPlatLogv(aLogLevel, aLogRegion, aFormat, args);
+    va_end(args);
+}
+#endif

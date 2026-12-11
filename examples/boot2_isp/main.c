@@ -44,8 +44,13 @@
 #include "xz_config.h"
 
 #include "bflb_flash.h"
+#include "bflb_mtimer.h"
 #include "log.h"
+#include "bflb_build_info.h"
 #include "bflb_sec_sha.h"
+
+/* Each group can switch to its backup slot and then unpack that slot's XZ image. */
+#define BFLB_BOOT2_PRE_DEAL_MAX_PT_RELOADS (2U * BFLB_SP_BOOT2_CPU_GROUP_MAX)
 
 void wdt_init(void)
 {
@@ -61,6 +66,7 @@ enum bflb_sp_boot2_pre_deal_ret_t {
     BFLB_BOOT2_PRE_DEAL_SUSS = 0x0,
     BFLB_BOOT2_PRE_DEAL_NEED_RETRY,
     BFLB_BOOT2_PRE_DEAL_ENTRY_NOT_FOUND,
+    BFLB_BOOT2_PRE_DEAL_FAIL,
 };
 
 uint8_t *g_boot2_read_buf;
@@ -77,6 +83,7 @@ ATTR_NOCACHE_NOINIT_RAM_SECTION struct bflb_sha512_ctx_s ctx_sha384;
 uint32_t g_anti_rollback_flag[3];
 uint32_t g_anti_ef_en = 0, g_anti_ef_app_ver = 0;
 uint32_t g_no_active_fw_age = 0;
+static uint8_t use_default_pt = 0;
 
 int bflb_sp_do_ram_image_boot(pt_table_id_type active_id, pt_table_stuff_config *pt_stuff,
                            pt_table_entry_config *pt_entry);
@@ -90,7 +97,9 @@ int bflb_sp_do_ram_image_boot(pt_table_id_type active_id, pt_table_stuff_config 
 *******************************************************************************/
 static void bflb_sp_boot2_on_error(void *log)
 {
+    boot2_recovery_enter();
     while (1) {
+        boot2_wdt_feed();
 #if BFLB_SP_BOOT2_SUPPORT_USB_IAP
         bflb_eflash_loader_if_set(BFLB_EFLASH_LOADER_IF_USB);
         if (0 == g_usb_init_flag) {
@@ -110,6 +119,71 @@ static void bflb_sp_boot2_on_error(void *log)
         arch_delay_ms(500);
     }
 }
+
+static pt_table_error_type bflb_sp_boot2_read_partition(pt_table_stuff_config pt_stuff[2], pt_table_id_type *active_id)
+{
+    pt_table_error_type ret = PT_ERROR_FALSH_READ;
+
+    for (uint32_t attempt = 0; attempt < BFLB_BOOT2_FW_MAX_ATTEMPTS; attempt++) {
+        if (attempt != 0) {
+            boot2_wdt_feed();
+            bflb_mtimer_delay_ms(100);
+        }
+        ret = pt_table_get_active_partition_need_lock(pt_stuff, active_id);
+        if (ret != PT_ERROR_FALSH_READ) {
+            break;
+        }
+    }
+    return ret;
+}
+
+#ifdef BFLB_SP_BOOT2_ROLLBACK
+/* Keep the scratch table off main's stack frame during image verification. */
+static __attribute__((noinline)) pt_table_error_type
+bflb_sp_boot2_update_trial_count(pt_table_id_type *active_id, pt_table_stuff_config pt_stuff[2],
+                                 pt_table_entry_config pt_entry[BFLB_SP_BOOT2_CPU_GROUP_MAX])
+{
+    pt_table_stuff_config updated = pt_stuff[*active_id];
+    pt_table_entry_config *last_updated = NULL;
+    pt_table_id_type target_id = (pt_table_id_type)(!*active_id);
+    pt_table_error_type ret;
+
+    for (uint32_t group = 0; group < BFLB_SP_BOOT2_CPU_GROUP_MAX; group++) {
+        if (!g_boot_img_cfg[group].img_valid || (pt_entry[group].age >> 24) <= 0xF0) {
+            continue;
+        }
+        uint32_t entry;
+        for (entry = 0; entry < updated.pt_table.entryCnt; entry++) {
+            if (updated.pt_entries[entry].type == pt_entry[group].type) {
+                break;
+            }
+        }
+        if (entry == updated.pt_table.entryCnt) {
+            return PT_ERROR_ENTRY_NOT_FOUND;
+        }
+        updated.pt_entries[entry] = pt_entry[group];
+        updated.pt_entries[entry].age -= 1U << 24;
+        last_updated = &updated.pt_entries[entry];
+    }
+    if (last_updated == NULL) {
+        return PT_ERROR_SUCCESS;
+    }
+
+    /* Keep the current Flash table intact while committing the new copy. */
+    ret = pt_table_update_entry(target_id, &updated, last_updated);
+    if (ret != PT_ERROR_SUCCESS) {
+        return ret;
+    }
+    pt_stuff[target_id] = updated;
+    *active_id = target_id;
+    for (uint32_t group = 0; group < BFLB_SP_BOOT2_CPU_GROUP_MAX; group++) {
+        if (g_boot_img_cfg[group].img_valid && (pt_entry[group].age >> 24) > 0xF0) {
+            pt_entry[group].age -= 1U << 24;
+        }
+    }
+    return PT_ERROR_SUCCESS;
+}
+#endif
 
 /****************************************************************************/ /**
  * @brief  Boot2 Dump partition entry
@@ -135,38 +209,48 @@ void bflb_sp_dump_pt_entry(pt_table_entry_config *pt_entry)
  * @param  ptStuff: Pointer of partition table stuff
  * @param  ptEntry: Pointer of active entry
  *
- * @return 1 for find XZ FW and decompress success, 0 for other cases
+ * @return 1 for an updated XZ image, 0 for a normal image, -1 on failure
  *
 *******************************************************************************/
 #if BFLB_SP_BOOT2_SUPPORT_DECOMPRESS
 static int bflb_sp_boot2_check_xz_fw(pt_table_id_type activeID, pt_table_stuff_config *ptStuff, pt_table_entry_config *ptEntry)
 {
     uint8_t buf[6];
+    int32_t ret;
     FIH_DECLARE(fih_rc, FIH_FAILURE);
 
-    FIH_CALL(bflb_sp_mediaboot_read, fih_rc, ptEntry->start_address[ptEntry->active_index], buf, sizeof(buf));
+    FIH_CALL(bflb_sp_mediaboot_read, fih_rc, ptEntry->start_address[ptEntry->active_index & 0x01], buf, sizeof(buf));
     if (FIH_NOT_EQ(fih_rc, FIH_SUCCESS)) {
         BOOT2_MSG_ERR("Read fw fail\r\n");
-        return 0;
+        return -1;
     }
 
     if (bflb_sp_boot2_verify_xz_header(buf) == 1) {
         BOOT2_MSG_DBG("XZ image\r\n");
 
-        if (BFLB_BOOT2_SUCCESS == bflb_sp_boot2_update_fw(activeID, ptStuff, ptEntry)) {
+        ret = bflb_sp_boot2_update_fw(activeID, ptStuff, ptEntry);
+        if (BFLB_BOOT2_SUCCESS == ret) {
             return 1;
         } else {
-            BOOT2_MSG_ERR("Img decompress fail\r\n");
+            BOOT2_MSG_ERR("Img decompress fail,%d\r\n", (int)ret);
             /* Set flag to make it not boot */
             // ptEntry->active_index = 0;
             // ptEntry->start_address[0] = 0;
-            return 0;
+            return -1;
         }
     }
 
     return 0;
 }
 #endif
+
+static int bflb_sp_boot2_fw_range_valid(uint32_t address, uint32_t length)
+{
+    uint32_t flash_size = bflb_flash_get_size();
+
+    return address >= BFLB_PT_TABLE1_ADDRESS + 0x1000 && address < flash_size && length != 0 &&
+           length <= flash_size - address;
+}
 
 /****************************************************************************/ /**
  * @brief  Boot2 copy firmware from OTA region to normal region
@@ -190,6 +274,13 @@ static int bflb_sp_boot2_do_fw_copy(pt_table_id_type active_id, pt_table_stuff_c
     FIH_DECLARE(fih_rc, FIH_FAILURE);
 
     BOOT2_MSG_DBG("OTA copy src address %x, dest address %x, total len %d\r\n", src_address, dest_address, total_len);
+
+    if (!bflb_sp_boot2_fw_range_valid(src_address, total_len) || total_len > pt_entry->max_len[active_index & 0x01] ||
+        !bflb_sp_boot2_fw_range_valid(dest_address, dest_max_size) || total_len > dest_max_size ||
+        !bflb_sp_boot2_erase_range_aligned(dest_address, dest_max_size) ||
+        (src_address < dest_address + dest_max_size && dest_address < src_address + total_len)) {
+        return BFLB_BOOT2_FAIL;
+    }
 
     if (SUCCESS != bflb_flash_erase(dest_address, dest_max_size)) {
         return BFLB_BOOT2_FLASH_ERASE_ERROR;
@@ -255,11 +346,18 @@ static uint32_t bflb_sp_boot2_deal_one_fw(pt_table_id_type active_id, pt_table_s
         }
     }
 
-    if (PT_ERROR_SUCCESS == ret) {
+    if (PT_ERROR_SUCCESS == ret && !use_default_pt) {
+        if (pt_entry->active_index > 3) {
+            return BFLB_BOOT2_PRE_DEAL_FAIL;
+        }
 #if BFLB_SP_BOOT2_SUPPORT_DECOMPRESS
-        if (bflb_sp_boot2_check_xz_fw(active_id, pt_stuff, pt_entry) == 1) {
+        int xz_ret = bflb_sp_boot2_check_xz_fw(active_id, pt_stuff, pt_entry);
+        if (xz_ret == 1) {
             /* xz image found, retry to get newest partition info */
             return BFLB_BOOT2_PRE_DEAL_NEED_RETRY;
+        }
+        if (xz_ret < 0) {
+            return BFLB_BOOT2_PRE_DEAL_FAIL;
         }
 #endif
         /* Check if this partition need copy */
@@ -278,6 +376,7 @@ static uint32_t bflb_sp_boot2_deal_one_fw(pt_table_id_type active_id, pt_table_s
                     // BOOT2_MSG_ERR("Update Partition table entry fail\r\n");
                 }
             }
+            return BFLB_BOOT2_PRE_DEAL_FAIL;
         }
     }
 
@@ -298,19 +397,32 @@ static uint32_t bflb_sp_boot2_deal_one_fw(pt_table_id_type active_id, pt_table_s
 int32_t bflb_sp_boot2_rollback_ptentry(pt_table_id_type active_id, pt_table_stuff_config *pt_stuff, pt_table_entry_config *pt_entry)
 {
     int32_t ret;
+    uint8_t target_index;
+    pt_table_entry_config rollback_entry;
 
-    pt_entry->active_index = !(pt_entry->active_index & 0x01);
-    pt_entry->age++;
-    /* rollback to old partition must be hold origin age */
-    pt_entry->age = ((pt_entry->age & 0x00FFFFFF) | (g_no_active_fw_age & 0xFF000000));
+    if (pt_stuff == NULL || pt_entry == NULL || (active_id != PT_TABLE_ID_0 && active_id != PT_TABLE_ID_1)) {
+        return BFLB_BOOT2_FAIL;
+    }
+    target_index = !(pt_entry->active_index & 0x01);
+    rollback_entry = *pt_entry;
 
-    ret = pt_table_update_entry((pt_table_id_type)(!active_id), pt_stuff, pt_entry);
+    if (pt_entry->active_index > 3 ||
+        !bflb_sp_boot2_fw_range_valid(pt_entry->start_address[target_index], pt_entry->max_len[target_index])) {
+        return BFLB_BOOT2_FAIL;
+    }
+
+    rollback_entry.active_index = target_index;
+    /* The fallback firmware must not inherit the rejected trial's counter. */
+    rollback_entry.age = (rollback_entry.age + 1U) & 0x00FFFFFFU;
+
+    ret = pt_table_update_entry((pt_table_id_type)(!active_id), pt_stuff, &rollback_entry);
 
     if (ret != PT_ERROR_SUCCESS) {
         BOOT2_MSG_ERR("Update PT entry fail\r\n");
         return BFLB_BOOT2_FAIL;
     }
 
+    *pt_entry = rollback_entry;
     return BFLB_BOOT2_SUCCESS;
 }
 #endif
@@ -408,6 +520,7 @@ int main(void)
     uint8_t *flash_cfg = NULL;
     uint32_t flash_cfg_len = 0;
 
+    boot2_recovery_init();
     /* init watch dog */
     wdt_init();
 
@@ -442,7 +555,7 @@ int main(void)
     }
     BOOT2_MSG_DBG("flash init %d\r\n", (int)ret);
 
-    BOOT2_MSG_DBG("Boot2 start:%s,%s\r\n", __DATE__, __TIME__);
+    BOOT2_MSG_DBG("Boot2 start:%s,%s\r\n", BFLB_BUILD_DATE, BFLB_BUILD_TIME);
     BOOT2_MSG_DBG("Group=%d,CPU Count=%d\r\n", BFLB_SP_BOOT2_CPU_GROUP_MAX, BFLB_SP_BOOT2_CPU_MAX);
 
     BOOT2_MSG_DBG("ver:%s\r\n", BFLB_BOOT2_VER);
@@ -478,7 +591,11 @@ int main(void)
 #if BFLB_SP_BOOT2_RAM_IMG_COUNT_MAX > 0
     /* Deal with ram image: copy from flash to ram like */
     do {
-        active_id = pt_table_get_active_partition_need_lock(pt_table_stuff);
+        ret = bflb_sp_boot2_read_partition(pt_table_stuff, &active_id);
+        if (ret != PT_ERROR_SUCCESS && ret != PT_ERROR_TABLE_NOT_VALID) {
+            BOOT2_MSG_ERR("Read PT fail: %d\r\n", (int)ret);
+            goto BOOT2_FAIL;
+        }
 
         if (PT_TABLE_ID_INVALID == active_id) {
             // bflb_sp_boot2_on_error("No valid PT\r\n");
@@ -489,6 +606,8 @@ int main(void)
 #endif
     /* Deal with flash image */
     while (1) {
+        uint32_t pre_deal_failures = 0;
+        uint32_t pre_deal_updates = 0;
 #ifdef BFLB_SP_BOOT2_ROLLBACK
         uint32_t count_val = 0;
         bflb_sp_get_anti_rollback_flag(&count_val);
@@ -497,8 +616,17 @@ int main(void)
         }
 #endif
         do {
+            if (pre_deal_failures != 0 && ret == BFLB_BOOT2_PRE_DEAL_FAIL) {
+                boot2_wdt_feed();
+                bflb_mtimer_delay_ms(100);
+            }
             // mfg_mode_flag = 0;
-            active_id = pt_table_get_active_partition_need_lock(pt_table_stuff);
+            ret = bflb_sp_boot2_read_partition(pt_table_stuff, &active_id);
+            if (ret != PT_ERROR_SUCCESS && ret != PT_ERROR_TABLE_NOT_VALID) {
+                BOOT2_MSG_ERR("Read PT fail: %d\r\n", (int)ret);
+                goto BOOT2_FAIL;
+            }
+            use_default_pt = 0;
 
             if (PT_TABLE_ID_INVALID == active_id) {
                 // bflb_sp_boot2_on_error("No valid PT\r\n");
@@ -506,7 +634,7 @@ int main(void)
                 /* no valid partition, boot from 0x10000 */
                 active_id = 0;
                 pt_table_init_default_fw(&pt_table_stuff[0], (BFLB_PT_TABLE1_ADDRESS + 0x1000));
-
+                use_default_pt = 1;
             }
             /* check partition is valid then save age info else age flag be stable */
             if (pt_table_valid(&pt_table_stuff[!active_id]) == 1) {
@@ -557,46 +685,37 @@ int main(void)
                 /* partition valid but entry not found, boot from 0x10000 as dafault */
                 active_id = 0;
                 pt_table_init_default_fw(&pt_table_stuff[0], 0x10000);
+                use_default_pt = 1;
+                arch_memset(pt_entry, 0, sizeof(pt_entry));
+                pt_entry[0] = pt_table_stuff[0].pt_entries[0];
                 //bflb_sp_boot2_on_error("No valid entry\r\n");
+                ret = BFLB_BOOT2_PRE_DEAL_SUSS;
+                break;
             }
-        } while (ret);
+        } while ((ret == BFLB_BOOT2_PRE_DEAL_FAIL && ++pre_deal_failures < BFLB_BOOT2_FW_MAX_ATTEMPTS) ||
+                 (ret == BFLB_BOOT2_PRE_DEAL_NEED_RETRY && ++pre_deal_updates <= BFLB_BOOT2_PRE_DEAL_MAX_PT_RELOADS));
 
-        /* Pass data to App*/
-        bflb_sp_boot2_pass_parameter(NULL, 0);
-        /* Pass active partition table ID */
-        bflb_sp_boot2_pass_parameter(&active_id, 4);
-        /* Pass active partition table content: table header+ entries +crc32 */
-        bflb_sp_boot2_pass_parameter(&pt_table_stuff[active_id], sizeof(pt_table_config) + 4 +
-                                                                  pt_table_stuff[active_id].pt_table.entryCnt * sizeof(pt_table_entry_config));
-
-        /* Pass flash config */
-        if (pt_entry[0].start_address[pt_entry[0].active_index] != 0) {
-            /* Include magic and CRC32 */
-            bflb_flash_get_cfg(&flash_cfg, &flash_cfg_len);
-            arch_memcpy(flash_cfg_buf, "FCFG", 4);
-            arch_memcpy(flash_cfg_buf + 4, flash_cfg, flash_cfg_len);
-            crc = BFLB_Soft_CRC32(flash_cfg, flash_cfg_len);
-            arch_memcpy(flash_cfg_buf + 4 + flash_cfg_len, &crc, sizeof(crc));
-            bflb_sp_boot2_pass_parameter(flash_cfg_buf, sizeof(flash_cfg_buf));
+        if (ret != BFLB_BOOT2_PRE_DEAL_SUSS) {
+            BOOT2_MSG_ERR("FW pre-deal failed: ret=%d, failures=%d, updates=%d\r\n", (int)ret, (int)pre_deal_failures,
+                          (int)pre_deal_updates);
+            break;
         }
 
         BOOT2_MSG_DBG("Boot start\r\n");
 
 #ifdef BFLB_SP_BOOT2_ROLLBACK
+        uint8_t trial_exhausted = 0;
         for (i = 0; i < BFLB_SP_BOOT2_CPU_GROUP_MAX; i++) {
             boot_header_addr[i] = pt_entry[i].start_address[pt_entry[i].active_index];
             uint8_t retry_flag = (pt_entry[i].age >> 24);
-            if ((retry_flag != 0x00) && (roll_backed == 0)) {
-                if (retry_flag > 0xF0) {
-                    retry_flag--;
-                    pt_entry[i].age = ((pt_entry[i].age & 0x00FFFFFF) | (retry_flag << 24));
-                    ret = pt_table_update_entry(active_id, &pt_table_stuff[active_id], &pt_entry[i]);
-                } else {
-                    BOOT2_MSG_WAR("Retry boot fail, Rollback %d\r\n", i);
-                    boot_need_rollback[i] = 1;
-                    goto ROLLBACK_CHECK;
-                }
+            if (retry_flag != 0 && retry_flag <= 0xF0 && !roll_backed && !use_default_pt) {
+                BOOT2_MSG_WAR("Retry boot fail, Rollback %d\r\n", i);
+                boot_need_rollback[i] = 1;
+                trial_exhausted = 1;
             }
+        }
+        if (trial_exhausted) {
+            goto ROLLBACK_CHECK;
         }
         /* mfg mode do not need roll back */
         if (roll_backed == 0 && mfg_mode_flag == 0) {
@@ -608,13 +727,43 @@ int main(void)
         ret = bflb_sp_mediaboot_main(boot_header_addr, boot_need_rollback, 0);
 #endif
 
+        if (ret == BFLB_BOOT2_SUCCESS) {
+#ifdef BFLB_SP_BOOT2_ROLLBACK
+            if (!roll_backed && !use_default_pt) {
+                ret = bflb_sp_boot2_update_trial_count(&active_id, pt_table_stuff, pt_entry);
+                if (ret != PT_ERROR_SUCCESS) {
+                    BOOT2_MSG_ERR("Update trial boot count failed: %d\r\n", (int)ret);
+                    goto BOOT2_FAIL;
+                }
+            }
+#endif
+            /* Pass the committed table and its ID to the application. */
+            uint32_t app_active_id = active_id;
+            bflb_sp_boot2_pass_parameter(NULL, 0);
+            bflb_sp_boot2_pass_parameter(&app_active_id, sizeof(app_active_id));
+            bflb_sp_boot2_pass_parameter(&pt_table_stuff[active_id], sizeof(pt_table_config) + 4 +
+                                                                         pt_table_stuff[active_id].pt_table.entryCnt *
+                                                                             sizeof(pt_table_entry_config));
+
+            if (pt_entry[0].start_address[pt_entry[0].active_index] != 0) {
+                bflb_flash_get_cfg(&flash_cfg, &flash_cfg_len);
+                arch_memcpy(flash_cfg_buf, "FCFG", 4);
+                arch_memcpy(flash_cfg_buf + 4, flash_cfg, flash_cfg_len);
+                crc = BFLB_Soft_CRC32(flash_cfg, flash_cfg_len);
+                arch_memcpy(flash_cfg_buf + 4 + flash_cfg_len, &crc, sizeof(crc));
+                bflb_sp_boot2_pass_parameter(flash_cfg_buf, sizeof(flash_cfg_buf));
+            }
+            bflb_sp_mediaboot_pre_jump();
+            ret = BFLB_BOOT2_FAIL;
+        }
+
         if (mfg_mode_flag == 1) {
             continue;
         }
 
 #ifdef BFLB_SP_BOOT2_ROLLBACK
         /* If rollback is done, we still fail, break */
-        if (roll_backed) {
+        if (roll_backed || use_default_pt) {
             break;
         }
 
@@ -625,9 +774,13 @@ int main(void)
             if (boot_need_rollback[i] != 0) {
                 BOOT2_MSG_WAR("Rollback group %d\r\n", i);
 
-                if (BFLB_BOOT2_SUCCESS == bflb_sp_boot2_rollback_ptentry(active_id, &pt_table_stuff[active_id], &pt_entry[i])) {
-                    roll_backed = 1;
+                ret = bflb_sp_boot2_rollback_ptentry(active_id, &pt_table_stuff[active_id], &pt_entry[i]);
+                if (ret != BFLB_BOOT2_SUCCESS) {
+                    goto BOOT2_FAIL;
                 }
+                pt_table_stuff[!active_id] = pt_table_stuff[active_id];
+                active_id = (pt_table_id_type)(!active_id);
+                roll_backed = 1;
             }
         }
         /* If need no rollback, boot fail due to other reseaon instead of imgae issue,break */
@@ -639,10 +792,13 @@ int main(void)
 #endif
     }
 
+BOOT2_FAIL:
+    boot2_recovery_enter();
     /* We should never get here unless boot fail */
     BOOT2_MSG_ERR("Media boot return %d\r\n", ret);
     BOOT2_MSG_ERR("Boot2 fail\r\n");
     while (1) {
+        boot2_wdt_feed();
 #if BFLB_SP_BOOT2_SUPPORT_USB_IAP
         bflb_eflash_loader_if_set(BFLB_EFLASH_LOADER_IF_USB);
 

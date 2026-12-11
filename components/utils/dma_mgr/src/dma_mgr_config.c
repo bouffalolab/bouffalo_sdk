@@ -13,6 +13,8 @@
 #include "bl616_memorymap.h"
 #elif defined(BL616CL)
 #include "bl616cl_memorymap.h"
+#elif defined(BL602P)
+#include "bl602p_memorymap.h"
 #elif defined(BL618DG)
 #include "bl618dg_memorymap.h"
 #include "hardware/mini_misc_reg.h"
@@ -50,7 +52,7 @@
 #define CHANNEL(dma, ch, burst) { "dma" #dma "_ch" #ch, dma, ch, burst }
 
 const struct dma_mgr_channel_desc dma_mgr_channels[DMA_MGR_CHANNEL_COUNT] = {
-#if defined(BL616CL)
+#if defined(BL616CL) || defined(BL602P)
     CHANNEL(0, 0, 64),  CHANNEL(0, 1, 64),  CHANNEL(0, 2, 32), CHANNEL(0, 3, 32),
 #else
     CHANNEL(0, 0, 16),
@@ -83,7 +85,7 @@ const struct dma_mgr_channel_desc dma_mgr_channels[DMA_MGR_CHANNEL_COUNT] = {
 #else
 #define DMA_I2C0_BASE I2C_BASE
 #endif
-#if defined(BL616CL)
+#if defined(BL616CL) || defined(BL602P)
 #define DMA_ADC0_BASE GLB_BASE
 #elif defined(BL702L)
 #define DMA_ADC0_BASE (GLB_BASE - 0x400U)

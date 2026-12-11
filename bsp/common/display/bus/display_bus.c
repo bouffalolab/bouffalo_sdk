@@ -311,7 +311,15 @@ static int start_dma(display_bus_t *bus, display_io_t *io, const display_io_msg_
     bus->done_ctx = ctx;
     bus->done_buf = last.tx;
     if (!io->cfg.dcache_dis) {
-        display_os_dcache_clean(last.tx, last.len); /* the DMA reads memory, not the cache */
+        if (last.stride) {
+            const uint8_t *pixels = last.tx;
+            size_t rows = last.len / last.row_bytes;
+            for (size_t row = 0; row < rows; row++) {
+                display_os_dcache_clean(pixels + row * last.stride, last.row_bytes);
+            }
+        } else {
+            display_os_dcache_clean(last.tx, last.len);
+        }
     }
     return bus->ops->write_dma(bus, io, &last);
 }

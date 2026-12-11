@@ -99,6 +99,20 @@ int main(void)
     assert(mute_writes == 1U);
     assert_speaker_volume(37);
 
+    playback.type = AUDIO_CODEC_TYPE_JY6316;
+    assert(audio_controls_init(&config) == 0);
+    assert(wave_player_set_speaker_volume(50) == 0);
+    assert_speaker_volume(50);
+    assert(wave_player_set_speaker_channel_volume(1, 0) == 0);
+    assert(audio_controls_get_speaker_mute_mask() == 1 && !audio_controls_playback_is_muted());
+    assert(wave_player_set_speaker_volume(0) == 0);
+    assert(audio_controls_playback_is_muted() && !wave_player_get_speaker_mute());
+    assert(wave_player_set_speaker_mute(true) == 0);
+    assert(wave_player_set_speaker_volume(25) == 0);
+    assert(wave_player_get_speaker_mute() && audio_controls_playback_is_muted());
+    assert(wave_player_set_speaker_mute(false) == 0 && !audio_controls_playback_is_muted());
+    assert_speaker_volume(25);
+
     audio_controls_reset();
     printf("Player configured speaker default %u: native writes, state and override passed\n",
            (unsigned)WAVE_PLAYER_DEFAULT_SPEAKER_VOLUME);

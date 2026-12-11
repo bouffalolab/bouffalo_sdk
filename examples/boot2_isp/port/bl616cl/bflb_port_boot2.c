@@ -1273,7 +1273,7 @@ void hal_boot2_get_img_info(uint8_t *data, uint32_t *image_offset, uint32_t *img
     uint32_t crc_pass = 0;
     *img_len = 0;
     uint8_t *phash = *hash;
-    uint8_t hash_ignore = 1;
+    uint8_t hash_ignore = header->basic_cfg.hash_ignore;
 
     crc_pass = hal_boot_check_bootheader(header);
 

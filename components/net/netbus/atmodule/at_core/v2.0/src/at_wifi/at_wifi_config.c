@@ -16,6 +16,7 @@
 #include "lfs_kv.h"
 //#endif
 #include "at_config.h"
+#include "at_kv.h"
 #include "at_wifi_config.h"
 #include "at_wifi_main.h"
 #include "at_port.h"
@@ -250,9 +251,45 @@ int at_wifi_config_init(void)
         at_wifi_config->sta_info.listen_interval = config[2];
     }
 
-    if (at_factory_wifi_config_init() < 0) {
+    wifi_country_code *country = &at_wifi_config->wifi_country;
+    uint8_t type;
+    void *data;
+
+    country->country_policy = AT_WIFI_COUNTRY_POLICY_AUTO;
+    country->start_channel = 1;
+    country->channel_num = 11;
+
+    if (at_kv_get("factory_param", "country_code", &type, &data) == 2 && type == AT_KV_STRING) {
+        memcpy(country->country_code, data, 2);
+    }
+    free(data);
+
+    if (country->country_code[0] && country->country_code[1]) {
+        int64_t start_channel, channel_num;
+
+        if (at_kv_get_number("factory_param", "start_channel", AT_KV_U8, &start_channel) != 0 ||
+            at_kv_get_number("factory_param", "channel_num", AT_KV_U8, &channel_num) != 0 || start_channel < 1 ||
+            start_channel > 14 || channel_num < 1 || channel_num > 15 - start_channel) {
+            start_channel = 0;
+            channel_num = 0;
+        }
+        if (at_wifi_mgmr_check_country_code(country->country_code, start_channel, channel_num) == 0) {
+            country->country_policy = AT_WIFI_COUNTRY_POLICY_MANUAL;
+            if (channel_num != 0) {
+                country->start_channel = start_channel;
+                country->channel_num = channel_num;
+            }
+        }
+    }
+    if (country->country_policy == AT_WIFI_COUNTRY_POLICY_AUTO) {
+        strlcpy(country->country_code, "WW", sizeof(country->country_code));
+    }
+
+    if (at_wifi_mgmr_set_country_code(country->country_code) != 0) {
+        AT_CMD_PRINTF("Failed to set default Wi-Fi country\r\n");
         return -1;
     }
+    at_wifi_mgmr_ieee80211d_enable(country->country_policy == AT_WIFI_COUNTRY_POLICY_AUTO);
     return 0;
 }
 

@@ -44,6 +44,7 @@ config ATMODULE_BT_A2DP
     bool "Classic Bluetooth A2DP AT commands"
     depends on ATMODULE_BT_CLASSIC && ATMODULE_NETWORK && LWIP && POSIX && MBEDTLS
     depends on !HTTP_CLIENT_NO_HTTPS
+    select PSRAM
     select BT_A2DP
     select BT_AVRCP
     select HTTP

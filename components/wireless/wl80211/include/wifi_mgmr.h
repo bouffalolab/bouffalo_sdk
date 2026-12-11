@@ -253,6 +253,13 @@ typedef struct wifi_mgmr_ap_params {
     bool disable_wmm;
 } wifi_mgmr_ap_params_t;
 
+typedef struct wifi_sta_basic_info {
+    uint8_t sta_idx;
+    uint8_t is_used;
+    uint8_t sta_mac[6];
+    uint16_t aid;
+} wifi_sta_basic_info_t;
+
 typedef void (*scan_item_cb_t)(void *env, void *arg, wifi_mgmr_scan_item_t *item);
 
 #if defined(CONFIG_WL80211_P2P)
@@ -374,6 +381,8 @@ int wifi_mgmr_get_channel_list(const char *country_code, uint8_t **c24G_list, ui
 int wifi_mgmr_set_country_code(char *country_code);
 /* Get current country code */
 int wifi_mgmr_get_country_code(char *country_code);
+/* Enable/disable 802.11d country adaptation */
+int wifi_mgmr_set_ieee80211d_enable(bool enable);
 /* Set static IP configuration (not implemented, returns -1) */
 int wifi_mgmr_sta_ip_set(uint32_t ip, uint32_t mask, uint32_t gw, uint32_t dns);
 int wifi_mgmr_sta_ip_get(uint32_t *addr, uint32_t *mask, uint32_t *gw, uint32_t *dns);
@@ -429,6 +438,21 @@ void wifi_mgmr_ap_netif_cfg_reset(void);
  *         -3 : MACSW VIF error
  */
 int wifi_mgmr_ap_sta_delete(uint8_t sta_idx);
+
+/**
+ * Get basic information of the STA connected to the AP by slot index
+ *
+ * The AP keeps a fixed-size station table (see aid_list). This API copies the
+ * entry at the given slot index, matching the wifi4/wifi6 API of the same name.
+ * A slot with is_used == 0 does not hold a connected STA.
+ *
+ * @param sta_info Output buffer for the STA information
+ * @param idx Station table slot index, range [0, max supported STA)
+ *
+ * @return 0 on success, negative on error:
+ *         -1 : invalid parameter or idx out of range
+ */
+int wifi_mgmr_ap_sta_info_get(struct wifi_sta_basic_info *sta_info, uint8_t idx);
 
 /**
  * Set AP station max idle time before deauthentication

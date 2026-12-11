@@ -42,6 +42,7 @@
 #include "bflb_sp_common.h"
 #include "bflb_sp_boot_parser.h"
 #include "bflb_sp_media_boot.h"
+#include "bflb_mtimer.h"
 
 #include "bflb_eflash_loader_interface.h"
 
@@ -65,7 +66,7 @@ static fih_ret bflb_sp_mediaboot_cal_hash(uint32_t start_addr, uint32_t total_le
     // int32_t ret;
     uint32_t *p;
     p = (uint32_t *)hal_boot2_get_xip_addr(start_addr);
-#if defined(CHIP_BL616) || defined(CHIP_WB03) ||  defined(CHIP_BL606P) || defined(CHIP_BL808) || defined(CHIP_BL618DG) || defined(CHIP_BL616CL)
+#if defined(CHIP_BL616) || defined(CHIP_WB03) ||  defined(CHIP_BL606P) || defined(CHIP_BL808) || defined(CHIP_BL618DG) || (defined(CHIP_BL616CL) || defined(CHIP_BL602P))
     bflb_l1c_dcache_clean_invalidate_range(p, total_len);
 #endif
     while (deal_len < total_len) {
@@ -570,7 +571,9 @@ int32_t bflb_sp_mediaboot_parse_one_group_xz(boot2_image_config *boot_img_cfg, u
 *******************************************************************************/
 fih_ret ATTR_TCM_SECTION bflb_sp_mediaboot_read(uint32_t addr, uint8_t *data, uint32_t len)
 {
-    bflb_flash_read(addr, data, len);
+    if (bflb_flash_read(addr, data, len) != SUCCESS) {
+        FIH_RET(fih_ret_encode_status(BFLB_BOOT2_FLASH_READ_ERROR));
+    }
 
     FIH_RET(FIH_SUCCESS);
 }
@@ -605,9 +608,22 @@ int32_t bflb_sp_mediaboot_version_check(uint8_t *image_start, uint8_t group_roll
             }
             /* read app version */
             if (image_start == NULL) {
-                FIH_CALL(bflb_sp_mediaboot_read, fih_rc, g_boot_img_cfg[i].basic_cfg.group_image_offset + BFLB_SP_APP_VERSION_LINK_OFFSET, (uint8_t *)read_buf, sizeof(read_buf));
+                uint32_t version_addr =
+                    g_boot_img_cfg[i].basic_cfg.group_image_offset + BFLB_SP_APP_VERSION_LINK_OFFSET;
+
+                for (uint32_t attempt = 0; attempt < BFLB_BOOT2_FW_MAX_ATTEMPTS; attempt++) {
+                    if (attempt != 0) {
+                        boot2_wdt_feed();
+                        bflb_mtimer_delay_ms(100);
+                    }
+                    FIH_CALL(bflb_sp_mediaboot_read, fih_rc, version_addr, (uint8_t *)read_buf, sizeof(read_buf));
+                    if (FIH_EQ(fih_rc, FIH_SUCCESS)) {
+                        break;
+                    }
+                }
                 if (FIH_NOT_EQ(fih_rc, FIH_SUCCESS)) {
-                    return ERROR;
+                    BOOT2_MSG_ERR("Group %d app version read fail\r\n", i);
+                    return BFLB_BOOT2_FLASH_READ_ERROR;
                 }
             } else {
                 arch_memcpy_fast((uint8_t *)read_buf, (image_start + BFLB_SP_APP_VERSION_LINK_OFFSET), sizeof(read_buf));
@@ -653,13 +669,13 @@ int32_t bflb_sp_mediaboot_version_check(uint8_t *image_start, uint8_t group_roll
 }
 
 /****************************************************************************/ /**
- * @brief  Media boot main process
+ * @brief  Validate media images and prepare for application handoff
  *
  * @param  cpuBootheaderAddr[BFLB_SP_BOOT2_CPU_GROUP_MAX]: CPU bootheader address list
  * @param  cpuRollBack[BFLB_SP_BOOT2_CPU_GROUP_MAX]: CPU need roll back flag hold list
  * @param  rollBack: 1 for rollback when imge error occurs, 0 for not rollback when imge error occurs
  *
- * @return int32_t
+ * @return BFLB_BOOT2_SUCCESS when ready to jump, or a boot error
  *
 *******************************************************************************/
 int32_t bflb_sp_mediaboot_main(uint32_t group_boot_header_addr[BFLB_SP_BOOT2_CPU_GROUP_MAX], uint8_t group_roll_back[BFLB_SP_BOOT2_CPU_GROUP_MAX], uint8_t roll_back)
@@ -670,7 +686,7 @@ int32_t bflb_sp_mediaboot_main(uint32_t group_boot_header_addr[BFLB_SP_BOOT2_CPU
 
     BOOT2_MSG_DBG("Media boot main\r\n");
 
-#if defined(CHIP_BL616CL)
+#if (defined(CHIP_BL616CL) || defined(CHIP_BL602P))
     int32_t ret;
     ret = hal_boot2_load_runtime_sign_cfg(&g_efuse_cfg);
     if (ret != 0) {
@@ -696,8 +712,23 @@ int32_t bflb_sp_mediaboot_main(uint32_t group_boot_header_addr[BFLB_SP_BOOT2_CPU
         {
             FIH_DECLARE(fih_rc, FIH_FAILURE);
 
-            FIH_CALL(bflb_sp_mediaboot_parse_one_group, fih_rc, &g_boot_img_cfg[i], boot_header_addr[i],
-                     boot_header_addr[i] + BFLB_FW_IMG_OFFSET_AFTER_HEADER);
+            for (uint32_t attempt = 0; attempt < BFLB_BOOT2_FW_MAX_ATTEMPTS; attempt++) {
+                if (attempt != 0) {
+                    boot2_wdt_feed();
+                    bflb_mtimer_delay_ms(100);
+                }
+                memset(&g_boot_img_cfg[i], 0, sizeof(g_boot_img_cfg[i]));
+                FIH_CALL(bflb_sp_mediaboot_parse_one_group, fih_rc, &g_boot_img_cfg[i], boot_header_addr[i],
+                         boot_header_addr[i] + BFLB_FW_IMG_OFFSET_AFTER_HEADER);
+                if (FIH_NOT_EQ(fih_rc, fih_ret_encode_status(BFLB_BOOT2_FLASH_READ_ERROR))) {
+                    break;
+                }
+            }
+
+            if (FIH_EQ(fih_rc, fih_ret_encode_status(BFLB_BOOT2_FLASH_READ_ERROR))) {
+                memset(group_roll_back, 0, BFLB_SP_BOOT2_CPU_GROUP_MAX * sizeof(group_roll_back[0]));
+                return BFLB_BOOT2_FLASH_READ_ERROR;
+            }
 
             if (FIH_NOT_EQ(fih_rc, FIH_SUCCESS)) {
                 BOOT2_MSG_ERR("Group %d parse fail\r\n", i);
@@ -757,7 +788,13 @@ int32_t bflb_sp_mediaboot_main(uint32_t group_boot_header_addr[BFLB_SP_BOOT2_CPU
     }
 
 #ifdef CONFIG_ANTI_ROLLBACK
-    if(ERROR == bflb_sp_mediaboot_version_check(NULL, group_roll_back)) {
+    int32_t version_ret = bflb_sp_mediaboot_version_check(NULL, group_roll_back);
+
+    if (version_ret == BFLB_BOOT2_FLASH_READ_ERROR) {
+        memset(group_roll_back, 0, BFLB_SP_BOOT2_CPU_GROUP_MAX * sizeof(group_roll_back[0]));
+        return version_ret;
+    }
+    if (version_ret == ERROR) {
         for (i = 0; i < BFLB_SP_BOOT2_CPU_GROUP_MAX; i++) {
             if (g_boot_img_cfg[i].img_valid) {
                 group_roll_back[i] = 1;
@@ -778,9 +815,5 @@ int32_t bflb_sp_mediaboot_main(uint32_t group_boot_header_addr[BFLB_SP_BOOT2_CPU
     if (0 == bflb_eflash_loader_if_handshake_poll(0)) {
         bflb_eflash_loader_main();
     }
-    /* Prepare jump to entry*/
-    bflb_sp_mediaboot_pre_jump();
-
-    /* We should never get here unless something is wrong */
-    return BFLB_BOOT2_FAIL;
+    return BFLB_BOOT2_SUCCESS;
 }

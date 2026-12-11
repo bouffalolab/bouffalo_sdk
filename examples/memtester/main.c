@@ -70,7 +70,11 @@ int main(void)
     testConfig.dramFreq = Clock_Peripheral_Clock_Get(BL_PERIPHERAL_CLOCK_PSRAMB) / 1000000;
 #endif
     testConfig.testSize = 0;
+#ifdef CONFIG_MEMTESTER_SINGLE_PASS
+    testConfig.loopNum = 1;
+#else
     testConfig.loopNum = 1000;
+#endif
     testConfig.enableCache = 1;
 
     printf("mtimer clk:%d\r\n", CPU_Get_MTimer_Clock());

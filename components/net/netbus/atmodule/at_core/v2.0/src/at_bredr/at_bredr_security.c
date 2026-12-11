@@ -3,6 +3,7 @@
 #include <task.h>
 
 #include "at_bredr_internal.h"
+#include "at_bt_conn.h"
 #include "at_main.h"
 #include "at_core.h"
 #include "conn_internal.h"
@@ -50,10 +51,7 @@ static struct bt_conn *take_pairing_request(struct bt_conn *conn, enum pairing_r
 
 static void clear_pairing_request(struct bt_conn *conn)
 {
-    struct bt_conn *pending = take_pairing_request(conn, PAIRING_NONE, 0);
-    if (pending) {
-        bt_conn_unref(pending);
-    }
+    AT_BT_CONN_REF(pending, take_pairing_request(conn, PAIRING_NONE, 0));
 }
 
 static bool set_pairing_request(struct bt_conn *conn, enum pairing_request request, bool secure_pin)
@@ -63,7 +61,7 @@ static bool set_pairing_request(struct bt_conn *conn, enum pairing_request reque
                      (!pairing_conn || pairing_conn == conn);
     if (available) {
         if (!pairing_conn) {
-            pairing_conn = bt_conn_ref(conn);
+            pairing_conn = at_bt_conn_acquire(conn);
         }
         pending_request = request;
         pin_requires_16_bytes = secure_pin;
@@ -188,6 +186,10 @@ static int reply_pin(struct bt_conn *conn, const char *pin)
 
 static void auth_pin(struct bt_conn *conn, bool secure)
 {
+    if (conn->type != BT_CONN_TYPE_BR) {
+        return;
+    }
+
     if (classic_enabled && bt_conn_index(conn) == 0 && fixed_pin[0] &&
         (!secure || strlen(fixed_pin) == BREDR_PIN_MAX_LEN)) {
         if (!reply_pin(conn, fixed_pin)) {
@@ -349,12 +351,11 @@ int at_bredr_reply_passkey(int argc, const char **argv)
         !at_bredr_parse_number(argv[1], &passkey) || passkey > 999999) {
         return AT_RESULT_CODE_ERROR;
     }
-    struct bt_conn *conn = take_pairing_request(NULL, PAIRING_PASSKEY_ENTRY, 0);
+    AT_BT_CONN_REF(conn, take_pairing_request(NULL, PAIRING_PASSKEY_ENTRY, 0));
     if (!conn) {
         return AT_RESULT_CODE_ERROR;
     }
     int err = bt_conn_auth_passkey_entry(conn, passkey);
-    bt_conn_unref(conn);
     return err ? AT_RESULT_CODE_ERROR : AT_RESULT_CODE_OK;
 }
 
@@ -368,12 +369,11 @@ int at_bredr_setup_pin_reply(int argc, const char **argv)
     if (!at_bredr_active() || index != 0 || !pin[0]) {
         return AT_RESULT_CODE_ERROR;
     }
-    struct bt_conn *conn = take_pairing_request(NULL, PAIRING_PIN, strlen(pin));
+    AT_BT_CONN_REF(conn, take_pairing_request(NULL, PAIRING_PIN, strlen(pin)));
     if (!conn) {
         return AT_RESULT_CODE_ERROR;
     }
     int err = reply_pin(conn, pin);
-    bt_conn_unref(conn);
     return err ? AT_RESULT_CODE_ERROR : AT_RESULT_CODE_OK;
 }
 
@@ -386,12 +386,11 @@ int at_bredr_setup_confirm_reply(int argc, const char **argv)
     if (!at_bredr_active() || index != 0 || accept < 0 || accept > 1) {
         return AT_RESULT_CODE_ERROR;
     }
-    struct bt_conn *conn = take_pairing_request(NULL, PAIRING_CONFIRM, 0);
+    AT_BT_CONN_REF(conn, take_pairing_request(NULL, PAIRING_CONFIRM, 0));
     if (!conn) {
         return AT_RESULT_CODE_ERROR;
     }
     int err = accept ? bt_conn_auth_passkey_confirm(conn) : bt_conn_auth_cancel(conn);
-    bt_conn_unref(conn);
     return err ? AT_RESULT_CODE_ERROR : AT_RESULT_CODE_OK;
 }
 
@@ -433,7 +432,7 @@ static void select_bond(const struct bt_br_bond_info *info, void *arg)
 
 static int remove_bond(const bt_addr_t *address)
 {
-    struct bt_conn *conn = bt_conn_lookup_addr_br(address);
+    AT_BT_CONN_REF(conn, bt_conn_lookup_addr_br(address));
     if (conn) {
         int err = 0;
         if (conn->state != BT_CONN_DISCONNECTED && conn->state != BT_CONN_DISCONNECT) {
@@ -446,14 +445,10 @@ static int remove_bond(const bt_addr_t *address)
             vTaskDelay(1);
         }
         if (conn->state != BT_CONN_DISCONNECTED) {
-            bt_conn_unref(conn);
             return err ? err : -ETIMEDOUT;
         }
     }
     bt_keys_link_key_clear_addr(address);
-    if (conn) {
-        bt_conn_unref(conn);
-    }
     return 0;
 }
 

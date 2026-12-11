@@ -126,6 +126,7 @@ int at_kv_get(const char *namespace, const char *key, uint8_t *type, void **valu
     int size = at_kv_load(namespace, &data);
     size_t pos;
 
+    *value = NULL;
     if (size < 0) {
         return size;
     }
@@ -136,8 +137,28 @@ int at_kv_get(const char *namespace, const char *key, uint8_t *type, void **valu
     }
     *type = entry.type;
     memmove(data, data + pos + sizeof(entry), entry.length);
+    data[entry.length] = '\0';
     *value = data;
     return entry.length;
+}
+
+int at_kv_get_number(const char *namespace, const char *key, uint8_t type, int64_t *value)
+{
+    uint8_t saved_type;
+    void *data;
+    int length = at_kv_get(namespace, key, &saved_type, &data);
+
+    if (length < 0) {
+        return length;
+    }
+
+    const char *text = data;
+    int ret = LFS_ERR_INVAL;
+    if (saved_type == type && length <= AT_KV_I32_TEXT_MAX_LEN && (*text == '-' || (*text >= '0' && *text <= '9'))) {
+        ret = at_kv_parse_number(type, text, value);
+    }
+    free(data);
+    return ret;
 }
 
 int at_kv_parse_number(int type, const char *text, int64_t *value)

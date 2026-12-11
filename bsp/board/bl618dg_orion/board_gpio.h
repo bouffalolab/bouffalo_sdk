@@ -13,6 +13,8 @@ void board_shared_i2c_release(void);
 
 #ifdef BL618DG
 void board_ap_console_gpio_init(void);
+void board_dvp_gpio_init(void);
+void board_sdh_gpio_init(void);
 void board_i2s_gpio_init(void);
 void board_i2s_codec_gpio_init(void);
 #endif

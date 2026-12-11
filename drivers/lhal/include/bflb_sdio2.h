@@ -73,10 +73,18 @@
 #include "bl616_irq.h"
 #define SDIO2_SOFT_RST_INT_SUP (1)
 #define SDIO2_SOFT_RST_IRQ_NUM BL616_IRQ_SDU_SOFT_RST
-#elif defined(BL616CL)
+#elif (defined(BL616CL) || defined(BL602P))
+#if defined(BL602P)
+#include "bl602p_irq.h"
+#else
 #include "bl616cl_irq.h"
+#endif
 #define SDIO2_SOFT_RST_INT_SUP (1)
+#if defined(BL602P)
+#define SDIO2_SOFT_RST_IRQ_NUM BL602P_IRQ_SDU_SOFT_RST
+#else
 #define SDIO2_SOFT_RST_IRQ_NUM BL616CL_IRQ_SDU_SOFT_RST
+#endif
 #else
 // #warning "sdio2 soft reset int not support for this chip"
 #endif

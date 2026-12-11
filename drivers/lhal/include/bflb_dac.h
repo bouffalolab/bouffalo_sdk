@@ -118,6 +118,14 @@ void bflb_dac_set_dma_format(struct bflb_device_s *dev, uint8_t format);
 void bflb_dac_channel_enable(struct bflb_device_s *dev, uint8_t ch);
 
 /**
+ * @brief Enable dac channel to internal.
+ *
+ * @param [in] dev device handle
+ * @param [in] ch channel number
+ */
+void bflb_dac_channel_enable_to_internal(struct bflb_device_s *dev, uint8_t ch);
+
+/**
  * @brief Disable dac channel.
  *
  * @param [in] dev device handle

@@ -1,5 +1,120 @@
 # CHANGELOG
 
+## v2.3.41 — since v2.3.40 (2026-12-01 → 2026-12-11)
+
+### Breaking Changes
+
+- **Display drawing**: the draw-area type is now `display_draw_area_t` instead of `display_area_t`, and it carries a source row stride so a rectangle can be drawn directly from a framebuffer. Applications that call the display, panel or LVGL draw interfaces must rename the type; a zero stride keeps the previous packed transfer. `display_get_info()` additionally reports the row limit and row alignment that strided draws must follow.
+
+### New Features
+
+- **Wi-Fi**
+  - Bridging: the forwarding database can be read as one snapshot of learned and static entries, the dynamic aging timeout is settable in seconds while elapsed entry ages are preserved, and learns rejected at capacity are counted; the demo bridge keeps 256 slots in both address modes and exposes aging and statistics commands
+  - WDS: the group forwarding mask is configurable per interface, forwards LLDP by default and refuses to enable the reserved groups; the host table grows to 256 entries allocated in pages, pages are reused across link resets, and host aging is configured and reported in seconds
+  - Access-point start (`wifi_ap_start -S`) accepts the DHCP pool start as a bare host number or as a full IPv4 address on the access-point subnet, and rejects values that conflict with the access-point address, the IPv4 and DHCP switches or the lease count
+  - 802.11d country adaptation: wl80211 reports the country code learned from the access point, and the Wi-Fi manager applies a supported country automatically, updates the RF configuration for it, restores the previous country when the station disconnects and can be disabled at runtime
+
+- **Thread / 802.15.4**
+  - BL618DG: Thread is supported on the application core, either as a full stack with lmac154 driving the on-chip 802.15.4 radio, with CSL verified on sleepy end devices, or as a radio co-processor that reserves the UART for spinel, which the NCP example builds as by default
+  - Added a host-only OpenThread build (`OT_RCP_HOST`) that runs the stack against a radio co-processor reached over spinel on UART, for hosts without their own 802.15.4 radio such as BL616CL with a BL704L co-processor; the co-processor is reset and probed at start-up, and a hardware reset request probes it again
+  - The 802.15.4 radio and OpenThread alarms are brought up through SYSINIT, and the Thread examples use the board SYSINIT mechanism instead of per-chip board copies
+
+- **Display**
+  - The DSI host derives its PLL and D-PHY timing from the panel's per-lane rate: integer rates from 101 to 1499 Mbit/s are accepted, automatic D-PHY timing covers 115 to 1499 Mbit/s with a 40 MHz crystal and 109 to 1499 Mbit/s with 52 MHz, and a panel can still provide its own timing
+  - Rectangles are drawn from a framebuffer with a row stride over SPI and DBI, one DMA descriptor per row
+
+- **Audio**
+  - Capture gain can be set for the hardware reference slots declared by the board or application, with the range checked before the codec is written; on AVE the ES8388 right-channel ADC PGA serves the reference, and on JY6316 the DAC input mixer attenuation is available on slot 0 in 0 or -6 dB steps
+  - JY6316 playback maps the requested volume percentage through a calibrated curve, and a weak hook lets a board supply its own calibration
+
+- **Boards**
+  - Added the BL616CL Link, Echo and Dock boards with English and Chinese guides and schematics: Link is an Ethernet expansion board with an RMII PHY, microSD, SPI NOR flash and UART1; Echo carries JY6316 audio, a DVP camera connector, 1-bit SDH and a header for an 8-bit DBI Type B display; Dock provides UART1, PWM outputs, GPADC inputs, an I2C EEPROM and IMU, a PDM microphone header and an audio amplifier
+  - BL618DG Orion: added SDH, DVP, I2C and audio GPIO setup and a default two-lane DSI LCD connector with its reset and backlight pins
+
+- **Peripherals**
+  - Added a DAC channel enable call for the internal path, `bflb_dac_channel_enable_to_internal()`, which enables a channel without driving the external pin
+  - LittleFS exposes the mounted filesystem through `lfs_kv_fs()`, so OpenThread, Matter and other hosts can use it directly with their own layout
+
+- **Networking**
+  - lwIP adds `SO_REUSE_RXTOALL_UNICAST_PORT`: unicast datagrams to a shared port are delivered to every socket that enabled the option, so two mDNS stacks can share port 5353 and both receive unicast replies
+
+- **Build**
+  - The boot banner and the application version now report the time of the current build, including incremental builds
+  - Dual-core builds no longer write a defconfig, so the application and network cores can be built in parallel with different PSRAM XIP settings from one checkout
+  - `gettimeofday()` is now a weak symbol, so an application can provide its own implementation
+  - SDK sub-libraries are built with the generator's parallelism instead of a fixed `-j8`
+
+- **Manufacturing**
+  - BL618DG manufacturing firmware adds a Bluetooth-LE-only mode for antenna tests, prepares the RF domain and antenna route before WLAN, Bluetooth, 802.15.4 and CW tests, waits for RF power transitions and reapplies the selected path after PHY reinitialization
+  - Released BL616CL and BL618DG manufacturing images are now produced both with and without autoboot
+
+### Bug Fixes
+
+- **Wi-Fi**
+  - HE trigger-based transmission: critical frames re-copied or split by the aggregation path keep their reserved HE control space, header length and minimum-rate policy, so a retry no longer corrupts the header or falls back to the normal rate table
+  - The supported-channels element now starts a new subband for discontinuous channel sets and is omitted when no channel is enabled
+  - BL618DG PS-PTA: a temporarily blocked sleep check is retried after a bounded wait outside the Wi-Fi window, and a station's broadcast and multicast wait expires after 20 ms without receive progress instead of holding sleep off
+  - wl80211: a failed access-point or monitor start now releases the virtual interface, so a later start or restart no longer asserts; a control-port confirmation that reuses the index of a disconnected station is no longer reported as a connection; and the connection getters return an error instead of asserting when the saved parameters are missing
+  - Frame injection rejects frames longer than the transmit frame buffer instead of overwriting the memory after it, and no longer uses a freed buffer
+  - wl80211: the access-point idle checker and the SA-query timer are no longer allocated per start, stop with the interface, and a station-add confirmation that arrives after the access point has stopped is dropped instead of using the released interface
+  - iperf: stopping a stream while its connection is still being set up no longer leaves a stale connection behind, a session that is still shutting down keeps its slot until it has released its resources, and an incoming connection on a stopped server is aborted
+  - WPA supplicant: operating class 130 is advertised only when the station supports 80+80 MHz, so an 80 MHz 5 GHz association no longer offers unsupported channel combinations
+  - A station status query now returns a full 32-byte SSID instead of truncating it to 31 bytes
+
+- **Linux host driver**
+  - HE capabilities are advertised for station and access point, and HE station receive rates and per-station transmit packets and bytes are reported
+  - Fixed a use-after-free in the transmit drain path, an allocation that could sleep while taken under a spinlock, a missing allocation check when queuing commands, and receive reorder handling that dropped a tail packet on timeout or bypassed the reorder window for ICMP
+
+- **Rate control and aggregation**
+  - Low rates recover after a deep fade, the peer bandwidth is set before rate selection, collapsed aggregates are credited to the transmit rate, the adaptive EDCA setting is honored and empty trial rate lists are guarded
+  - A repushed aggregate notifies its access category again, ADDBA responses with a zero buffer size are rejected, the buffer index is bounds-checked, and the 48-bit BIP IPN and MIC are validated before the receive packet number is updated
+
+- **Bluetooth**
+  - Fixed a controller start-up assertion when Bluetooth is initialized long after boot, a transmit delay after a low-power wake, and a connection restore hang after power-down sleep in a corner case
+  - A2DP Sink accepts valid finite L2CAP flush timeouts and suggests 0xFFFF otherwise, fixing interoperability with sources that request a finite flush timeout; the accepted minimum value is configurable
+  - Bluetooth LE throughput test notifications now use the characteristic value handle, and BR/EDR connects and disconnects no longer disturb an LE throughput session
+  - BL616CL: a 2M PHY connection uses the shorter event limit in both directions, giving the controller time to schedule the next event
+
+- **AT command interface**
+  - Bluetooth GATT tables are reserved before the host starts and SPP passthrough is restored once the host is ready; GATT attributes map to their configured slots, dynamic services are unregistered before their data is freed, and SPP can be disconnected while the BR/EDR link stays available to other profiles
+  - Bluetooth command responses and events now follow the documented formats
+  - A2DP source builds no longer conflict with the HTTP client headers, and A2DP selects PSRAM
+  - The factory country code is applied during Wi-Fi initialization instead of AT start-up
+
+- **Audio**
+  - BL616CL with the ES8388: capture control slots are translated after the 16-bit I2S left/right merge, so the microphone, hardware reference and AEC clients receive the right channel and the reference no longer clips at the default microphone gain
+  - Sirius: the default JY6316 microphone gain is 24 dB instead of the generic 39 dB, which clipped both microphone slots at full speaker volume
+  - JY6311 playback enables the SDIN pad when the DAC is configured, so the speaker and the hardware echo reference are no longer silent
+  - Playback controls are reapplied after I2S transmit starts, so a restart at a preset volume no longer plays at the previous level
+
+- **Low power**
+  - BL618DG low-power firmware: a late power-down wake keeps the full planned BLE receive window, and the radio timestamp is resampled after the BLE core is enabled
+
+- **Boot and recovery**
+  - Default partition tables are kept in RAM, and OTA writes, trial-count updates and persistent rollback are skipped while a temporary table is in use; changes are published only after the flash writes succeed, and table IO errors are retried before an older table is selected
+  - Image ranges, capacities, overlap and erase-sector alignment are validated, image and application-version checks preserve flash IO errors and retry with bounded delays, and each RAM slot is tried at most once per boot
+  - Recovery tolerates three watchdog resets before it feeds the watchdog and waits for ISP on the fourth failed attempt, and the UART-to-ROM ISP path clears its retry record before replying Ready or delaying
+
+- **Peripherals**
+  - BL616CL: when Boot2 has already initialized PSRAM, the Winbond device ID read no longer stalls with PSRAM code copy enabled, because the register-read chain now runs from tightly coupled memory
+  - BL618DG: the ROM API now recognizes chip ID 0x0616D003 instead of failing the version lookup
+
+- **Thread border router**
+  - mDNS frees AAAA host names, answers exact service instances, keeps one entry per subtype and sends nothing for a question without an answer
+  - IPv4 getters are guarded while the infrastructure interface is down; the DNS forwarder, NAT64 and routing-initialization callbacks and the REST handlers run on the OpenThread task instead of the TCP/IP thread, and a REST response or partial request is freed when its connection closes early
+  - Multi-value settings keys store every value, the radio tick extends across its 19.09-hour wrap, the discovery proxy compares labels within their length, and the mDNS transmit buffer is no longer placed in a section the SDK linker scripts do not locate
+
+- **Build**
+  - Fixed builds with wl80211 enabled in the network hub example and in the AT module
+  - Memory tracking can only be selected with the TLSF allocator and backtrace support, and backtrace requires FreeRTOS, so an unsupported combination can no longer be configured
+
+### Improvements
+
+- Updated the BL618DG low-power firmware to v2.5.7 and refreshed the BL616CL and BL618DG RF PHY libraries
+- Thread library updated to openthread 1.8.3 and lmac154 1.8.2
+- Flash programming tooling updated to fw_post_proc v1.4.8
+- The socket offload service and the peer-network library are now maintained in separate repositories and included as submodules, so a source checkout must initialize them
+
 ## v2.3.40 — since v2.3.39 (2026-11-19 → 2026-12-01)
 
 ### Breaking Changes

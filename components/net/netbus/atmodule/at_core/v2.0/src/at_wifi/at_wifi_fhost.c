@@ -211,17 +211,27 @@ int at_wifi_mgmr_sta_mac_set(uint8_t mac[6])
     return wifi_mgmr_sta_mac_set(mac);
 }
 
+int at_wifi_mgmr_check_country_code(const char *code, uint8_t start_channel, uint8_t channel_count)
+{
+    if (wifi_mgmr_check_country_code(code) != 0) {
+        return wifi_country_add_custom(code, channel_count, start_channel, NULL, 0);
+    }
+    return 0;
+}
+
 int at_wifi_mgmr_set_country(const char *code, uint8_t start_channel, uint8_t channel_count)
 {
-    int ret;
+    int ret = at_wifi_mgmr_check_country_code(code, start_channel, channel_count);
 
-    if (wifi_mgmr_check_country_code(code) != 0) {
-        ret = wifi_country_add_custom(code, channel_count, start_channel, NULL, 0);
-        if (ret != 0) {
-            return ret;
-        }
+    if (ret != 0) {
+        return ret;
     }
-    return wifi_mgmr_set_country_code((char *)code);
+    return at_wifi_mgmr_set_country_code(code);
+}
+
+void at_wifi_mgmr_ieee80211d_enable(bool enable)
+{
+    wifi_mgmr_ieee80211d_enable(enable);
 }
 
 int at_wifi_mgmr_state_get(void)

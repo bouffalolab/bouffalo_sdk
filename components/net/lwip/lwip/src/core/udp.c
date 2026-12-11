@@ -69,6 +69,21 @@
 #include <dual_stack_input.h>
 #endif
 
+#if SO_REUSE && SO_REUSE_RXTOALL
+/* A fixed zero-sized pool cannot supply copies for other UDP listeners. */
+#if !MEMP_MEM_MALLOC && (PBUF_POOL_SIZE == 0)
+#define UDP_RXTOALL_PBUF_TYPE PBUF_RAM
+#else
+#define UDP_RXTOALL_PBUF_TYPE PBUF_POOL
+#endif
+
+#ifdef SO_REUSE_RXTOALL_UNICAST_PORT
+#define UDP_RXTOALL_UNICAST(port) ((port) == SO_REUSE_RXTOALL_UNICAST_PORT)
+#else
+#define UDP_RXTOALL_UNICAST(port) 0
+#endif
+#endif
+
 #ifndef UDP_LOCAL_PORT_RANGE_START
 /* From http://www.iana.org/assignments/port-numbers:
    "The Dynamic and/or Private Ports are those from 49152 through 65535" */
@@ -380,8 +395,8 @@ udp_input(struct pbuf *p, struct netif *inp)
       MIB2_STATS_INC(mib2.udpindatagrams);
 #if SO_REUSE && SO_REUSE_RXTOALL
       if (ip_get_option(pcb, SOF_REUSEADDR) &&
-          (broadcast || ip_addr_ismulticast(ip_current_dest_addr()))) {
-        /* pass broadcast- or multicast packets to all multicast pcbs
+          (broadcast || ip_addr_ismulticast(ip_current_dest_addr()) || UDP_RXTOALL_UNICAST(dest))) {
+        /* Pass shared-port packets to all matching PCBs
            if SOF_REUSEADDR is set on the first match */
         struct udp_pcb *mpcb;
         for (mpcb = udp_pcbs; mpcb != NULL; mpcb = mpcb->next) {
@@ -392,7 +407,7 @@ udp_input(struct pbuf *p, struct netif *inp)
               /* pass a copy of the packet to all local matches */
               if (mpcb->recv != NULL) {
                 struct pbuf *q;
-                q = pbuf_clone(PBUF_RAW, PBUF_POOL, p);
+                q = pbuf_clone(PBUF_RAW, UDP_RXTOALL_PBUF_TYPE, p);
                 if (q != NULL) {
                   mpcb->recv(mpcb->recv_arg, mpcb, q, ip_current_src_addr(), src);
                 }

@@ -20,12 +20,15 @@ static struct {
     uint16_t speaker_mask;
     uint16_t playback_mask;
     uint16_t mic_mask;
+    uint16_t ref_mask;
     volatile uint16_t speaker_muted_mask;
+    volatile uint16_t speaker_zero_mask;
     volatile uint16_t mic_muted_mask;
     audio_codec_channel_state_t speaker_state[AUDIO_CODEC_MAX_SLOTS];
     audio_codec_channel_state_t mic_state[AUDIO_CODEC_MAX_SLOTS];
     uint8_t tx_slot_count;
     uint8_t tx_slot_word_bytes;
+    bool capture_lr_swapped;
 } g_controls;
 
 void audio_controls_reset(void)
@@ -53,13 +56,13 @@ uint16_t audio_controls_get_speaker_mask(void)
 
 uint16_t audio_controls_get_speaker_mute_mask(void)
 {
-    return g_controls.speaker_muted_mask;
+    return g_controls.speaker_muted_mask | g_controls.speaker_zero_mask;
 }
 
 bool audio_controls_playback_is_muted(void)
 {
     return g_controls.playback_mask != 0U &&
-           (g_controls.speaker_muted_mask & g_controls.playback_mask) == g_controls.playback_mask;
+           (audio_controls_get_speaker_mute_mask() & g_controls.playback_mask) == g_controls.playback_mask;
 }
 
 /* Speaker and microphone controls operate on the existing engine. */
@@ -154,18 +157,38 @@ static int wave_player_save_mic_gain(uint16_t mask, const float applied[AUDIO_CO
     return result;
 }
 
+/* The swap is its own inverse for codec-to-PCM masks. */
+static uint16_t audio_controls_capture_mask(uint16_t mask, bool lr_swapped)
+{
+    if (!lr_swapped) {
+        return mask;
+    }
+    return (uint16_t)((mask & ~3U) | ((mask & 1U) << 1) | ((mask & 2U) >> 1));
+}
+
 int wave_player_get_mic_channel_caps(uint8_t slot, audio_codec_channel_caps_t *caps)
 {
-    if (caps == NULL || slot >= AUDIO_CODEC_MAX_SLOTS || !(g_controls.mic_mask & (1U << slot))) {
+    if (caps == NULL || slot >= AUDIO_CODEC_MAX_SLOTS ||
+        !((g_controls.mic_mask | g_controls.ref_mask) & (1U << slot))) {
         return -EINVAL;
     }
     if (g_controls.capture == NULL || g_controls.capture->drv == NULL) {
         return -ENODEV;
     }
-    int result = audio_codec_get_mic_channel_caps(g_controls.capture, slot, caps);
+    uint8_t codec_slot = slot;
+    if (g_controls.capture_lr_swapped && slot < 2U) {
+        codec_slot ^= 1U;
+    }
+    int result = audio_codec_get_mic_channel_caps(g_controls.capture, codec_slot, caps);
     if (result != 0) {
         *caps = (audio_codec_channel_caps_t){ 0 };
         return result == -2 ? -ENOTSUP : -EIO;
+    }
+    caps->linked_mask = audio_controls_capture_mask(caps->linked_mask, g_controls.capture_lr_swapped);
+    if (g_controls.ref_mask & (1U << slot)) {
+        caps->controls &= AUDIO_CODEC_CONTROL_GAIN_DB;
+        caps->independent_controls &= AUDIO_CODEC_CONTROL_GAIN_DB;
+        return 0;
     }
     /* Capture consumers implement mute when copying raw DMA samples. */
     caps->controls |= AUDIO_CODEC_CONTROL_MUTE;
@@ -206,7 +229,8 @@ int wave_player_set_mic_channel_volume(uint16_t mask, uint8_t volume)
     if (result != 0 || volume > 100U) {
         return result != 0 ? result : -EINVAL;
     }
-    result = audio_codec_set_mic_channel_volume(g_controls.capture, mask, volume);
+    uint16_t codec_mask = audio_controls_capture_mask(mask, g_controls.capture_lr_swapped);
+    result = audio_codec_set_mic_channel_volume(g_controls.capture, codec_mask, volume);
     result = wave_player_save_volume(g_controls.mic_state, mask, volume, result);
     return result;
 }
@@ -214,14 +238,15 @@ int wave_player_set_mic_channel_volume(uint16_t mask, uint8_t volume)
 int wave_player_set_mic_channel_gain_db(uint16_t mask, float gain_db)
 {
     float applied[AUDIO_CODEC_MAX_SLOTS];
-    int result = wave_player_control_mask(g_controls.capture, g_controls.mic_mask, mask);
+    int result = wave_player_control_mask(g_controls.capture, g_controls.mic_mask | g_controls.ref_mask, mask);
     if (result == 0) {
         result = wave_player_prepare_mic_gain(mask, gain_db, applied);
     }
     if (result != 0) {
         return result;
     }
-    result = audio_codec_set_mic_channel_gain_db(g_controls.capture, mask, gain_db);
+    uint16_t codec_mask = audio_controls_capture_mask(mask, g_controls.capture_lr_swapped);
+    result = audio_codec_set_mic_channel_gain_db(g_controls.capture, codec_mask, gain_db);
     return wave_player_save_mic_gain(mask, applied, result);
 }
 
@@ -249,6 +274,17 @@ int wave_player_set_speaker_channel_volume(uint16_t mask, uint8_t volume)
     }
     result = audio_codec_set_speaker_channel_volume(g_controls.playback, mask, volume);
     result = wave_player_save_volume(g_controls.speaker_state, mask, volume, result);
+    /* The JY6316 AEC reference taps PCM before DAC volume. Silence that PCM
+     * at level zero so the reference follows playback. */
+    if (result == 0 && g_controls.playback->type == AUDIO_CODEC_TYPE_JY6316) {
+        taskENTER_CRITICAL();
+        if (volume == 0U) {
+            g_controls.speaker_zero_mask |= mask;
+        } else {
+            g_controls.speaker_zero_mask &= (uint16_t)~mask;
+        }
+        taskEXIT_CRITICAL();
+    }
     return result;
 }
 
@@ -409,7 +445,8 @@ int audio_controls_init(const audio_controls_config_t *config)
         if (audio_codec_get_channel_masks(config->capture, &capture_mask, &unused_playback_mask) != 0) {
             return -ENODEV;
         }
-        if ((config->mic_mask & ~capture_mask) != 0U) {
+        uint16_t codec_mask = audio_controls_capture_mask(config->mic_mask, config->capture_lr_swapped);
+        if ((codec_mask & ~capture_mask) != 0U) {
             return -EINVAL;
         }
     }
@@ -418,6 +455,8 @@ int audio_controls_init(const audio_controls_config_t *config)
     g_controls.capture = config->capture;
     g_controls.speaker_mask = speaker_mask;
     g_controls.mic_mask = config->mic_mask;
+    g_controls.ref_mask = config->ref_mask;
+    g_controls.capture_lr_swapped = config->capture_lr_swapped;
     audio_controls_set_tx_layout(config->tx_slots, config->tx_slot_bytes);
     if (speaker_mask != 0U) {
         int result = audio_codec_set_speaker_channel_mute(config->playback, speaker_mask, false);
@@ -704,6 +743,6 @@ static int cmd_audio_channel(int argc, char **argv)
 SHELL_CMD_EXPORT_ALIAS(cmd_speaker_vol, speaker_vol, "set speaker volume percent [slot_mask]");
 SHELL_CMD_EXPORT_ALIAS(cmd_speaker_mute, speaker_mute, "set speaker mute (0/1) [slot_mask]");
 SHELL_CMD_EXPORT_ALIAS(cmd_mic_vol, mic_vol, "set microphone digital volume percent [slot_mask]");
-SHELL_CMD_EXPORT_ALIAS(cmd_mic_gain_db, mic_gain_db, "set microphone analog gain in dB [slot_mask]");
+SHELL_CMD_EXPORT_ALIAS(cmd_mic_gain_db, mic_gain_db, "set capture gain in dB [slot_mask]");
 SHELL_CMD_EXPORT_ALIAS(cmd_mic_mute, mic_mute, "set microphone mute (0/1) [slot_mask]");
 SHELL_CMD_EXPORT_ALIAS(cmd_audio_channel, audio_channel, "show channel capabilities and confirmed state");

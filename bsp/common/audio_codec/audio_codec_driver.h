@@ -30,6 +30,7 @@ typedef struct audio_codec_driver {
     int (*set_mic_channel_mute)(audio_codec_dev_t *dev, uint16_t slot_mask, bool mute);
     int (*set_speaker_channel_volume)(audio_codec_dev_t *dev, uint16_t slot_mask, int volume_percent);
     int (*set_speaker_channel_mute)(audio_codec_dev_t *dev, uint16_t slot_mask, bool mute);
+    int (*sync_playback_controls)(audio_codec_dev_t *dev);
 } audio_codec_driver_t;
 
 

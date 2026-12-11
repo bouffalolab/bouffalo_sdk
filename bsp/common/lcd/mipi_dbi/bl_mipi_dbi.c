@@ -23,7 +23,7 @@
 #define LCD_DBI_DMA_LLI_NUM (DBI_DBI_DATA_SIZE_MAX / 4 / 4064 + 1)
 
 /* clock frequency limit */
-#if (defined(BL616CL) || defined(BL618DG))
+#if (defined(BL616CL) || defined(BL602P) || defined(BL618DG))
 /* Bus clock: 160M */
 #if (LCD_DBI_WORK_MODE == 3) /* typeB */
 #define LCD_DBI_CLOCK_LIMIT (54 * 1000 * 1000)
@@ -178,7 +178,7 @@ int lcd_dbi_init(lcd_dbi_init_t *dbi_parra)
             return ret;
         }
     }
-#if defined(BL616CL)
+#if defined(BL616CL) || defined(BL602P)
     dma_mgr_caps_t caps;
     if (dma_mgr_get_caps(dbi_dma_hd, &caps) == 0 && caps.max_burst_bytes >= 32) {
         /* Use INCR8 only when the allocated channel supports 32-byte bursts. */

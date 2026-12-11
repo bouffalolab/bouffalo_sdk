@@ -1,4 +1,11 @@
 # Changes
+## 2026-12-11
+1. [ble_tp_cli] Fix the characteristic value handle used to send and receive throughput test Notifications.
+
+## 2026-12-02
+1. [L2CAP] Fix an A2DP Sink interoperability issue by accepting valid finite BR/EDR L2CAP Flush Timeout values in the default Sink configuration. Other roles default to `0xFFFF` and suggest that value in an `Unacceptable Parameters` response to finite timeout requests. The patch is enabled by default under `BFLB_BREDR_PATCH_L2CAP_FLUSH_TIMEOUT`.
+2. [ble_tp_cli] Restrict throughput CLI connection and disconnection callbacks to LE links. This preserves active BLE throughput sessions and statistics when a BR/EDR link connects or disconnects and prevents misleading LE-formatted disconnect logs for BR/EDR links.
+
 ## 2026-11-30
 1. [A2DP] Add the a2dp_role CLI command to select Source or Sink at runtime. Disable and re-enable Bluetooth to select a different role.
 2. [A2DP] Default the L2CAP TX MTU to 672 bytes whenever A2DP is enabled.

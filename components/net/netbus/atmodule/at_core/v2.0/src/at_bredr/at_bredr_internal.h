@@ -29,6 +29,7 @@ int at_bredr_spp_passthrough_start(int argc, const char **argv);
 #endif
 
 #if defined(CONFIG_ATMODULE_BT_A2DP)
+bool at_bredr_a2dp_connect_pending(void);
 int at_bredr_a2dp_deinit(bool wait_for_acl);
 int at_bredr_a2dp_query_role(int argc, const char **argv);
 int at_bredr_a2dp_setup_role(int argc, const char **argv);

@@ -2680,15 +2680,22 @@ static JY6311_InitModETypeDef __attribute__((unused)) audio_codec_jy6311_get_ini
     return JY6311_INIT_MOD_NONE;
 }
 
-static int __attribute__((unused)) audio_codec_jy6311_apply_runtime_state(audio_codec_dev_t *dev,
-                                                                        const audio_codec_cfg_t *cfg)
+static int audio_codec_jy6311_sync_playback_controls(audio_codec_dev_t *dev)
+{
+    if (dev == NULL || dev->i2c == NULL) {
+        return -1;
+    }
+
+    uint8_t volume = g_jy6311_ctx.dac_muted ? 0x00 : g_jy6311_ctx.dac_volume_reg;
+    return audio_codec_i2c_write_reg8(dev->i2c, dev->i2c_addr, DAC_DVC_CTRL, volume) == 0 ? 0 : -1;
+}
+
+static int audio_codec_jy6311_apply_runtime_state(audio_codec_dev_t *dev, const audio_codec_cfg_t *cfg)
 {
     if (dev == NULL || dev->i2c == NULL || cfg == NULL) {
         return -1;
     }
-    if (cfg->enable_dac &&
-        audio_codec_i2c_write_reg8(dev->i2c, dev->i2c_addr, DAC_DVC_CTRL,
-                                  g_jy6311_ctx.dac_muted ? 0x00 : g_jy6311_ctx.dac_volume_reg) != 0) {
+    if (cfg->enable_dac && audio_codec_jy6311_sync_playback_controls(dev) != 0) {
         return -1;
     }
     if (cfg->enable_adc &&
@@ -2738,6 +2745,10 @@ static int audio_codec_jy6311_configure(audio_codec_dev_t *dev, const audio_code
      * failures across this serialized configuration without changing them. */
     g_jy6311_ctx.transfer_failed = false;
     int result = jy6311_init(dev->i2c_addr, audio_codec_jy6311_get_init_mod(&active));
+    if (active.enable_dac) {
+        /* SDIN may still be disabled after an MCU reset with the codec powered. */
+        __JY6311_I2S_SDIN_Pad_En(dev->i2c_addr);
+    }
     result |= jy6311_i2s_cfg(dev->i2c_addr, &i2s);
     result |= jy6311_sysclk_cfg(dev->i2c_addr, &clock);
     if (active.enable_dac) {
@@ -3071,6 +3082,7 @@ const audio_codec_driver_t audio_codec_jy6311_driver = {
     .set_speaker_channel_mute = audio_codec_jy6311_set_speaker_channel_mute,
     .set_mic_channel_volume = audio_codec_jy6311_set_mic_channel_volume,
     .set_sample_rate = audio_codec_jy6311_set_sample_rate,
+    .sync_playback_controls = audio_codec_jy6311_sync_playback_controls,
     .calc_mclk_hz = audio_codec_jy6311_calc_mclk_hz,
     .type = AUDIO_CODEC_TYPE_JY6311,
     .i2c_addrs_num = (uint8_t)JY6311_ARRAY_SIZE(jy6311_addrs),

@@ -4,7 +4,7 @@
 
 #if defined(BL602) || defined(BL702) || defined(BL702L)
 #define BFLB_EF_CTRL_BASE ((uint32_t)0x40007000)
-#elif defined(BL616) || defined(BL616CL)  
+#elif defined(BL616) || (defined(BL616CL) || defined(BL602P))  
 #define BFLB_EF_CTRL_BASE ((uint32_t)0x20056000)
 #elif  defined(BL618DG)
 #define BFLB_EF_CTRL_BASE ((uint32_t)0x2000C000)
@@ -12,7 +12,7 @@
 
 #define EF_CTRL_EFUSE_CTRL_PROTECT (0xbf << 8)
 #define EF_CTRL_OP_MODE_AUTO 0
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
 #define EF_CTRL_PARA_DFT 1
 #define EF_CTRL_EFUSE_CYCLE_PROTECT (0xbf << 24)
 #else
@@ -39,7 +39,7 @@
 #define EF_CTRL_EFUSE_R0_SIZE 256
 #define EF_CTRL_EFUSE_R1_SIZE 256
 #endif
-#elif defined(BL616CL)
+#elif (defined(BL616CL) || defined(BL602P))
 #define EF_CTRL_EFUSE_R0_SIZE 128
 #else
 #define EF_CTRL_EFUSE_R0_SIZE 128
@@ -53,7 +53,7 @@ extern void bflb_efuse_switch_cpu_clock_save(void);
 extern void bflb_efuse_switch_cpu_clock_restore(void);
 #endif
 
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
 extern void AON_LDO18_IO_Switch_Efuse(uint8_t enable);
 #define bflb_power_on_efuse()  AON_LDO18_IO_Switch_Efuse(1)
 #define bflb_power_off_efuse() AON_LDO18_IO_Switch_Efuse(0)
@@ -138,7 +138,7 @@ __UNUSED static int ATTR_TCM_SECTION bflb_ef_ctrl_update_para(struct bflb_device
 #ifdef romapi_bflb_ef_ctrl_update_para
     return bflb_ef_ctrl_update_para(dev);
 #else
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
     bflb_ef_ctrl_para_t para = {
         .pd_1st = 0x03,  /*!< stable */
         .pd_cs_s = 0x30, /*!< >500ns */
@@ -677,7 +677,7 @@ int ATTR_TCM_SECTION bflb_ef_ctrl_set_para(bflb_ef_ctrl_para_t *para)
 *******************************************************************************/
 void ATTR_TCM_SECTION bflb_ef_ctrl_write_direct(struct bflb_device_s *dev, uint32_t offset, uint32_t *pword, uint32_t count, uint8_t program)
 {
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
     uint32_t ldoLevel = 0;
     uint32_t reg_val = getreg32(0x2000F81C);
     ldoLevel = (reg_val >> 12) & 0xf;

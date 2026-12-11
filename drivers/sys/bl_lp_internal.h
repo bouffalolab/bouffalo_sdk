@@ -8,6 +8,8 @@
 #include "bl616_lp_internal.h"
 #elif defined(BL616CL)
 #include "bl616cl_lp_internal.h"
+#elif defined(BL602P)
+#include "bl602p_lp_internal.h"
 #elif defined(BL618DG)
 #include "bl618dg_lp_internal.h"
 #endif

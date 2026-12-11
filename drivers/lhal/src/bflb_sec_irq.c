@@ -60,17 +60,29 @@ struct bflb_sec_irq_callback {
 #define BFLB_SEC_ENG_IRQ_SRC_CDET_ID1                  BL616_IRQ_SEC_ENG_ID1_CDET
 #define BFLB_SEC_ENG_IRQ_SRC_CDET_ID0                  BL616_IRQ_SEC_ENG_ID0_CDET
 
-#elif defined(BL616CL)
+#elif (defined(BL616CL) || defined(BL602P))
 /* BL616CL */
+#if defined(BL602P)
+#include "bl602p_irq.h"
+#include "bl602p_memorymap.h"
+#else
 #include "bl616cl_irq.h"
 #include "bl616cl_memorymap.h"
+#endif
 
 #define BFLB_SEC_ENG_BASE                              SEC_ENG_BASE
 #define BFLB_SEC_ENG_IRQ_MODE_ID_SPLIT                 1
+#if defined(BL602P)
+#define BFLB_SEC_ENG_IRQ_SRC_SHA_AES_TRNG_PKA_GMAC_ID1 BL602P_IRQ_SEC_ENG_ID1_SHA_AES_TRNG_PKA_GMAC
+#define BFLB_SEC_ENG_IRQ_SRC_SHA_AES_TRNG_PKA_GMAC_ID0 BL602P_IRQ_SEC_ENG_ID0_SHA_AES_TRNG_PKA_GMAC
+#define BFLB_SEC_ENG_IRQ_SRC_CDET_ID1                  BL602P_IRQ_SEC_ENG_ID1_CDET
+#define BFLB_SEC_ENG_IRQ_SRC_CDET_ID0                  BL602P_IRQ_SEC_ENG_ID0_CDET
+#else
 #define BFLB_SEC_ENG_IRQ_SRC_SHA_AES_TRNG_PKA_GMAC_ID1 BL616CL_IRQ_SEC_ENG_ID1_SHA_AES_TRNG_PKA_GMAC
 #define BFLB_SEC_ENG_IRQ_SRC_SHA_AES_TRNG_PKA_GMAC_ID0 BL616CL_IRQ_SEC_ENG_ID0_SHA_AES_TRNG_PKA_GMAC
 #define BFLB_SEC_ENG_IRQ_SRC_CDET_ID1                  BL616CL_IRQ_SEC_ENG_ID1_CDET
 #define BFLB_SEC_ENG_IRQ_SRC_CDET_ID0                  BL616CL_IRQ_SEC_ENG_ID0_CDET
+#endif
 
 #elif defined(BL618DG)
 /* BL618DG */

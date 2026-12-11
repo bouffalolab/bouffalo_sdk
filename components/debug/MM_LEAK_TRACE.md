@@ -25,6 +25,10 @@
 - `CONFIG_BACKTRACE`
 - `CONFIG_MM_ENABLE_TRACKING`
 
+`CONFIG_BACKTRACE` 依赖 `CONFIG_FREERTOS`；`CONFIG_MM_ENABLE_TRACKING` 依赖
+`CONFIG_BACKTRACE` 和 `CONFIG_MEM_TLSF_EN`，并在 `CONFIG_MEM_HEAP5_EN` 开启时
+不可用；依赖由 Kconfig 自动管理，不需要手动拼配置组合。
+
 运行时通过 shell 命令启动：
 
 ```text

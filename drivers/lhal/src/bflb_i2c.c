@@ -10,7 +10,7 @@
         (field)[3] = (uint8_t)((value) >> 24); \
     } while (0)
 
-#if !defined(BL616CL)
+#if !(defined(BL616CL) || defined(BL602P))
 __UNUSED static void bflb_i2c_addr_config(struct bflb_device_s *dev, uint16_t slaveaddr, uint8_t *subaddr,
                                           uint8_t subaddr_size, bool is_addr_10bit)
 {
@@ -275,7 +275,7 @@ static inline void bflb_i2c_disable(struct bflb_device_s *dev)
     regval |= I2C_CR_I2C_END_CLR;
     regval |= I2C_CR_I2C_NAK_CLR;
     regval |= I2C_CR_I2C_ARB_CLR;
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
     regval |= I2C_CR_I2C_M_TO_CLR;
     regval |= I2C_CR_I2C_RES_CLR;
     putreg32(regval, reg_base + I2C_INT_STS_OFFSET);
@@ -468,7 +468,7 @@ __UNUSED static int bflb_i2c_read_bytes(struct bflb_device_s *dev, uint8_t *data
     return 0;
 }
 
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
 __UNUSED static int bflb_i2c_write_bytes_restart(struct bflb_device_s *dev, uint8_t *data, uint32_t len)
 {
     uint32_t reg_base;
@@ -791,7 +791,7 @@ void bflb_i2c_init(struct bflb_device_s *dev, uint32_t frequency)
 
     regval |= (I2C_CR_I2C_END_MASK | I2C_CR_I2C_TXF_MASK | I2C_CR_I2C_RXF_MASK | I2C_CR_I2C_NAK_MASK |
                I2C_CR_I2C_ARB_MASK | I2C_CR_I2C_FER_MASK);
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
     regval |= I2C_CR_I2C_M_TO_INT_MASK;
     regval |= I2C_CR_RES_MASK;
 #endif
@@ -818,7 +818,7 @@ void bflb_i2c_deinit(struct bflb_device_s *dev)
 
     regval |= (I2C_CR_I2C_END_MASK | I2C_CR_I2C_TXF_MASK | I2C_CR_I2C_RXF_MASK | I2C_CR_I2C_NAK_MASK |
                I2C_CR_I2C_ARB_MASK | I2C_CR_I2C_FER_MASK);
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
     regval |= I2C_CR_I2C_M_TO_INT_MASK;
     regval |= I2C_CR_RES_MASK;
 #endif
@@ -872,7 +872,7 @@ int bflb_i2c_transfer(struct bflb_device_s *dev, struct bflb_i2c_msg_s *msgs, in
 #else
     int ret = 0;
 
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
     if (count > 0) {
         if ((count > 2) && ((msgs[2].flags & I2C_M_RESTART) == 0)) {
             return -EINVAL;
@@ -1039,7 +1039,7 @@ void bflb_i2c_int_clear(struct bflb_device_s *dev, uint32_t int_clear)
 
     reg_base = dev->reg_base;
     regval = getreg32(reg_base + I2C_INT_STS_OFFSET);
-#if !defined(BL616CL)
+#if !(defined(BL616CL) || defined(BL602P))
     regval |= (int_clear & I2C_INTCLR_ALL) << 16;
     putreg32(regval, reg_base + I2C_INT_STS_OFFSET);
 #else
@@ -1150,7 +1150,7 @@ int bflb_i2c_feature_control(struct bflb_device_s *dev, int cmd, size_t arg)
             timing->stop_phase2 = (regval & I2C_CR_I2C_PRD_P_PH_2_MASK) >> I2C_CR_I2C_PRD_P_PH_2_SHIFT;
             timing->stop_phase3 = (regval & I2C_CR_I2C_PRD_P_PH_3_MASK) >> I2C_CR_I2C_PRD_P_PH_3_SHIFT;
             break;
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
         case I2C_CMD_SET_TIMEOUT_VALUE:
             regval = getreg32(reg_base + I2C_FIFO_CONFIG_0_OFFSET);
             regval &= ~I2C_CR_I2C_M_TO_POP_VALUE_MASK;

@@ -198,6 +198,8 @@ struct fhost_iperf_stream
     #endif
     /// Param pointer for NET IPERF AL
     void *arg;
+    /// TCP client PCB, also owned while the connection is still pending.
+    struct tcp_pcb *client_pcb;
     /// TCP/UDP report
     struct iperf_report report;
 };

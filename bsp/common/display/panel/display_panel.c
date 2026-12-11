@@ -73,14 +73,14 @@ int display_panel_deinit(display_panel_t *panel)
         return ret;
     }
     if (panel->io) {
-        int r = display_io_deinit(panel->io);
+        ret = display_io_deinit(panel->io);
 
-        if (r) {
-            return ret ? ret : r; /* the endpoint is still attached: stay initialized so deinit can be retried */
+        if (ret) {
+            return ret; /* The endpoint is still attached, so deinit can be retried. */
         }
     }
     panel->initialized = false;
-    return ret;
+    return 0;
 }
 
 int display_panel_get_info(display_panel_t *panel, display_panel_info_t *info)
@@ -233,14 +233,10 @@ int display_panel_hw_reset(display_panel_t *panel, uint16_t low_ms, uint16_t wai
 }
 
 /**
- * @brief Validate a draw request: state, area bounds, alignment and buffer length.
- *
- * @retval 0 valid
- * @retval -EINVAL invalid argument, area or length
- * @retval -ENOTSUP not a GRAM panel
- * @retval -EPIPE panel is OFF
+ * @brief Validate the area and source buffer, then send only the visible pixels.
  */
-static int panel_draw_check(const display_panel_t *panel, const display_area_t *area, const void *pixels, size_t len)
+static int panel_draw(display_panel_t *panel, const display_draw_area_t *area, const void *pixels, size_t len,
+                      display_done_cb_t cb, void *ctx)
 {
     const display_panel_info_t *info;
     uint8_t xa, ya;
@@ -268,27 +264,35 @@ static int panel_draw_check(const display_panel_t *panel, const display_area_t *
     if (area->x % xa || area->w % xa || area->y % ya || area->h % ya) {
         return -EINVAL;
     }
-    if (len != (size_t)area->w * area->h * display_format_bytes(info->format)) {
+    uint32_t row_bytes = area->w * (uint32_t)display_format_bytes(info->format);
+    if (!row_bytes || area->h > UINT32_MAX / row_bytes) {
         return -EINVAL;
     }
-    return 0;
+    uint32_t payload_bytes = row_bytes * area->h;
+    uint32_t stride = area->src_stride_bytes;
+    if (stride) {
+        /* Check the final visible row without overflowing when calculating its offset. */
+        if (stride < row_bytes || len < row_bytes || (size_t)(area->h - 1) > (len - row_bytes) / stride ||
+            len - 1 > UINTPTR_MAX - (uintptr_t)pixels) {
+            return -EINVAL;
+        }
+    } else if (len != payload_bytes) {
+        return -EINVAL;
+    }
+
+    return panel->ops->draw(panel, area, pixels, payload_bytes, cb, ctx);
 }
 
-int display_panel_draw(display_panel_t *panel, const display_area_t *area, const void *pixels, size_t len)
+int display_panel_draw(display_panel_t *panel, const display_draw_area_t *area, const void *pixels, size_t len)
 {
-    int ret = panel_draw_check(panel, area, pixels, len);
-
-    return ret ? ret : panel->ops->draw(panel, area, pixels, len, NULL, NULL);
+    return panel_draw(panel, area, pixels, len, NULL, NULL);
 }
 
-int display_panel_draw_async(display_panel_t *panel, const display_area_t *area, const void *pixels, size_t len,
+int display_panel_draw_async(display_panel_t *panel, const display_draw_area_t *area, const void *pixels, size_t len,
                              display_done_cb_t cb, void *ctx)
 {
-    int ret;
-
     if (!cb) {
         return -EINVAL;
     }
-    ret = panel_draw_check(panel, area, pixels, len);
-    return ret ? ret : panel->ops->draw(panel, area, pixels, len, cb, ctx);
+    return panel_draw(panel, area, pixels, len, cb, ctx);
 }

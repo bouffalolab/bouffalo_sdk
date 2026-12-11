@@ -24,7 +24,7 @@ target_sources(app PRIVATE
 if("${CHIP}" STREQUAL "bl616")
 target_sources(app PRIVATE rv32i_xtheade_lz4.S)
 endif()
-if("${CHIP}" STREQUAL "bl616cl")
+if(("${CHIP}" STREQUAL "bl616cl" OR "${CHIP}" STREQUAL "bl602p"))
 target_sources(app PRIVATE rv32i_xtheade_lz4.S)
 endif()
 if("${CHIP}" STREQUAL "bl618dg")
@@ -78,6 +78,8 @@ endif()
 
 if((${CHIP} STREQUAL "bl616cl"))
     sdk_add_compile_definitions(-DCHIP_BL616CL)
+elseif("${CHIP}" STREQUAL "bl602p")
+    sdk_add_compile_definitions(-DCHIP_BL602P)
 endif()
 
 if((${CHIP} STREQUAL "bl618dg"))

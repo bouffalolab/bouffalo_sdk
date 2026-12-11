@@ -83,14 +83,21 @@ typedef struct {
 
 /**
  * @brief One "command + data" transaction on the wire.
+ *
+ * A nonzero @ref stride selects a strided pixel transfer, including for one row or when the stride
+ * equals @ref row_bytes. The stride must be at least @ref row_bytes. @ref tx points to the first visible
+ * pixel, and @ref len is a multiple of @ref row_bytes. Each row contains whole pixels in the endpoint
+ * format. The endpoint capabilities report the alignment of @ref tx, @ref row_bytes and @ref stride.
  */
 typedef struct {
-    uint32_t cmd;      /**< DCS command, or DISPLAY_IO_NO_CMD */
-    const void *tx;    /**< Parameters or pixels to write */
-    void *rx;          /**< Read buffer, DISPLAY_IO_MSG_READ only */
-    uint32_t len;      /**< Number of bytes */
-    uint16_t flags;    /**< DISPLAY_IO_MSG_* */
-    uint16_t delay_ms; /**< Delay after this message; not allowed on an asynchronous pixel message */
+    uint32_t cmd;       /**< DCS command, or DISPLAY_IO_NO_CMD */
+    const void *tx;     /**< Parameters or pixels to write */
+    void *rx;           /**< Read buffer, DISPLAY_IO_MSG_READ only */
+    uint32_t len;       /**< Payload bytes, excluding source row padding */
+    uint16_t flags;     /**< DISPLAY_IO_MSG_* */
+    uint16_t delay_ms;  /**< Delay after this message; not allowed on an asynchronous pixel message */
+    uint32_t row_bytes; /**< Visible bytes per row for a strided pixel transfer, otherwise 0 */
+    uint32_t stride;    /**< Source row step in bytes for a strided pixel transfer, otherwise 0 */
 } display_io_msg_t;
 
 /**
@@ -115,6 +122,9 @@ typedef struct {
                                    address only: the DBI reads 32-bit words, but the logical length need not be a
                                    multiple of 4, the controller counts the valid pixels and each transfer starts
                                    with a clean FIFO */
+    uint8_t strided_row_align;      /**< Byte alignment of the visible row size and stride, 0 when unsupported */
+    uint16_t max_strided_rows;      /**< Maximum rows in one strided pixel transfer, 0 when unsupported */
+    uint32_t max_strided_row_bytes; /**< Maximum visible bytes per row in a strided pixel transfer, 0 when unsupported */
 } display_io_caps_t;
 
 /**

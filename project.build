@@ -54,21 +54,21 @@ cmake_definition+= -DCROSS_COMPILE=$(CROSS_COMPILE)
 
 $(BUILD_DIR): Makefile cmake_cache
 	$(LIBRARY_BUILD)
-	$(MAKE) -C "$(BUILD_DIR)" pre_build
-	$(MAKE) -C "$(BUILD_DIR)" -j8
-	$(MAKE) -C "$(BUILD_DIR)" post_build
-	$(MAKE) -C "$(BUILD_DIR)" combine
+	$(CMAKE) --build "$(BUILD_DIR)" --parallel --target pre_build
+	$(CMAKE) --build "$(BUILD_DIR)" --parallel
+	$(CMAKE) --build "$(BUILD_DIR)" --parallel --target post_build
+	$(CMAKE) --build "$(BUILD_DIR)" --parallel --target combine
 
 cmake_cache_ninja: config
 	$(LIBRARY_CMAKE_CACHE)
 	-$(CMAKE) -E remove "$(BUILD_DIR)/CMakeCache.txt"
-	-$(CMAKE) -E remove_directory "$(BUILD_DIR)/CMakeFiles"
+	$(CMAKE) -DBUILD_DIR="$(BUILD_DIR)" -P "$(BL_SDK_BASE)/cmake/switch_clean_build_target.cmake"
 	$(CMAKE) -S . -B "$(BUILD_DIR)" -G Ninja $(cmake_definition)
 
 cmake_cache: config
 	$(LIBRARY_CMAKE_CACHE)
 	-$(CMAKE) -E remove "$(BUILD_DIR)/CMakeCache.txt"
-	-$(CMAKE) -E remove_directory "$(BUILD_DIR)/CMakeFiles"
+	$(CMAKE) -DBUILD_DIR="$(BUILD_DIR)" -P "$(BL_SDK_BASE)/cmake/switch_clean_build_target.cmake"
 	$(CMAKE) -S . -B "$(BUILD_DIR)" -G $(cmake_generator) $(cmake_definition)
 
 $(BUILD_DIR)/generated:
@@ -112,7 +112,7 @@ puncover:
 	$(command_puncover)
 
 size:
-	$(MAKE) -C "$(BUILD_DIR)" size_report
+	$(CMAKE) --build "$(BUILD_DIR)" --parallel --target size_report
 
 .PHONY: $(BUILD_DIR) clean clean-build ninja flash ram whole efuse puncover size \
         config-info savedefconfig

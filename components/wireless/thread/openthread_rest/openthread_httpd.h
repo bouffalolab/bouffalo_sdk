@@ -99,9 +99,8 @@ typedef enum {
     http_resp_state_none = -1,
 } http_resp_state_t;
 
-typedef void (* http_continue_func_t)(void *connection);
-
-bool openthread_rest_request(void *connection, http_method_type_t method, http_accept_type_t accept_type, char *uri, char *body, http_continue_func_t continue_func);
+/* Runs on the OpenThread task; returns the malloc'd response text, or NULL. */
+char * openthread_rest_request(http_method_type_t method, http_accept_type_t accept_type, char *uri, char *body);
 char * openthread_rest_construct_resp(http_accept_type_t accept_type, http_resp_state_t resp_state, char * body);
 err_t http_setup_file(void * connection, http_accept_type_t accept_type, http_resp_state_t resp_state, char * body);
 err_t http_init_error_file(void *hs, http_resp_state_t resp_state);

@@ -41,6 +41,11 @@ void uart_isr(int irq, void *arg)
 void ot_uart_init(void *uart)
 {
     uart_handle = (struct bflb_device_s *)uart;
+    /* flush stale bytes latched before init, aligning with the shell console sequence */
+    bflb_uart_feature_control(uart_handle, UART_CMD_CLR_RX_FIFO, 0);
+    /* rx timeout so frames shorter than the rx fifo threshold (e.g. the 6-byte
+     * spinel reset handshake) are delivered instead of waiting for the threshold */
+    bflb_uart_feature_control(uart_handle, UART_CMD_SET_RTO_VALUE, 0x80);
     bflb_uart_rxint_mask(uart_handle, false);
     bflb_irq_attach(uart_handle->irq_num, uart_isr, NULL);
     bflb_irq_enable(uart_handle->irq_num);

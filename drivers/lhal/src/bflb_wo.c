@@ -31,7 +31,7 @@ void bflb_wo_pin_init(struct bflb_device_s *dev, uint8_t pin, uint8_t mode)
 
 void bflb_wo_set_clk_div(struct bflb_device_s *dev, uint16_t clk_div)
 {
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
     uint32_t reg_base;
     uint32_t regval;
     uint32_t div_max;
@@ -72,7 +72,7 @@ void bflb_wo_init(struct bflb_device_s *dev, struct bflb_wo_cfg_s *cfg)
     regval &= ~GLB_CR_GPIO_TX_EN;
     putreg32(regval, reg_base + GLB_GPIO_CFG142_OFFSET);
 
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
     /* config divider */
     regval = getreg32(reg_base + GLB_GPIO_CFG145_OFFSET);
     regval &= ~GLB_CR_IO_TOG_CNT_DIV_VAL_MASK;
@@ -357,7 +357,7 @@ void bflb_wo_uart_init(struct bflb_device_s *dev, uint32_t baudrate, uint8_t pin
     cfg.code0_first_level = 1;
     cfg.code1_first_level = 1;
     cfg.idle_level = 1;
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
     cfg.fifo_threshold = 8;
 #else
     cfg.fifo_threshold = 64;

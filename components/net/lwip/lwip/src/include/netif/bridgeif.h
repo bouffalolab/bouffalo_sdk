@@ -99,6 +99,20 @@ err_t bridgeif_remove_port(struct netif *bridgeif, struct netif *portif);
 err_t bridgeif_deinit(struct netif *bridgeif);
 /* Clear learned entries; static forwarding/filter entries are preserved. */
 err_t bridgeif_fdb_flush(struct netif *bridgeif);
+/* Hold the TCP/IP core lock to keep the bridge alive. Aging and capacity stats cover dynamic entries. */
+typedef struct {
+  u16_t used, allocated, capacity, age_s;
+  u32_t full, oom;
+} bridgeif_fdb_stats_t;
+typedef struct {
+  struct eth_addr addr;
+  bridgeif_portmask_t ports;
+  u16_t age;
+  u8_t is_static;
+} bridgeif_fdb_row_t;
+/* Under the core lock, scan dynamic and static slots once and return the number of rows copied. */
+err_t bridgeif_fdb_snapshot(struct netif *bridgeif, bridgeif_fdb_row_t *rows, size_t max, size_t *count);
+err_t bridgeif_fdb_manage(struct netif *bridgeif, u16_t new_age_s, bridgeif_fdb_stats_t *stats);
 err_t bridgeif_has_port(struct netif *bridgeif, struct netif *portif);
 err_t bridgeif_fdb_add(struct netif *bridgeif, const struct eth_addr *addr, bridgeif_portmask_t ports);
 err_t bridgeif_fdb_remove(struct netif *bridgeif, const struct eth_addr *addr);
@@ -116,6 +130,10 @@ void*               bridgeif_fdb_init(u16_t max_fdb_entries);
 void                bridgeif_fdb_clear(void *fdb_ptr);
 void                bridgeif_fdb_deinit(void *fdb_ptr);
 err_t               bridgeif_fdb_get_slot(void *fdb_ptr, u16_t idx, struct eth_addr *addr, u8_t *port, u16_t *age);
+/* Backend for bridgeif_fdb_manage(). Hold the TCP/IP core lock and pass a valid
+ * dynamic table and stats buffer. A zero timeout reads stats. A nonzero timeout
+ * recomputes remaining lifetimes before reporting stats. */
+err_t               bridgeif_fdb_manage_dynamic(void *fdb_ptr, u16_t new_age_s, bridgeif_fdb_stats_t *stats);
 
 #if BRIDGEIF_PORT_NETIFS_OUTPUT_DIRECT
 #ifndef BRIDGEIF_DECL_PROTECT

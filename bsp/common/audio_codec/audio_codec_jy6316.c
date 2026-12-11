@@ -16,6 +16,9 @@
 #include "audio_codec_internal.h"
 #include "audio_codec_jy6311.h"
 
+#define JY6316_REF_MASK 0x01U
+#define JY6316_MIC_MASK 0x0cU
+
 typedef struct {
     audio_codec_dev_t jy6311;
     struct bflb_device_s *i2c;
@@ -24,6 +27,7 @@ typedef struct {
     uint8_t jy6166_addr;
     uint8_t record_volume_percent[2];
     uint8_t mic_gain_code[2];
+    bool ref_attenuated;
     bool dac_muted;
     bool initialized;
 } audio_codec_jy6316_ctx_t;
@@ -31,6 +35,17 @@ typedef struct {
 static audio_codec_jy6316_ctx_t g_jy6316_ctx;
 
 static const float jy6316_gain_steps_db[] = { 0, 6, 9, 12, 15, 18, 21, 24, 27, 30, 33, 36, 39, 42 };
+static const float jy6316_ref_gain_steps_db[] = { -6.0f, 0.0f };
+
+static int audio_codec_jy6316_update_tx_mixer(struct bflb_device_s *i2c, uint8_t mask, uint8_t value)
+{
+    uint8_t old;
+    if (audio_codec_i2c_read_reg8(i2c, JY6316_JY6311_I2C_ADDR, I2S_TXM_CTRL, &old) != 0) {
+        return -1;
+    }
+    uint8_t updated = (old & ~mask) | (value & mask);
+    return updated == old ? 0 : audio_codec_i2c_write_reg8(i2c, JY6316_JY6311_I2C_ADDR, I2S_TXM_CTRL, updated);
+}
 
 static int audio_codec_jy6316_probe(struct bflb_device_s *i2c, uint8_t addr)
 {
@@ -71,6 +86,7 @@ static int audio_codec_jy6316_init(audio_codec_dev_t *dev, const audio_codec_cfg
     if (!g_jy6316_ctx.initialized) {
         memset(g_jy6316_ctx.record_volume_percent, 100, sizeof(g_jy6316_ctx.record_volume_percent));
         memset(g_jy6316_ctx.mic_gain_code, 10, sizeof(g_jy6316_ctx.mic_gain_code));
+        g_jy6316_ctx.ref_attenuated = false;
         g_jy6316_ctx.dac_muted = false;
     }
 
@@ -115,8 +131,9 @@ static int audio_codec_jy6316_init(audio_codec_dev_t *dev, const audio_codec_cfg
 
     if (cfg->enable_adc) {
         /* Slot 0 supplies the DAC reference; JY6166 microphones use slots 2/3. */
-        if (jy6311_update_bits(JY6316_JY6311_I2C_ADDR, I2S_TXM_CTRL,
-                              TX_MIXL_SRC_Msk, TX_MIXL_SRC_DAC_DI_Msk) != 0) {
+        uint8_t ref_gain = g_jy6316_ctx.ref_attenuated ? TX_MIXL_GAIN_DAC_DI_Msk : 0;
+        if (audio_codec_jy6316_update_tx_mixer(dev->i2c, TX_MIXL_SRC_Msk | TX_MIXL_GAIN_DAC_DI_Msk,
+                                              TX_MIXL_SRC_DAC_DI_Msk | ref_gain) != 0) {
             return -1;
         }
         if (audio_codec_jy6166_init_adc(dev->i2c, JY6316_JY6166_I2C_ADDR, cfg, &jy6166_tdm_cfg,
@@ -139,6 +156,15 @@ static int audio_codec_jy6316_init(audio_codec_dev_t *dev, const audio_codec_cfg
     return 0;
 }
 
+static int audio_codec_jy6316_sync_playback_controls(audio_codec_dev_t *dev)
+{
+    if (dev == NULL || !g_jy6316_ctx.initialized) {
+        return -1;
+    }
+
+    return audio_codec_jy6311_driver.sync_playback_controls(&g_jy6316_ctx.jy6311);
+}
+
 static int audio_codec_jy6316_set_mute(audio_codec_dev_t *dev, bool mute)
 {
     if (dev == NULL || dev->i2c == NULL || audio_codec_jy6311_driver.set_speaker_channel_mute == NULL) {
@@ -152,10 +178,32 @@ static int audio_codec_jy6316_set_mute(audio_codec_dev_t *dev, bool mute)
     return ret;
 }
 
+__attribute__((weak)) const audio_codec_jy6316_volume_curve_t *audio_codec_jy6316_speaker_volume_curve(void)
+{
+    static const audio_codec_jy6316_volume_curve_t curve = {
+        .codec_percent = { 58, 62, 65, 69, 74 },
+    };
+    return &curve;
+}
+
 static int audio_codec_jy6316_set_volume(audio_codec_dev_t *dev, int volume_percent)
 {
-    if (dev == NULL || dev->i2c == NULL || audio_codec_jy6311_driver.set_speaker_channel_volume == NULL) {
+    if (dev == NULL || dev->i2c == NULL || volume_percent < 0 || volume_percent > 100 ||
+        audio_codec_jy6311_driver.set_speaker_channel_volume == NULL) {
         return -1;
+    }
+
+    const audio_codec_jy6316_volume_curve_t *curve = audio_codec_jy6316_speaker_volume_curve();
+    if (curve != NULL && volume_percent > 0) {
+        int upper = (volume_percent + 24) / 25;
+        int lower_level = upper == 1 ? 1 : (upper - 1) * 25;
+        int width = upper * 25 - lower_level;
+        int lower_value = curve->codec_percent[upper - 1];
+        int upper_value = curve->codec_percent[upper];
+        if (lower_value < 1 || upper_value < lower_value || upper_value > 100) {
+            return -1;
+        }
+        volume_percent = lower_value + ((upper_value - lower_value) * (volume_percent - lower_level) + width / 2) / width;
     }
 
     return audio_codec_jy6311_driver.set_speaker_channel_volume(&g_jy6316_ctx.jy6311, 0x01, volume_percent);
@@ -166,7 +214,7 @@ static int audio_codec_jy6316_set_mic_channel_volume(audio_codec_dev_t *dev, uin
     if (dev == NULL || dev->i2c == NULL || slot_mask == 0 || volume_percent < 0 || volume_percent > 100) {
         return -1;
     }
-    if ((slot_mask & ~0x0cU) != 0) {
+    if ((slot_mask & ~JY6316_MIC_MASK) != 0) {
         return -2;
     }
 
@@ -186,12 +234,30 @@ static int audio_codec_jy6316_set_mic_channel_volume(audio_codec_dev_t *dev, uin
 
 static int audio_codec_jy6316_set_mic_channel_gain_db(audio_codec_dev_t *dev, uint16_t slot_mask, float gain_db)
 {
-    int step = audio_codec_gain_step_index(jy6316_gain_steps_db, 14, gain_db);
-    if (dev == NULL || dev->i2c == NULL || slot_mask == 0 || step < 0) {
+    if (dev == NULL || dev->i2c == NULL || slot_mask == 0) {
         return -1;
     }
-    if ((slot_mask & ~0x0cU) != 0) {
+    if ((slot_mask & ~(JY6316_MIC_MASK | JY6316_REF_MASK)) != 0) {
         return -2;
+    }
+    int mic_step = 0;
+    if ((slot_mask & JY6316_MIC_MASK) != 0) {
+        mic_step = audio_codec_gain_step_index(jy6316_gain_steps_db, 14, gain_db);
+        if (mic_step < 0) {
+            return -1;
+        }
+    }
+    if ((slot_mask & JY6316_REF_MASK) != 0) {
+        int ref_step = audio_codec_gain_step_index(jy6316_ref_gain_steps_db, 2, gain_db);
+        if (ref_step < 0) {
+            return -1;
+        }
+        bool attenuated = ref_step == 0;
+        if (audio_codec_jy6316_update_tx_mixer(dev->i2c, TX_MIXL_GAIN_DAC_DI_Msk,
+                                              attenuated ? TX_MIXL_GAIN_DAC_DI_Msk : 0) != 0) {
+            return -1;
+        }
+        g_jy6316_ctx.ref_attenuated = attenuated;
     }
     for (uint8_t channel = 0; channel < 2; channel++) {
         if ((slot_mask & (1U << (channel + 2))) != 0) {
@@ -199,7 +265,7 @@ static int audio_codec_jy6316_set_mic_channel_gain_db(audio_codec_dev_t *dev, ui
                 0) {
                 return -1;
             }
-            g_jy6316_ctx.mic_gain_code[channel] = step == 0 ? 0 : (uint8_t)(step + 1);
+            g_jy6316_ctx.mic_gain_code[channel] = mic_step == 0 ? 0 : (uint8_t)(mic_step + 1);
         }
     }
     return 0;
@@ -301,12 +367,19 @@ static int audio_codec_jy6316_get_mic_channel_caps(audio_codec_dev_t *dev, uint8
     static const audio_codec_channel_caps_t native = {
         .controls = AUDIO_CODEC_CONTROL_VOLUME | AUDIO_CODEC_CONTROL_GAIN_DB,
         .independent_controls = AUDIO_CODEC_CONTROL_VOLUME | AUDIO_CODEC_CONTROL_GAIN_DB,
-        .linked_mask = 0x0c,
+        .linked_mask = JY6316_MIC_MASK,
         .gain_steps_db = jy6316_gain_steps_db,
         .gain_step_count = 14,
     };
-    static const audio_codec_channel_caps_t reference = { 0 };
-    return audio_codec_native_caps(0x0f, slot, slot < 2 ? &reference : &native, caps);
+    static const audio_codec_channel_caps_t reference = {
+        .controls = AUDIO_CODEC_CONTROL_GAIN_DB,
+        .independent_controls = AUDIO_CODEC_CONTROL_GAIN_DB,
+        .gain_steps_db = jy6316_ref_gain_steps_db,
+        .gain_step_count = 2,
+    };
+    static const audio_codec_channel_caps_t unused = { 0 };
+    const audio_codec_channel_caps_t *slot_caps = slot == 0 ? &reference : (slot == 1 ? &unused : &native);
+    return audio_codec_native_caps(0x0f, slot, slot_caps, caps);
 }
 
 static int audio_codec_jy6316_get_speaker_channel_caps(audio_codec_dev_t *dev, uint8_t slot,
@@ -344,6 +417,7 @@ const audio_codec_driver_t audio_codec_jy6316_driver = {
     .probe = audio_codec_jy6316_probe,
     .init = audio_codec_jy6316_init,
     .set_sample_rate = audio_codec_jy6316_set_sample_rate,
+    .sync_playback_controls = audio_codec_jy6316_sync_playback_controls,
     .calc_mclk_hz = audio_codec_jy6316_calc_mclk_hz,
     .type = AUDIO_CODEC_TYPE_JY6316,
     .i2c_addrs_num = (uint8_t)(sizeof(jy6316_addrs) / sizeof(jy6316_addrs[0])),

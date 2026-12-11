@@ -84,6 +84,20 @@ void boot2_wdt_set_value(uint16_t wdt_timeout);
 void boot2_wdt_feed(void);
 void boot2_wdt_disable(void);
 
+#if defined(BL616) || defined(BL616CL) || defined(BL618DG)
+#define BFLB_BOOT2_RECOVERY_RETRY
+#endif
+#define BFLB_BOOT2_RECOVERY_MAX_RESETS  3
+/* RSV3[31:20] is reserved for recovery; neither GPIO keep flag is valid. */
+#define BFLB_BOOT2_RECOVERY_FLAG        0x5A000000U
+#define BFLB_BOOT2_RECOVERY_FLAG_MASK   0xFF000000U
+#define BFLB_BOOT2_RECOVERY_COUNT_MASK  0x00F00000U
+#define BFLB_BOOT2_RECOVERY_COUNT_SHIFT 20U
+#define BFLB_BOOT2_RECOVERY_RECORD_MASK 0xFFF00000U
+void boot2_recovery_init(void);
+void boot2_recovery_enter(void);
+void boot2_recovery_clear(void);
+
 void bflb_sp_boot2_printf(const char *format, ...);
 
 extern struct bflb_device_s *boot2_wdg;

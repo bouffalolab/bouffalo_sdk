@@ -58,6 +58,11 @@ bool utils_al_parse_long(const char *text, long min, long max, long *value)
     if (!text || !text[0] || !value || min > max)
         return false;
 
+    /* strict digit format: reject leading '+', '-', or whitespace
+     * (strtol would silently accept them); all callers use min >= 0 */
+    if (text[0] < '0' || text[0] > '9')
+        return false;
+
     errno = 0;
     parsed = strtol(text, &end, 10);
     if (errno == ERANGE || end == text || *end != '\0' ||
@@ -361,7 +366,7 @@ void cmd_tg(int argc, char **argv) {
             strcat(str, " ");
         }
     }
-    //fhost_printf("tg cmd：%s\n", str);
+    //fhost_printf("tg cmd: %s\n", str);
 
     char *token, *next = str;
 
@@ -567,7 +572,7 @@ void cmd_fhost_ping(int argc, char **argv)
             strcat(str, " ");
         }
     }
-    fhost_printf("ping cmd：%s\n", str);
+    fhost_printf("ping cmd: %s\n", str);
 
     char *token, *next = str;
     uint32_t rip = 0, ret;
@@ -845,11 +850,13 @@ static void wifi_mgmr_ap_start_usage(const char *command)
     printf("  -t: maximum station inactivity in seconds\r\n");
     printf("  -h: hidden SSID, 0=disabled (default), 1=enabled\r\n");
     printf("  -i: AP isolation, 0=disabled (default), 1=enabled\r\n");
-    printf("  -g: configure AP IPv4, 0=disabled, 1=enabled (default)\r\n");
-    printf("  -d: DHCP server, 0=disabled, 1=enabled (default)\r\n");
-    printf("  -I: AP IPv4 address; subnet mask is fixed to 255.255.255.0\r\n");
-    printf("  -S: DHCP pool start host number\r\n");
-    printf("  -L: DHCP pool lease count\r\n");
+    printf("  -g: configure AP IPv4, 0=disabled, 1=enabled (default); -g 0 rejects -I/-d 1\r\n");
+    printf("  -d: DHCP server, 0=disabled, 1=enabled (default); needs -g 1\r\n");
+    printf("  -I: AP IPv4 address; optional, default 192.168.4.1/24; host part 1~254; mask fixed /24\r\n");
+    printf("  -S: DHCP pool start; bare host number 2~253, or full X.X.X.X (host part 2~253,\r\n");
+    printf("      same /24 subnet as -I); omitted or conflicting with AP addr -> auto pool;\r\n");
+    printf("      requires DHCP on (-g 1 -d 1)\r\n");
+    printf("  -L: DHCP pool lease count, 2~100 (default 100); requires DHCP on (-g 1 -d 1)\r\n");
     printf("  -n: beacon interval in TU; 0 selects the default 100 TU\r\n");
     printf("  -w: disable WMM, 0=keep enabled (default), 1=disable\r\n");
     printf("      disabling WMM also disables HT/VHT/HE and forces 20MHz\r\n");
@@ -858,12 +865,148 @@ static void wifi_mgmr_ap_start_usage(const char *command)
     printf("  -T: Transition Disable bitmap, 0=disabled (default)\r\n");
 }
 
+/* Validate strict four-octet X.X.X.X format; fill quad[0..3] and return 0
+ * on success, -1 on invalid input */
+static int wifi_mgmr_ap_ipv4_parse(const char *s, int quad[4])
+{
+    int a, b, c, d;
+    char junk;
+
+    if (strlen(s) > 15 ||
+        s[strspn(s, "0123456789.")] != '\0' ||
+        sscanf(s, "%d.%d.%d.%d%c", &a, &b, &c, &d, &junk) != 4 ||
+        a < 0 || a > 255 || b < 0 || b > 255 ||
+        c < 0 || c > 255 || d < 0 || d > 255)
+        return -1;
+    quad[0] = a; quad[1] = b; quad[2] = c; quad[3] = d;
+    return 0;
+}
+
+/* When -S is omitted (or discarded): check which side of the AP address can
+ * hold L entries, prefer the left side, place the pool right next to it */
+static int wifi_mgmr_ap_auto_pool(wifi_mgmr_ap_params_t *config)
+{
+    uint32_t ap = ntohl(config->ap_ipaddr);
+    int H = ap & 0xFF;                         /* AP host number, 1~254 */
+    int L = config->limit;                     /* already validated as 2~100 */
+    int left  = H - 2;                         /* capacity of left side [2, H-1] */
+    int right = 254 - H;                       /* capacity of right side [H+1, 254] */
+
+    if (left < 0)
+        left = 0;
+    if (left >= L)
+        config->start = H - L;                 /* [H-L, H-1] */
+    else if (right >= L)
+        config->start = H + 1;                 /* [H+1, H+L] */
+    else {
+        printf("no room for pool of %d around AP addr .%d\r\n", L, H);
+        return -1;
+    }
+    /* print the auto-pool placement so the user can verify it */
+    printf("DHCP auto pool: %u.%u.%u.%d ~ %u.%u.%u.%d\r\n",
+           (ap >> 24) & 0xFF, (ap >> 16) & 0xFF, (ap >> 8) & 0xFF, config->start,
+           (ap >> 24) & 0xFF, (ap >> 16) & 0xFF, (ap >> 8) & 0xFF,
+           config->start + L - 1);
+    return 0;
+}
+/* Validate -S "<host>" (bare number, 2~253) or -S "X.X.X.X" (host part
+ * 2~253, /24 subnet of -I) against the AP IPv4 (-I).
+ * Caller must have set config->limit (2~100) and config->ap_ipaddr
+ * before calling (guaranteed by wifi_mgmr_ap_start_cmd).
+ * Check order: -S validity (host part 2~253) first, THEN pool-end
+ * overflow (S + limit - 1 > 254) -- both BEFORE the AP-address coverage
+ * test -- so e.g. -S 192.168.4.0 under default AP .1, or a pool that
+ * both covers the AP addr and overflows 254, are outright errors, not
+ * auto-pool triggers.
+ * Returns  0 on success (config->start filled),
+ *          1 when the pool would contain the AP address: caller discards
+ *            the user -S and falls back to auto pool (message printed;
+ *            -L is unaffected),
+ *         -1 on failure (message already printed). */
+static int wifi_mgmr_ap_dhcp_pool_parse(const char *pool_start_arg,wifi_mgmr_ap_params_t *config)
+{
+    int quad[4];
+    uint32_t quad_host, ap;
+    int ap_host, s_host;
+
+    ap = ntohl(config->ap_ipaddr);
+    ap_host = (int)(ap & 0xFF);
+
+    if (strchr(pool_start_arg, '.') == NULL) {
+        /* Form 1: bare host number, strict decimal 2~253 */
+        long v;
+        if (!utils_al_parse_long(pool_start_arg, 2, 253, &v)) {
+            printf("Invalid -S \"%s\": expected host number 2~253 or "
+                   "X.X.X.X (host part 2~253)\r\n", pool_start_arg);
+            return -1;
+        }
+        s_host = (int)v;
+    } else {
+        /* Form 2: X.X.X.X, strict decimal (leading-zero octet stays
+         * decimal: "...010" is 10, not octal 8) */
+        if (wifi_mgmr_ap_ipv4_parse(pool_start_arg, quad) != 0) {
+            printf("Invalid -S \"%s\": expected host number 2~253 or "
+                   "X.X.X.X (host part 2~253)\r\n", pool_start_arg);
+            return -1;
+        }
+
+        /* /24: first three octets must match -I (both network byte order) */
+        quad_host = ((uint32_t)quad[0] << 24) | ((uint32_t)quad[1] << 16) |
+                    ((uint32_t)quad[2] << 8)  | (uint32_t)quad[3];
+        if ((quad_host ^ ap) & 0xFFFFFF00UL) {
+            /* Print the actual AP subnet so the mismatch is obvious even
+             * when the user only passed -S (no -I) */
+            printf("Pool %s is not in AP subnet %u.%u.%u.0/24 "
+                   "(AP addr %u.%u.%u.%u)\r\n",
+                   pool_start_arg,
+                   (ap >> 24) & 0xFF, (ap >> 16) & 0xFF, (ap >> 8) & 0xFF,
+                   (ap >> 24) & 0xFF, (ap >> 16) & 0xFF, (ap >> 8) & 0xFF,
+                   ap & 0xFF);
+            return -1;
+        }
+
+        /* ① -S validity first: host part 0 (network address, e.g.
+         * 192.168.4.0) or 255 (broadcast) is an outright error */
+        if (quad[3] < 2 || quad[3] > 253) {
+            printf("Invalid -S \"%s\": host part must be 2~253\r\n",
+                   pool_start_arg);
+            return -1;
+        }
+        s_host = quad[3];
+    }
+
+    /* ② Pool end overflow (S + limit - 1 > 254) is an outright error and
+     * has priority over the AP-address coverage auto-pool fallback below:
+     * an overflowing pool is rejected, never silently replaced by the
+     * auto pool */
+    if (s_host + config->limit - 1 > 254) {
+        printf("DHCP pool range error: %d..%d (host numbers 2..254)\r\n",
+               s_host, s_host + config->limit - 1);
+        return -1;
+    }
+
+    /* ③ Pool [S, S+limit-1] covering the AP address -> return 1; caller
+     * discards -S and falls back to auto pool (-L is unaffected) */
+    if (s_host <= ap_host && s_host + config->limit - 1 >= ap_host) {
+        printf("Pool %s covers AP addr .%d, discard -S and enable auto pool\r\n",
+               pool_start_arg, ap_host);
+        return 1;
+    }
+
+    config->start = s_host;
+    return 0;
+}
+
 void wifi_mgmr_ap_start_cmd(int argc, char **argv)
 {
     getopt_env_t getopt_env;
     int opt;
     int ret;
     long value;
+    char *pool_start_arg = NULL;
+    int limit_given = 0;
+    int ipaddr_given = 0;
+    int dhcpd_given = 0;
     wifi_mgmr_ap_params_t config;
 
     if (argc < 2) {
@@ -928,24 +1071,51 @@ void wifi_mgmr_ap_start_cmd(int argc, char **argv)
 	    config.isolation = (uint32_t)atoi(getopt_env.optarg);
 	    break;
 	case 'g':
-	    config.use_ipcfg = atoi(getopt_env.optarg);
+	    if (!getopt_env.optarg || !utils_al_parse_long(getopt_env.optarg, 0, 1, &value)) {
+	        printf("Invalid -g: expected 0 or 1\r\n");
+	        goto _ERROUT;
+	    }
+	    config.use_ipcfg = value != 0;
 	    break;
 	case 'd':
-	    config.use_dhcpd = atoi(getopt_env.optarg);
+	    if (!getopt_env.optarg || !utils_al_parse_long(getopt_env.optarg, 0, 1, &value)) {
+	        printf("Invalid -d: expected 0 or 1\r\n");
+	        goto _ERROUT;
+	    }
+	    config.use_dhcpd = value != 0;
+	    dhcpd_given = 1;
 	    break;
-	case 'I':
-	    config.ap_ipaddr = inet_addr(getopt_env.optarg);
-	    config.ap_mask = inet_addr("255.255.255.0");
-            if((config.ap_ipaddr & 0xff000000)  != 0x01000000)
-                printf("ap mode ipaddr is not x.x.x.1 \r\n");
-	    break;
-
+	case 'I': {
+        int quad[4];
+        if (!getopt_env.optarg ||
+            wifi_mgmr_ap_ipv4_parse(getopt_env.optarg, quad) != 0 ||
+            quad[3] < 1 || quad[3] > 254) {
+            printf("Invalid -I \"%s\": expected X.X.X.X, host part 1~254\r\n",
+                getopt_env.optarg ? getopt_env.optarg : "");
+            goto _ERROUT;
+        }
+        config.ap_ipaddr = htonl(((uint32_t)quad[0] << 24) |
+                                 ((uint32_t)quad[1] << 16) |
+                                 ((uint32_t)quad[2] << 8)  |
+                                 (uint32_t)quad[3]);
+        config.ap_mask   = inet_addr("255.255.255.0");
+        ipaddr_given = 1;
+        break;
+    }
     case 'S':
-	    config.start = atoi(getopt_env.optarg);
-	    break;
+        if (!getopt_env.optarg)
+            goto _ERROUT;
+        pool_start_arg = getopt_env.optarg;   /* keep raw text; validate after -I is parsed too */
+        break;
 
 	case 'L':
-	    config.limit = atoi(getopt_env.optarg);
+	    if (!getopt_env.optarg || !utils_al_parse_long(getopt_env.optarg, 2, 100, &value)) {
+	        printf("Invalid -L \"%s\": pool length must be 2~100\r\n",
+	            getopt_env.optarg ? getopt_env.optarg : "");
+	        goto _ERROUT;
+	    }
+	    config.limit = (int)value;
+        limit_given = 1;
 	    break;
 
     case 'n':
@@ -988,8 +1158,35 @@ void wifi_mgmr_ap_start_cmd(int argc, char **argv)
         }
     }
 
-    if (config.ssid == NULL) {
+
+
+    if (config.ssid == NULL || config.ssid[0] == '\0') {
+        printf("Invalid SSID: -s <ssid> must not be empty\r\n");
         goto _ERROUT;
+    }
+
+
+    /* -g 0: start the AP without any IPv4 and force DHCP off. An explicit
+     * -I (configures IPv4, opposite of -g 0's intent) or -d 1 is treated
+     * as a conflict and rejected */
+    if (!config.use_ipcfg) {
+        if (ipaddr_given) {
+            printf("-g 0 conflicts with -I: AP starts without IPv4\r\n");
+            goto _ERROUT;
+        }
+        if (dhcpd_given && config.use_dhcpd) {
+            printf("-g 0 conflicts with -d 1: no IPv4, no DHCP\r\n");
+            goto _ERROUT;
+        }
+        config.use_dhcpd = false;   /* -d not given explicitly: force off along with -g 0 */
+    }
+
+    /* -I is optional: when omitted but an IP or DHCP is needed, default to
+     * 192.168.4.1/24; not set when both -g and -d are 0 */
+    if ((config.use_ipcfg || config.use_dhcpd) && !ipaddr_given) {
+        config.ap_ipaddr = inet_addr("192.168.4.1");
+        config.ap_mask   = inet_addr("255.255.255.0");
+        printf("-I omitted: AP addr defaults to 192.168.4.1/24\r\n");
     }
 
     if (config.akm != NULL && config.key != NULL &&
@@ -998,10 +1195,46 @@ void wifi_mgmr_ap_start_cmd(int argc, char **argv)
         goto _ERROUT;
     }
 
+    /* DHCP off -> -S/-L are rejected: DHCP actually starts only when both
+     * -g (use_ipcfg) and -d (use_dhcpd) are 1 */
+    if (!(config.use_ipcfg && config.use_dhcpd) &&
+        (pool_start_arg != NULL || limit_given)) {
+        printf("-S/-L require DHCP enabled (-g 1 -d 1)\r\n");
+        goto _ERROUT;
+    }
+
+    if (config.use_ipcfg && config.use_dhcpd) {
+        /* ① -L: already parsed as strict decimal 2~100; default 100 when
+         * omitted. limit must be decided first, since later -S validation
+         * and auto pool both depend on it */
+        if (!limit_given)
+            config.limit = 100;
+
+        /* ② -S: validate only if given; validity/subnet errors still fail,
+         * while pool covering the AP address (parse returns 1) just
+         * discards -S; -L is unaffected either way */
+        if (pool_start_arg != NULL) {
+            ret = wifi_mgmr_ap_dhcp_pool_parse(pool_start_arg, &config);
+            if (ret < 0)
+                goto _ERROUT;
+            if (ret == 1)
+                pool_start_arg = NULL;
+        }
+
+        /* ③ -S omitted or discarded -> auto pool (whichever side of -I
+         * fits, left side preferred when both fit) */
+        if (pool_start_arg == NULL &&
+            wifi_mgmr_ap_auto_pool(&config) != 0)
+            goto _ERROUT;
+
+    }
+
+    /* Deferred-cal debug: AP start uses FULL IQ at channel switch, not MM_RF_CAL. */
+  
     ret = wifi_mgmr_ap_start(&config);
     if (ret) {
         printf("\r\nwifi_ap_start failed, ret=%d\r\n", ret);
-    }
+    } 
 
     return;
 

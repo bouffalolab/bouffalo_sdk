@@ -36,6 +36,13 @@ include(${BL_SDK_BASE}/cmake/toolchain.cmake)
 include(${BL_SDK_BASE}/cmake/extension.cmake)
 include(${BL_SDK_BASE}/cmake/compiler_flags.cmake)
 
+# Regenerate the build metadata for every configure run. The make wrapper
+# re-runs configure before each build, so incremental builds report the
+# current build time without rebuilding the whole project.
+include(${BL_SDK_BASE}/cmake/build_info.cmake)
+set(BFLB_BUILD_INFO_HEADER "${CMAKE_BINARY_DIR}/generated/bflb_build_info.h")
+bflb_generate_build_info("${BFLB_BUILD_INFO_HEADER}")
+
 enable_language(C CXX ASM)
 
 add_subdirectory(${BL_SDK_BASE} ${build_dir})

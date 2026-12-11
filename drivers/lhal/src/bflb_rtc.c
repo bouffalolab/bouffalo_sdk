@@ -13,8 +13,12 @@
 #elif defined(BL616)
 #include "bl616_hbn.h"
 #define BFLB_RTC_BASE 0x2000F000
-#elif defined(BL616CL)
+#elif (defined(BL616CL) || defined(BL602P))
+#if defined(BL602P)
+#include "bl602p_hbn.h"
+#else
 #include "bl616cl_hbn.h"
+#endif
 #define BFLB_RTC_BASE 0x2000F000
 #elif  defined(BL618DG)
 #include "bl618dg_hbn.h"
@@ -101,7 +105,7 @@ void bflb_rtc_set_time(struct bflb_device_s *dev, uint64_t time)
     rtc_cnt = getreg32(reg_base + HBN_RTC_TIME_H_OFFSET);
     rtc_cnt <<= 32;
     rtc_cnt |= getreg32(reg_base + HBN_RTC_TIME_L_OFFSET);
-#elif defined(BL616CL)
+#elif (defined(BL616CL) || defined(BL602P))
     rtc_cnt = getreg32(reg_base + HBN_RTC_TIME_H_OFFSET) & 0xffff;
     rtc_cnt <<= 32;
     rtc_cnt |= getreg32(reg_base + HBN_RTC_TIME_L_OFFSET);
@@ -118,7 +122,7 @@ void bflb_rtc_set_time(struct bflb_device_s *dev, uint64_t time)
 #if defined(BL618DG)
     putreg32((uint32_t)rtc_cnt, reg_base + HBN_TIME_L_OFFSET);
     putreg32((uint32_t)(rtc_cnt >> 32), reg_base + HBN_TIME_H_OFFSET);
-#elif defined(BL616CL)
+#elif (defined(BL616CL) || defined(BL602P))
     putreg32((uint32_t)rtc_cnt, reg_base + HBN_TIME_L_OFFSET);
     putreg32((uint32_t)(rtc_cnt >> 32) & 0xffff, reg_base + HBN_TIME_H_OFFSET);
 #else
@@ -156,7 +160,7 @@ uint64_t bflb_rtc_get_time(struct bflb_device_s *dev)
 #if defined(BL618DG)
     time_l = getreg32(reg_base + HBN_RTC_TIME_L_OFFSET);
     time_h = getreg32(reg_base + HBN_RTC_TIME_H_OFFSET);
-#elif defined(BL616CL)
+#elif (defined(BL616CL) || defined(BL602P))
     time_l = getreg32(reg_base + HBN_RTC_TIME_L_OFFSET);
     time_h = getreg32(reg_base + HBN_RTC_TIME_H_OFFSET) & 0xffff;
 #else
@@ -396,7 +400,7 @@ static time_t __mktime(struct bflb_tm *tp)
 #define BL_RTC_COUNTER_TO_MS(CNT) ((uint64_t)(CNT)*1000 / 32768) // ((CNT)*(1024-16-8)/32768)
 #if defined(BL618DG)
 #define BL_RTC_MAX_COUNTER        UINT64_MAX
-#elif defined(BL616CL)
+#elif (defined(BL616CL) || defined(BL602P))
 #define BL_RTC_MAX_COUNTER        (0x0000FFFFFFFFFFFFllu)
 #else
 #define BL_RTC_MAX_COUNTER        (0x000000FFFFFFFFFFllu)

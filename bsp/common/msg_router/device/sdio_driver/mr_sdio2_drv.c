@@ -12,6 +12,8 @@
 #include "bl616_glb.h"
 #elif defined(BL616CL)
 #include "bl616cl_glb.h"
+#elif defined(BL602P)
+#include "bl602p_glb.h"
 #endif
 
 #include "board.h"
@@ -65,7 +67,7 @@ static void sdio2_hw_prepare(void)
     GLB_Config_SDIO_Host_Reset_System(0);
     GLB_Config_SDIO_Host_Reset_SDU(1);
     GLB_Config_SDIO_Host_Interrupt_CPU(1);
-#elif defined(BL616CL)
+#elif (defined(BL616CL) || defined(BL602P))
     GLB_PER_Clock_UnGate(GLB_AHB_CLOCK_SDU);
     GLB_Config_SDIO_Host_Reset_System(0);
     GLB_Config_SDIO_Host_Reset_SDU(1);

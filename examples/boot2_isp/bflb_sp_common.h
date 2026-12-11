@@ -38,6 +38,8 @@
 
 #include "stdint.h"
 
+int bflb_sp_boot2_erase_range_aligned(uint32_t address, uint32_t length);
+
 #ifndef BFLB_SP_FAULT_INJECTION_ENABLE
 #define BFLB_SP_FAULT_INJECTION_ENABLE 0
 #endif

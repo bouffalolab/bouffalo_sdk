@@ -3,14 +3,12 @@
 #include <FreeRTOS.h>
 #include <semphr.h>
 
-#include <lmac154.h>
-
 #include <openthread_port.h>
 #include <openthread/tasklet.h>
-#include <ot_radio_trx.h>
 
 static SemaphoreHandle_t            ot_extLock          = NULL;
 static TaskHandle_t                 ot_taskHandle       = NULL;
+static otInstance *                 ot_instance         = NULL;
 
 uint32_t otrEnterCrit(void)
 {
@@ -61,6 +59,12 @@ void otSysEventSignalPending(void)
 
 void otrNotifyEvent(ot_system_event_t sevent)
 {
+    // A UART interrupt can come before otrStart() creates the task; its bytes stay buffered
+    // and the next event delivers them.
+    if (ot_taskHandle == NULL) {
+        return;
+    }
+
     if (xPortIsInsideInterrupt()) {
         BaseType_t xHigherPriorityTaskWoken = pdFALSE;
         xTaskNotifyFromISR(ot_taskHandle, (uint32_t)sevent, eSetBits, &xHigherPriorityTaskWoken);
@@ -85,13 +89,14 @@ void otTaskletsSignalPending(otInstance *aInstance)
 
 otInstance *otrGetInstance()
 {
-    return ot_radio_ctx.instance;
+    return ot_instance;
 }
 
 void otrStackInit(void)
 {
-    ot_radio_ctx.instance = otInstanceInitSingle();
-    assert(ot_radio_ctx.instance);
+    ot_instance = otInstanceInitSingle();
+    assert(ot_instance);
+    ot_radioSetInstance(ot_instance);
 }
 
 static void otrStackTask(void *p_arg)
@@ -106,7 +111,7 @@ static void otrStackTask(void *p_arg)
         ot_radioInit();
         otrStackInit();
 
-        otrInitUser(ot_radio_ctx.instance);
+        otrInitUser(ot_instance);
     );
 
     while (true)
@@ -115,18 +120,19 @@ static void otrStackTask(void *p_arg)
         xTaskNotifyWait(0, 0xFFFFFFFF, (uint32_t *)&sevent, portMAX_DELAY);
 
         OT_THREAD_SAFE (
-            otTaskletsProcess(ot_radio_ctx.instance);
+            otTaskletsProcess(ot_instance);
             ot_alarmTask(sevent);
             ot_radioTask(sevent);
             ot_serialProcess(sevent);
             otbr_event_process(sevent);
             otrAppProcess(sevent);
-            otbr_netif_process(ot_radio_ctx.instance);
+            otbr_netif_process(ot_instance);
         );
     }
 
-    otInstanceFinalize(ot_radio_ctx.instance);
-    ot_radio_ctx.instance = NULL;
+    otInstanceFinalize(ot_instance);
+    ot_radioSetInstance(NULL);
+    ot_instance = NULL;
 
     vTaskDelete(NULL);
 }

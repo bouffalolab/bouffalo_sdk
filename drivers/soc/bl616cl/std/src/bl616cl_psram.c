@@ -181,7 +181,7 @@ BL_Err_Type ATTR_TCM_SECTION PSram_Ctrl_Set_Output_Delay(PSRAM_ID_Type PSRAM_ID,
  * @return None
  *
 *******************************************************************************/
-static void PSram_Ctrl_Request(PSRAM_ID_Type PSRAM_ID)
+static void ATTR_TCM_SECTION PSram_Ctrl_Request(PSRAM_ID_Type PSRAM_ID)
 {
     uint32_t tmpVal = 0;
     uint32_t psram_base = PSRAM_CTRL_BASE + (0x1000 * PSRAM_ID);
@@ -209,7 +209,7 @@ static void PSram_Ctrl_Request(PSRAM_ID_Type PSRAM_ID)
  * @return None
  *
 *******************************************************************************/
-static void PSram_Ctrl_Release(PSRAM_ID_Type PSRAM_ID)
+static void ATTR_TCM_SECTION PSram_Ctrl_Release(PSRAM_ID_Type PSRAM_ID)
 {
     uint32_t tmpVal = 0;
     uint32_t psram_base = PSRAM_CTRL_BASE + (0x1000 * PSRAM_ID);
@@ -230,7 +230,7 @@ static void PSram_Ctrl_Release(PSRAM_ID_Type PSRAM_ID)
  * @return SUCCESS or TIMEOUT
  *
 *******************************************************************************/
-BL_Err_Type PSram_Ctrl_Winbond_Read_Reg(PSRAM_ID_Type PSRAM_ID, PSRAM_Ctrl_Winbond_Cfg_Reg_Type reg_addr, uint16_t *regVal)
+BL_Err_Type ATTR_TCM_SECTION PSram_Ctrl_Winbond_Read_Reg(PSRAM_ID_Type PSRAM_ID, PSRAM_Ctrl_Winbond_Cfg_Reg_Type reg_addr, uint16_t *regVal)
 {
     uint32_t tmpVal = 0;
     uint32_t psram_base = PSRAM_CTRL_BASE + (0x1000 * PSRAM_ID);

@@ -16,7 +16,10 @@
 
 #ifdef CONFIG_LPAPP
 #include "wifi_mgmr_ext.h"
+#ifndef CONFIG_WL80211
+/* The wl80211 stack does not ship wifi_mgmr_coex.h / the coex API. */
 #include "wifi_mgmr_coex.h"
+#endif
 
 /// TWT Flow type
 enum twt_flow_type
@@ -226,6 +229,8 @@ static int at_twt_sleep_cmd(int argc, const char **argv)
     return AT_RESULT_CODE_OK;
 }
 
+#if !defined(CONFIG_WL80211)
+/* TWT (wifi_mgmr_sta_twt_*) is FHOST-only and absent from wl80211. */
 static int twt_flows_check(uint8_t id)
 {
     struct twt_status_info twt_confs[8]; // Array to hold TWT configurations
@@ -322,6 +327,7 @@ static int at_twt_teardown_cmd(int argc, const char **argv)
         return AT_RESULT_CODE_ERROR;
     }
 }
+#endif /* !CONFIG_WL80211 */
 
 
 #if 0
@@ -356,6 +362,8 @@ static int at_clock_source_get_cmd(int argc, const char **argv)
 }
 #endif
 
+#if !defined(CONFIG_WL80211)
+/* TWT status query needs the FHOST-only wifi_mgmr_sta_twt_statusget(). */
 static int at_twt_status_cmd(int argc, const char **argv)
 {
     struct twt_status_info twt_confs[8]; // Array to hold TWT configurations
@@ -392,6 +400,8 @@ static int at_twt_status_cmd(int argc, const char **argv)
 
     return AT_RESULT_CODE_OK;
 }
+#endif /* !CONFIG_WL80211 */
+
 
 static int __attribute__((unused)) at_listen_itv_get_cmd(int argc, const char **argv)
 {
@@ -605,8 +615,10 @@ static const at_cmd_struct at_pwr_cmd[] = {
     {"+STOP_ARP",           NULL, NULL, at_stop_arp_send_cmd, 0, 0},
     {"+TWT_PARAM",          NULL, at_twt_param_cmd, NULL, 5, 5},
     {"+TWT_SLEEP",          NULL, NULL, at_twt_sleep_cmd, 0, 0},
+#if !defined(CONFIG_WL80211)
     {"+TWT_TEARDOWN",       NULL, at_twt_teardown_cmd, at_twt_teardown_cmd, 0, 3},
     {"+TWT_STATUS",         at_twt_status_cmd, NULL, NULL, 0, 0},
+#endif /* !CONFIG_WL80211 */
     // TODO: Disabled commands due to missing implementations
     //{"+SET_CLOCK",          NULL, at_clock_source_set_cmd, NULL, 1, 1},
     //{"+GET_CLOCK",          NULL, NULL, at_clock_source_get_cmd, 0, 0},

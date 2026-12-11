@@ -36,7 +36,7 @@ to the display framework, and the hardware level that can also be used alone.
 |---|---|
 | `display_bl618dg_dpu_hw.[ch]` | The hardware level: the output and the three layers. The only code here that calls the DPU drivers (LHAL). Does not depend on `display_t`. The header's adapter-only section declares `display_bl618dg_dpu_osd0_{claim,release,config,flip}` for the adapter to manage OSD0 ownership and submissions |
 | `display_bl618dg_dpu_scanout.[ch]` | The adapter that connects the scanout core of the display framework to the OSD0 layer of the hardware level |
-| `display_bl618dg_dpu_clock.[ch]` | BL618DG DPU display clock and DSI PLL steps, shared with the DSI host |
+| `display_bl618dg_dpu_clock.[ch]` | BL618DG DPU pixel clock selection, shared with the DSI host |
 
 Enable it with `CONFIG_DISPLAY_SCANOUT_BL618DG_DPU` (on by default on BL618DG, selects the DSI bus). The default
 display (`CONFIG_BSP_DISPLAY` with a video panel) uses it for you.

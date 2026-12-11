@@ -1,6 +1,6 @@
 #ifndef WIFI_WDS_H
 #define WIFI_WDS_H
-/* WDS role, peer, and FDB. The table holds at most 64 Ethernet hosts and ages entries after 5 minutes. */
+/* WDS role, peer, and FDB. The table holds up to 256 Ethernet hosts with a default lifetime of 5 minutes. */
 
 #include <stdint.h>
 
@@ -8,8 +8,10 @@
 extern "C" {
 #endif
 
-#define WIFI_WDS_FDB_CAPACITY 64
-#define WIFI_WDS_FDB_AGE_MS 300000U
+/* Maximum WDS FDB size. For paged queries, pass the caller's buffer size in entries. */
+#define WIFI_WDS_FDB_CAPACITY 256
+/* By default, WDS FDB entries expire 300 seconds after the source was last learned. */
+#define WIFI_WDS_FDB_AGE_S 300U
 #define WIFI_WDS_INVALID_STA_IDX 0xff
 
 typedef enum {
@@ -70,7 +72,8 @@ typedef struct {
     uint8_t mac[6];
     uint8_t peer_mac[6];
     uint8_t peer_sta_idx;
-    uint32_t age_ms;
+    /* Whole seconds since the source was last learned. A new or refreshed entry starts at 0. */
+    uint32_t age_s;
 } wifi_wds_fdb_entry_t;
 
 /* Calls are wifi_mgmr_wds_config_set() and the matching get, status, and FDB

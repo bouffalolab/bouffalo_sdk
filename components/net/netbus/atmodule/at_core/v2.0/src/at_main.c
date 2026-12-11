@@ -20,7 +20,7 @@
 
 #include "at_main.h"
 #include "at_core.h"
-#include "at_config.h"
+#include "at_kv.h"
 #include "at_pal.h"
 #include "at_port.h"
 #include "at_base_cmd.h"
@@ -400,9 +400,9 @@ int at_module_init(void)
     at->device_ops = *devops;
     at->inbuf = (char *)at_through_buffer;
 
-    ret = at_factory_config_init();
+    ret = at_kv_init();
     if (ret < 0) {
-        AT_CMD_PRINTF("ERROR: init factory configuration failed\r\n");
+        AT_CMD_PRINTF("ERROR: init AT KV failed, ret = %d\r\n", ret);
         goto INIT_ERROR;
     }
 

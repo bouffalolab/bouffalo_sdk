@@ -387,7 +387,7 @@ config BSP_LCD
 config BSP_DISPLAY
     bool "Display framework"
     default n
-    depends on CHIP = "bl616" || CHIP = "bl616cl" || CHIP = "bl618dg" || CHIP = "bl702l"
+    depends on CHIP = "bl616" || CHIP = "bl616cl" || CHIP = "bl602p" || CHIP = "bl618dg" || CHIP = "bl702l"
     help
       Enable the layered display framework (bsp/common/display): buses, panel drivers, scanout backends and the
       default display. Its options are below; panels with frame memory (SPI / DBI / QSPI) and video panels
@@ -601,6 +601,7 @@ config BOARD_BOOT2FILE
     default "$BL_SDK_BASE/bsp/board/bl602dk/config/boot2_*.bin" if CHIP = "bl602"
     default "$BL_SDK_BASE/bsp/board/bl616dk/config/boot2_*.bin" if CHIP = "bl616"
     default "$BL_SDK_BASE/bsp/board/bl616cldk/config/boot2_*.bin" if CHIP = "bl616cl"
+    default "$BL_SDK_BASE/bsp/board/bl602pdk/config/boot2_*.bin" if CHIP = "bl602p"
     default "$BL_SDK_BASE/bsp/board/bl618dgdk/config/boot2_*.bin" if CHIP = "bl618dg"
     default "$BL_SDK_BASE/bsp/board/bl702dk/config/boot2_*.bin" if CHIP = "bl702"
     default "$BL_SDK_BASE/bsp/board/bl702ldk/config/boot2_*.bin" if CHIP = "bl702l"
@@ -613,6 +614,7 @@ config BOARD_PTFILE
     default "$BL_SDK_BASE/bsp/board/bl602dk/config/partition_cfg_2M.toml" if CHIP = "bl602"
     default "$BL_SDK_BASE/bsp/board/bl616dk/config/partition_cfg_4M.toml" if CHIP = "bl616"
     default "$BL_SDK_BASE/bsp/board/bl616cldk/config/partition_cfg_4M.toml" if CHIP = "bl616cl"
+    default "$BL_SDK_BASE/bsp/board/bl602pdk/config/partition_cfg_4M.toml" if CHIP = "bl602p"
     default "$BL_SDK_BASE/bsp/board/bl618dgdk/config/partition_cfg_4M.toml" if CHIP = "bl618dg"
     default "$BL_SDK_BASE/bsp/board/bl702dk/config/partition_cfg_2M_boot2_isp.toml" if CHIP = "bl702"
     default "$BL_SDK_BASE/bsp/board/bl702ldk/config/partition_cfg_2M_boot2_isp.toml" if CHIP = "bl702l"
@@ -624,6 +626,7 @@ config BOARD_DTSFILE
     default "$BL_SDK_BASE/bsp/board/bl602dk/config/bl_factory_params_IoTKitA_40M.dts" if CHIP = "bl602"
     default "$BL_SDK_BASE/bsp/board/bl616dk/config/bl_factory_params_IoTKitA_auto.dts" if CHIP = "bl616"
     default "$BL_SDK_BASE/bsp/board/bl616cldk/config/bl_factory_params_IoTKitA_auto.dts" if CHIP = "bl616cl"
+    default "$BL_SDK_BASE/bsp/board/bl602pdk/config/bl_factory_params_IoTKitA_auto.dts" if CHIP = "bl602p"
     default "$BL_SDK_BASE/bsp/board/bl618dgdk/config/bl_factory_params_IoTKitA_auto.dts" if CHIP = "bl618dg"
     default "$BL_SDK_BASE/bsp/board/bl702dk/config/bl_factory_params_IoTKitA_32M.dts" if CHIP = "bl702"
     default "$BL_SDK_BASE/bsp/board/bl702ldk/config/bl_factory_params_IoTKitA_32M.dts" if CHIP = "bl702l"

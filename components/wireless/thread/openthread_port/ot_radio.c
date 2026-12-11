@@ -665,8 +665,8 @@ void ot_radioTxDoneCallback (lmac154_tx_status_t tx_status, uint32_t * ack_frame
             otrNotifyEvent(OT_SYSTEM_EVENT_RADIO_TX_NO_ACK);
         }
         else if (LMAC154_TX_STATUS_ACKED == tx_status) {
-            ot_radio_ctx.rx_ack_frame->mInfo.mRxInfo.mTimestamp = ot_radio_ctx.tx_param.ack_rx_done_symbol_cnt - ((ack_frame_len + 1) << 1);
-            ot_radio_ctx.rx_ack_frame->mInfo.mRxInfo.mTimestamp = ot_radio_ctx.rx_ack_frame->mInfo.mRxInfo.mTimestamp << LMAC154_US_PER_SYMBOL_BITS;
+            ot_radio_ctx.rx_ack_frame->mInfo.mRxInfo.mTimestamp =
+                ot_alarm_ticks64_of(ot_radio_ctx.tx_param.ack_rx_done_symbol_cnt - ((ack_frame_len + 1) << 1)) << LMAC154_US_PER_SYMBOL_BITS;
             ot_radio_ctx.rx_ack_frame->mChannel = lmac154_getChannel() + OT_RADIO_2P4GHZ_OQPSK_CHANNEL_MIN;
             ot_radio_ctx.rx_ack_frame->mInfo.mRxInfo.mRssi = lmac154_getRSSI();
             ot_radio_ctx.rx_ack_frame->mInfo.mRxInfo.mLqi = lmac154_getLQI();
@@ -800,7 +800,7 @@ static inline uint32_t ot_radio_prepare_enh_ack(lmac154_receiveInfo_t *rx_info, 
         ot_radio_ctx.enh_ack_sec.nonce.security_level = p_ack_aux->sec_lvl;
         ot_radio_ctx.frame_cnt.value ++;
 
-#if defined (BOUFFALO_SDK) && defined (BL616)
+#if defined (BOUFFALO_SDK) && (defined (BL616) || defined (BL618DG))
         bflb_l1c_dcache_clean_invalidate_range(otRadio_ack_buff, sizeof(otRadio_ack_buff));
         ot_radio_ctx.enh_ack_sec.a_data = (uint32_t *)bflb_get_no_cache_addr(ack_ptr);
         ot_radio_ctx.enh_ack_sec.c_data = (uint32_t *)bflb_get_no_cache_addr(otRadio_ack_buff);
@@ -872,8 +872,8 @@ void ot_radioRxDoneCallback(lmac154_rx_status_t status, lmac154_receiveInfo_t *i
 
         arch_memcpy(rx_frame->frame.mPsdu, frame, info->rx_length);
 
-        rx_frame->frame.mInfo.mRxInfo.mTimestamp = info->rx_done_symbol_cnt - ((uint32_t)(info->rx_length + 1) << 1);
-        rx_frame->frame.mInfo.mRxInfo.mTimestamp = rx_frame->frame.mInfo.mRxInfo.mTimestamp << LMAC154_US_PER_SYMBOL_BITS;
+        rx_frame->frame.mInfo.mRxInfo.mTimestamp =
+            ot_alarm_ticks64_of(info->rx_done_symbol_cnt - ((uint32_t)(info->rx_length + 1) << 1)) << LMAC154_US_PER_SYMBOL_BITS;
 
         rx_frame->frame.mInfo.mRxInfo.mRssi = rssi;
         rx_frame->frame.mInfo.mRxInfo.mLqi = lqi;
@@ -1013,7 +1013,7 @@ otError otPlatRadioTransmit(otInstance *aInstance, otRadioFrame *aFrame)
         }
         ot_radio_ctx.tx_param.sec.m_data_length = ot_radio_ctx.tx_param.pkt_length - ot_radio_ctx.tx_param.sec.a_data_length;
 
-#if defined (BOUFFALO_SDK) && defined (BL616)
+#if defined (BOUFFALO_SDK) && (defined (BL616) || defined (BL618DG))
         bflb_l1c_dcache_clean_invalidate_range(otRadio_tx_buff, sizeof(otRadio_tx_buff));
         ot_radio_ctx.tx_param.sec.a_data = (uint32_t *)bflb_get_no_cache_addr(a_data);
         ot_radio_ctx.tx_param.sec.m_data = (uint32_t *)bflb_get_no_cache_addr(m_data);
@@ -1089,7 +1089,7 @@ otError otPlatRadioTransmit(otInstance *aInstance, otRadioFrame *aFrame)
 
 otRadioCaps otPlatRadioGetCaps(otInstance *aInstance)
 {
-    return OT_RADIO_CAPS_ACK_TIMEOUT | OT_RADIO_CAPS_CSMA_BACKOFF | OT_RADIO_CAPS_SLEEP_TO_TX | OT_RADIO_CAPS_TRANSMIT_TIMING | OT_RADIO_CAPS_TRANSMIT_SEC | OT_RADIO_CAPS_RECEIVE_TIMING;
+    return OT_RADIO_CAPS_ACK_TIMEOUT | OT_RADIO_CAPS_CSMA_BACKOFF | OT_RADIO_CAPS_SLEEP_TO_TX | OT_RADIO_CAPS_TRANSMIT_TIMING | OT_RADIO_CAPS_TRANSMIT_SEC | OT_RADIO_CAPS_RECEIVE_TIMING | OT_RADIO_CAPS_RX_ON_WHEN_IDLE;
 }
 
 const char *otPlatRadioGetVersionString(otInstance *aInstance) 
@@ -1359,8 +1359,6 @@ otError otPlatRadioReceive(otInstance *aInstance, uint8_t aChannel)
 
 otError otPlatRadioSleep(otInstance *aInstance)
 {
-    bool is_rx_on_when_idle = false;
-
 #if OPENTHREAD_CONFIG_MAC_CSL_RECEIVER_ENABLE
     uint32_t tag = otrEnterCrit();
     lmac154_disableRxTimed(lmac154_getChannel());
@@ -1368,10 +1366,10 @@ otError otPlatRadioSleep(otInstance *aInstance)
 #endif
 
 #if (OPENTHREAD_FTD) || (OPENTHREAD_MTD)
-    is_rx_on_when_idle = otThreadGetLinkMode(aInstance).mRxOnWhenIdle;
+    bool is_rx_on_when_idle = otThreadGetLinkMode(aInstance).mRxOnWhenIdle;
+    lmac154_setRxStateWhenIdle(is_rx_on_when_idle);
 #endif
 
-    lmac154_setRxStateWhenIdle(is_rx_on_when_idle);
     lmac154_disableRx();
 
     return OT_ERROR_NONE;

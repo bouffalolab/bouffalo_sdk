@@ -78,6 +78,8 @@ make config-info CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap CPU_MODEL=b0 BUILD_DIR=b
 
 再次运行 `menuconfig` 时，现有 `autoconfig.menuconfig` 先作为配置源解析，再由生成的 `autoconfig.def` 重新填充菜单文件。普通构建每次执行 `config` 并重新生成 CMake 缓存；这不等于所有源码文件都会重新编译。
 
+每次 configure 还会重新生成 `build/generated/bflb_build_info.h`（实现见 `cmake/build_info.cmake`）。启动横幅中的 `Build:` 和 `.bflb_verinf` 里的 `app_ver.build_time` 都取自该头文件，所以增量构建后它们表示本次构建时间；只有包含该头文件的少数源文件（如 `bsp/board/<board>/board.c`、`drivers/lhal/src/bflb_common.c`）会重新编译。即使源码未改动，每次 `make` 也会刷新时间并重链接，因此生成的镜像内容会变化；直接用 `cmake --build` 而绕过 make 入口时不会重新 configure，时间不会刷新。
+
 ### 配置输出
 
 `autoconfig.input` 是 Make 输入，`autoconfig.def` 是 Kconfig 解析结果；`autoconfig.cmake`、`autoconfig.h`、`autoconfig.mk` 分别供构建工具消费。关闭的布尔选项可能不出现在 `.mk` 中。配置异常时对照输入、最终结果与目标消费者；直接调用配置工具时，语法和行为见 `tools/kconfig/config_seed.py`、`tools/kconfig/config_replace.py`。

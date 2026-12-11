@@ -6,6 +6,7 @@ menu "Debug"
 
 config BACKTRACE
     bool "Backtrace"
+    depends on FREERTOS
     default y if FREERTOS
     default n
     help
@@ -13,9 +14,13 @@ config BACKTRACE
 
 config MM_ENABLE_TRACKING
     bool "Memory tracking"
+    depends on BACKTRACE
+    depends on MEM_TLSF_EN
+    depends on !MEM_HEAP5_EN
     default n
     help
-      Enable memory allocation tracking.  Also enabled automatically by some
-      memory management configurations.
+      Enable memory allocation tracking for TLSF heaps. This requires the
+      backtrace support and is unavailable when the Heap5 allocator is
+      enabled.
 
 endmenu

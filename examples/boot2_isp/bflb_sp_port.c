@@ -45,10 +45,15 @@
 #include "bflb_sec_aes.h"
 #include "bflb_sf_ctrl.h"
 #include "bflb_wdg.h"
+#include "bflb_build_info.h"
 
 extern uint32_t __boot2_pass_param_addr;
 static uint32_t start_time = 0;
 struct bflb_device_s *boot2_wdg;
+#ifdef BFLB_BOOT2_RECOVERY_RETRY
+static uint8_t recovery_reset_count;
+static uint8_t recovery_active;
+#endif
 int g_cur_pos = 0;
 #if defined(BL702)
 uint8_t g_log_out_buf[BFLB_BOOT2_LOG_OUT_BUF_SIZE] __attribute__((section(".noinit_hbn_ram_data")));
@@ -58,10 +63,9 @@ uint8_t g_log_out_buf[BFLB_BOOT2_LOG_OUT_BUF_SIZE];
 
 #define MFG_VER_INFO_BASE (BFLB_SP_BOOT2_XIP_BASE + 0xc00)
 
-#define COMPILE_TIME __DATE__ " " __TIME__
 char ver_name[5] __attribute__ ((used, section(".verinfo"))) = "boot2";
 char git_commit[41] __attribute__ ((used, section(".verinfo"))) = GIT_COMMIT;
-char time_info[30] __attribute__ ((used, section(".verinfo"))) = COMPILE_TIME;
+char time_info[30] __attribute__((used, section(".verinfo"))) = BFLB_BUILD_DATETIME;
 const bflb_verinf_t boot2_ver __attribute__ ((used, section(".bflb_verinf"))) = {
 #if BOOT2_ANTI_ROLLBACK_VER
     .anti_rollback = BOOT2_ANTI_ROLLBACK_VER,
@@ -101,12 +105,68 @@ void boot2_wdt_set_value(uint16_t wdt_timeout)
 
 void boot2_wdt_feed(void)
 {
+#ifdef BFLB_BOOT2_RECOVERY_RETRY
+    if (recovery_active && recovery_reset_count < BFLB_BOOT2_RECOVERY_MAX_RESETS) {
+        return;
+    }
+#endif
     bflb_wdg_reset_countervalue(boot2_wdg);
 }
 
 void boot2_wdt_disable(void)
 {
     bflb_wdg_stop(boot2_wdg);
+}
+
+void boot2_recovery_init(void)
+{
+#ifdef BFLB_BOOT2_RECOVERY_RETRY
+    uint32_t value = BL_RD_REG(HBN_BASE, HBN_RSV3);
+
+    recovery_reset_count = 0;
+    recovery_active = 0;
+    if ((value & BFLB_BOOT2_RECOVERY_FLAG_MASK) == BFLB_BOOT2_RECOVERY_FLAG) {
+        recovery_reset_count = (value & BFLB_BOOT2_RECOVERY_COUNT_MASK) >> BFLB_BOOT2_RECOVERY_COUNT_SHIFT;
+        if (recovery_reset_count < BFLB_BOOT2_RECOVERY_MAX_RESETS) {
+            recovery_reset_count++;
+        } else {
+            recovery_reset_count = BFLB_BOOT2_RECOVERY_MAX_RESETS;
+        }
+    }
+    value = (value & ~BFLB_BOOT2_RECOVERY_RECORD_MASK) | BFLB_BOOT2_RECOVERY_FLAG |
+            ((uint32_t)recovery_reset_count << BFLB_BOOT2_RECOVERY_COUNT_SHIFT);
+    BL_WR_REG(HBN_BASE, HBN_RSV3, value);
+#endif
+}
+
+void boot2_recovery_enter(void)
+{
+#ifdef BFLB_BOOT2_RECOVERY_RETRY
+    if (recovery_active) {
+        return;
+    }
+    recovery_active = 1;
+    if (recovery_reset_count < BFLB_BOOT2_RECOVERY_MAX_RESETS) {
+        BOOT2_MSG_ERR("Recovery: watchdog reset %d/%d\r\n", (int)recovery_reset_count + 1,
+                      BFLB_BOOT2_RECOVERY_MAX_RESETS);
+    } else {
+        BOOT2_MSG_ERR("Recovery: reset limit %d, stay in ISP\r\n", BFLB_BOOT2_RECOVERY_MAX_RESETS);
+    }
+#endif
+}
+
+void ATTR_TCM_SECTION boot2_recovery_clear(void)
+{
+#ifdef BFLB_BOOT2_RECOVERY_RETRY
+    uint32_t value = BL_RD_REG(HBN_BASE, HBN_RSV3);
+
+    if ((value & BFLB_BOOT2_RECOVERY_FLAG_MASK) == BFLB_BOOT2_RECOVERY_FLAG) {
+        value = (value & ~BFLB_BOOT2_RECOVERY_RECORD_MASK) | BFLB_BOOT2_RECOVERY_RECORD_MASK;
+        BL_WR_REG(HBN_BASE, HBN_RSV3, value);
+    }
+    recovery_reset_count = 0;
+    recovery_active = 0;
+#endif
 }
 
 /****************************************************************************/ /**
@@ -277,6 +337,7 @@ void ATTR_TCM_SECTION bflb_sp_boot2_releae_other_cpu(void)
             //cpu_global_irq_disable();
             __disable_irq();
             hal_boot2_clean_cache();
+            boot2_recovery_clear();
             pentry();
         }
     }
@@ -311,7 +372,7 @@ int32_t ATTR_TCM_SECTION bflb_sp_boot2_set_encrypt(uint8_t index, boot2_image_co
         if (len != 0) {
             aes_enabled = 1;
             if (g_boot_img_cfg->basic_cfg.xts_mode) {
-#if defined(BL616) || defined(BL618DG) || defined(BL616CL)
+#if defined(BL616) || defined(BL618DG) || (defined(BL616CL) || defined(BL602P))
                 bflb_sf_ctrl_disable_wrap_access(0);
                 bflb_sf_ctrl_aes_set_mode(SF_CTRL_AES_XTS_MODE);
                 bflb_sf_ctrl_aes_xts_set_key_be(index, NULL, (g_boot_img_cfg->basic_cfg.encrypt_type - 1));
@@ -323,7 +384,7 @@ int32_t ATTR_TCM_SECTION bflb_sp_boot2_set_encrypt(uint8_t index, boot2_image_co
                                        g_boot_img_cfg->basic_cfg.aes_region_lock /*lock*/);
 #endif
             } else {
-#if defined(BL616) || defined(BL618DG) || defined(BL616CL)
+#if defined(BL616) || defined(BL618DG) || (defined(BL616CL) || defined(BL602P))
                 bflb_sf_ctrl_disable_wrap_access(1);
                 bflb_sf_ctrl_aes_set_mode(SF_CTRL_AES_CTR_MODE);
 #endif
@@ -376,95 +437,30 @@ void bflb_sp_boot2_printf(const char *format, ...)
 {
     va_list arg_list;
     char output[128];
-    uint32_t pos = 0;
+    uint32_t pos;
+    int len;
 
     va_start(arg_list, format);
-
-    while (*format != '\0') {
-        if (*format == '%') {
-            format++;
-            switch (*format) {
-                case 's': {
-                    // handle string
-                    char *str = va_arg(arg_list, char *);
-                    while (*str != '\0') {
-                        output[pos++] = *str++;
-                    }
-                    break;
-                }
-                case 'c': {
-                    // handle character
-                    char c = (char)va_arg(arg_list, int);
-                    output[pos++] = c;
-                    break;
-                }
-                case 'd': {
-                    // handle decimal integer
-                    int num = va_arg(arg_list, int);
-                    if (num == 0) {
-                        output[pos++] = '0';
-                    } else {
-                        char buf[32];
-                        int i = 0;
-                        if (num < 0) {
-                            output[pos++] = '-';
-                            num = -num;
-                        }
-                        while (num > 0) {
-                            buf[i++] = '0' + num % 10;
-                            num /= 10;
-                        }
-                        while (i > 0) {
-                            output[pos++] = buf[--i];
-                        }
-                    }
-                    break;
-                }
-                case 'x': {
-                    // handle hexadecimal integer
-                    unsigned int num = va_arg(arg_list, unsigned int);
-                    if (num == 0) {
-                        output[pos++] = '0';
-                    } else {
-                        char buf[32];
-                        int i = 0;
-                        while (num > 0) {
-                            unsigned int digit = num % 16;
-                            if (digit < 10) {
-                                buf[i++] = '0' + digit;
-                            } else {
-                                buf[i++] = 'a' + digit - 10;
-                            }
-                            num /= 16;
-                        }
-                        while (i > 0) {
-                            output[pos++] = buf[--i];
-                        }
-                    }
-                    break;
-                }
-                default:
-                    break;
-            }
-        } else {
-            output[pos++] = *format;
-        }
-        format++;
-    }
-
+    len = vsnprintf(output, sizeof(output), format, arg_list);
     va_end(arg_list);
+    if (len <= 0) {
+        return;
+    }
+    pos = (uint32_t)len;
+    if (pos >= sizeof(output)) {
+        pos = sizeof(output) - 1;
+    }
 
     if ((g_cur_pos + pos) < BFLB_BOOT2_LOG_OUT_BUF_SIZE) {
         arch_memcpy_fast(&g_log_out_buf[g_cur_pos], output, pos);
         g_cur_pos += pos;
     }
 
-    if(NULL == console){
+    if (NULL == console) {
         return;
     }
 
     bflb_uart_put_block(uartx, (uint8_t *)output, pos);
-
 }
 
 void bflb_boot2_release_dump_log(void)

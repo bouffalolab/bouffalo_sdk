@@ -339,7 +339,10 @@ A screen is ready to use as soon as `display_init()` returns, and `display_deini
 |---|---|
 | `display_init()` | Checks configuration, powers on, resets and initializes the panel; video output is configured without a frame. Failed cleanup retains resources in ERROR for deinit retry. Backlight remains off. |
 | `display_set_backlight()` | Sets the backlight, 0 to 1000 (`DISPLAY_BACKLIGHT_MAX`); `-ENOTSUP` on a board without one. |
-| `display_deinit()` | Backlight off, display off, sleep in, power off, release. |
+| `display_deinit()` | Turns off the backlight, stops scanout on video displays, then puts the panel to sleep and releases it. |
+
+If cleanup fails, `display_get_info()` reports `DISPLAY_STATE_ERROR`. Draw, flip, rotation and backlight calls return
+`-EPIPE`. Retry `display_deinit()` to release the remaining resources.
 
 Draw the first frame after `display_init()` and switch the backlight on afterwards. A panel IC that should not switch its
 display on by itself (for example an AMOLED panel) is flagged in its description; the application then sends its own
@@ -348,11 +351,30 @@ command after the first frame.
 `display_get_info()` returns the resolution, rotation, pixel format, alignment requirements, the largest single draw size
 and whether DMA is used; GUI adapters use it to size their buffers.
 
-Drawing a GRAM panel is done with `display_draw()` (synchronous) or `display_draw_async()`. The asynchronous call returns
-immediately; the pixel buffer must not be modified until the `DISPLAY_EVT_DRAW_DONE` event arrives through the callback
-registered with `display_set_callback()`. The rotation is changed with `display_set_rotation()`; width and height are
-exchanged accordingly. For low-level access, `display_get_panel()` and `display_panel_get_io()` return the lower layers,
-and the endpoint offers functions to send commands, read the panel ID and write pixel data.
+Draw a GRAM panel with `display_draw()` or `display_draw_async()`. Both may wait to acquire the bus and send the window
+commands synchronously. `display_draw()` waits for pixel transfer completion. With DMA, `display_draw_async()` returns
+after starting the pixel transfer. Keep the pixel buffer valid and unchanged until the `DISPLAY_EVT_DRAW_DONE` event,
+which may occur before the call returns. For CPU transfers, pixel output and the completion callback run in the calling
+task before the function returns. The function returns a submission error directly and emits no completion event.
+
+Register the completion callback with `display_set_callback()`. Change the rotation with `display_set_rotation()`
+to update the logical width and height.
+For low-level access, `display_get_panel()` and `display_panel_get_io()` return the lower layers, and the endpoint offers
+functions to send commands, read the panel ID and write pixel data.
+
+In `display_draw_area_t`, `x`, `y`, `w` and `h` describe the destination in the current rotation. Pass `pixels` pointing
+to the first pixel of the source rectangle. Set `src_stride_bytes` to zero for tightly packed rows and pass exactly
+`w * h * bytes_per_pixel` bytes in `len`. For a rectangle in a larger frame buffer, set `src_stride_bytes` to the byte
+distance between source row starts. The stride must be at least `w * bytes_per_pixel` and `len` must cover at least
+`(h - 1) * src_stride_bytes + w * bytes_per_pixel` bytes from `pixels`.
+
+A nonzero `src_stride_bytes` selects strided DMA on DBI or SPI, including for one row or when the stride equals
+the visible row size. Each row contains whole pixels in the endpoint format. The first pixel address, stride
+and visible row size require 2-byte alignment for SPI RGB565 and 4-byte alignment for DBI and SPI XRGB8888.
+Each strided draw uses one DMA chain with one LLI per row.
+Use `display_get_info()` to check the row size against `max_strided_row_bytes` and align the stride and visible row
+size to `strided_row_align`. Split taller rectangles into bands using `max_strided_rows` and `max_draw_bytes`.
+A nonzero `max_strided_rows` indicates support for strided draws.
 
 ### 3.5 Video panels (RGB and MIPI DSI)
 
@@ -393,7 +415,7 @@ edge by default, rising when inverted) and ignores the other three flags. DSI li
 | `DISPLAY_EVT_FB_FIRST` | First frame active, no previous buffer released. Wait before backlight. |
 | `DISPLAY_EVT_FB_RETIRED` | The previous frame is no longer read and may be rewritten. The event does not carry an address: the application keeps track of the frame it replaced. |
 | `DISPLAY_EVT_FB_LAST` | Layer disabled, final frame released. |
-| `display_deinit()` | Drains pending operations, submits LAST and awaits IRQ confirmation, then stops output/DSI HS before panel-off, sleep and power-off. On failure ERROR retains unconfirmed frames/resources for retry; no timeout or fixed-delay release. |
+| `display_deinit()` | Stops video output before panel-off, sleep and power-off. A successful scanout release returns its frame buffers. If scanout release fails, keep any outstanding frames valid. If only panel cleanup remains, a retry resumes there. |
 
 Observe the following:
 
@@ -446,8 +468,8 @@ Observe the following:
   returns `-EBUSY`.
 - **Interface compatibility.** The interface of an endpoint must be supported by the bus, by the panel IC and by the module.
   Otherwise `display_init()` returns `-ENOTSUP`. QSPI protocol details come from the IC description.
-- **Buffers.** Pixel buffers must be aligned to `info.buf_align` (4 bytes for DBI and SPI), and draw areas to
-  `x_align` / `y_align`. A single draw cannot be larger than `max_draw_bytes`, which depends on the number of DMA list nodes
+- **Buffers.** Align pixel buffers to `info.buf_align` (2 bytes for SPI RGB565 and 4 bytes for DBI and SPI XRGB8888)
+  and draw areas to `x_align` / `y_align`. A single draw cannot be larger than `max_draw_bytes`, which depends on the number of DMA list nodes
   (`LLI_COUNT`): about 16 KB per node on the DBI peripheral and about 8 KB per node on SPI with RGB565.
 - **Callbacks.** GRAM DRAW_DONE runs in the DMA completion interrupt (in the calling task if the bus has no DMA);
   keep it notification-only and do not resubmit IO/Bus transfers from an ISR. Video callbacks run in the frame interrupt
@@ -625,9 +647,13 @@ Video panels:
 - The DPU of the BL618DG: YUYV and NV12 frames go to the Base layer only (the OSD layers have no such formats); the
   window of an OSD layer cannot be resized without a frame of that size (`display_bl618dg_dpu_hw_layer_flip(hw,layer,fb,win)`);
   rotation is not supported on video panels.
-- The DSI host supports 40 MHz crystals only and the lane rates 400, 500, 550, 650, 750 and 850 Mbit/s, one panel per
-  host, no reads and no command-mode panels. A communication error leaves the host in a failed state (every call returns
-  `-EIO`) because the controller cannot be reset on its own. The panel must not be sent commands while the video runs.
+- Set `.dsi.lane_mbps = 600` in the panel's video mode for 600 Mbit/s per lane. The host calculates the PLL and D-PHY
+  timing from this rate. Set the pixel clock separately in `.clock_hz`. The PLL accepts integer rates from 101 to
+  1499 Mbit/s. Automatic D-PHY timing covers 115–1499 Mbit/s with a 40 MHz crystal and 109–1499 Mbit/s with a
+  52 MHz crystal. A panel may supply its own timing in `.dsi.phy`. The board's `lane_rate_max_mbps` limit still applies.
+- The DSI host supports one video-mode panel per host and write commands only. A communication error leaves the host in
+  a failed state (every call returns `-EIO`) because the controller cannot be reset on its own. The panel must not be
+  sent commands while the video runs.
 - Signal inversion takes effect only where supported by the backend (section 3.5); unsupported flags are ignored. The DPU
   pixel clock is mapped to the nearest clock the chip can generate (for example 34.29 MHz for the 33.39 MHz of the standard
   800x480 module).

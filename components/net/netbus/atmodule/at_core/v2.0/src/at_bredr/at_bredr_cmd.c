@@ -10,11 +10,11 @@
 #include "at_core.h"
 #include "at_kv.h"
 #include "hci_host.h"
+#include "conn_internal.h"
 #include <bt_errno.h>
 
 #define BT_AT_NAME_MAX 32
 #define BT_AT_INQUIRY_CACHE_SIZE 16
-#define BT_AT_HOST_START_MS 5000
 
 static bool bredr_active;
 static char bredr_name[BT_AT_NAME_MAX + 1] = CONFIG_BT_DEVICE_NAME;
@@ -71,7 +71,7 @@ static void disconnect_bredr(struct bt_conn *conn, void *arg)
 {
     int *result = arg;
     int err = bt_conn_disconnect(conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
-    if (err && err != -ENOTCONN && !*result) {
+    if (err && err != -ENOTCONN && conn->state != BT_CONN_DISCONNECTED && !*result) {
         *result = err;
     }
 }
@@ -94,15 +94,8 @@ static int setup_init(int argc, const char **argv)
         return AT_RESULT_CODE_OK;
     }
     if (enable) {
-        if (at_ble_host_start()) {
+        if (at_ble_host_start() || at_ble_host_wait_ready()) {
             return AT_RESULT_CODE_ERROR;
-        }
-        uint64_t start = at_current_ms_get();
-        while (!at_ble_host_ready()) {
-            if (at_current_ms_get() - start >= BT_AT_HOST_START_MS) {
-                return AT_RESULT_CODE_ERROR;
-            }
-            vTaskDelay(1);
         }
         if (!inquiry_done) {
             inquiry_done = xSemaphoreCreateBinaryStatic(&inquiry_done_storage);
@@ -122,26 +115,40 @@ static int setup_init(int argc, const char **argv)
         return AT_RESULT_CODE_ERROR;
     }
 #endif
+#if defined(CONFIG_ATMODULE_BT_A2DP)
+    if (at_bredr_a2dp_connect_pending()) {
+        return AT_RESULT_CODE_ERROR;
+    }
+#endif
     int err = set_scan_mode(0);
     if (err) {
+        AT_CMD_PRINTF("BTINIT: stop scan failed (%d)\r\n", err);
+        return AT_RESULT_CODE_ERROR;
+    }
+
+    /* ACL teardown already closes RFCOMM when disabling Classic Bluetooth. */
+    bt_conn_foreach(BT_CONN_TYPE_BR, disconnect_bredr, &err);
+    if (err) {
+        AT_CMD_PRINTF("BTINIT: ACL disconnect failed (%d)\r\n", err);
         return AT_RESULT_CODE_ERROR;
     }
 #if defined(CONFIG_ATMODULE_BT_SPP)
     err = at_bredr_spp_set_role(0);
     if (err) {
+        AT_CMD_PRINTF("BTINIT: SPP shutdown failed (%d)\r\n", err);
         return AT_RESULT_CODE_ERROR;
     }
 #endif
-    bt_conn_foreach(BT_CONN_TYPE_BR, disconnect_bredr, &err);
-    if (err) {
-        return AT_RESULT_CODE_ERROR;
-    }
 #if defined(CONFIG_ATMODULE_BT_A2DP)
-    if (at_bredr_a2dp_deinit(true)) {
+    err = at_bredr_a2dp_deinit(true);
+    if (err) {
+        AT_CMD_PRINTF("BTINIT: A2DP shutdown failed (%d)\r\n", err);
         return AT_RESULT_CODE_ERROR;
     }
 #endif
-    if (at_bredr_security_enable(false)) {
+    err = at_bredr_security_enable(false);
+    if (err) {
+        AT_CMD_PRINTF("BTINIT: security shutdown failed (%d)\r\n", err);
         return AT_RESULT_CODE_ERROR;
     }
     bredr_active = false;

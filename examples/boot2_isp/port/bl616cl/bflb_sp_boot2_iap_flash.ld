@@ -50,6 +50,8 @@ SECTIONS
         KEEP (*(SORT_NONE(.init)))
         KEEP (*(SORT_NONE(.vector)))
         *(.text.hal*)
+        /* Fill the gap before the fixed version block. */
+        *(.text.bflb_sp_boot2_update_trial_count*)
     } > xip_memory
 
     .ver :

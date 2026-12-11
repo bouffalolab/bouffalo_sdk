@@ -182,12 +182,14 @@ static void audio_io_pause(void)
     ++tx_pauses;
 }
 
-static void audio_io_resume(void)
+static int audio_io_resume(bool sync_controls)
 {
+    (void)sync_controls;
     assert(g_audio.io_started);
     assert(tx_peripheral_paused && tx_dma_restarted && tx_registers_reloaded);
     tx_peripheral_paused = false;
     ++tx_resumes;
+    return 0;
 }
 
 static void vTaskDelay(uint32_t ticks)

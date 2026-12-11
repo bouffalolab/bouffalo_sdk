@@ -5,7 +5,7 @@
 
 #if defined(BL702) || defined(BL602) || defined(BL702L)
 #define ACOMP_BASE ((uint32_t)0x4000f000)
-#elif defined(BL616) || defined(BL616CL)  
+#elif defined(BL616) || (defined(BL616CL) || defined(BL602P))  
 #define ACOMP_BASE ((uint32_t)0x2000f000)
 #elif 0
 #define ACOMP_BASE ((uint32_t)0x2008f000)
@@ -199,7 +199,7 @@ int bflb_acomp_gpio_2_chanid(uint32_t pin, uint32_t *channel)
     } else {
         return -1;
     }
-#elif defined(BL616) || defined(BL616CL)
+#elif defined(BL616) || (defined(BL616CL) || defined(BL602P))
     if (pin == GPIO_PIN_20) {
         *channel = AON_ACOMP_CHAN_ADC0;
     } else if (pin == GPIO_PIN_19) {
@@ -311,7 +311,7 @@ int bflb_acomp_chanid_2_gpio(uint32_t channel, uint32_t *pin)
     } else {
         return -1;
     }
-#elif defined(BL616) || defined(BL616CL)
+#elif defined(BL616) || (defined(BL616CL) || defined(BL602P))
     if (channel == AON_ACOMP_CHAN_ADC0) {
         *pin = GPIO_PIN_20;
     } else if (channel == AON_ACOMP_CHAN_ADC1) {

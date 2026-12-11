@@ -63,7 +63,7 @@
 #define BFLB_SF_CTRL_BUF_BASE ((uint32_t)0x4000B700)
 #elif defined(BL702L)
 #define BFLB_SF_CTRL_BUF_BASE ((uint32_t)0x4000B600)
-#elif  defined(BL616) || defined(BL616CL)
+#elif  defined(BL616) || (defined(BL616CL) || defined(BL602P))
 #define BFLB_SF_CTRL_BUF_BASE ((uint32_t)0x2000B600)
 #elif  defined(BL618DG)
 #define BFLB_SF_CTRL_BUF_BASE ((uint32_t)0x20082600)

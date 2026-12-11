@@ -102,18 +102,20 @@ void wifi_task_create(void) __attribute__((deprecated("handled by SYSINIT; will 
 
 /**
  ****************************************************************************************
- * @brief Request the RTOS to suspend the WiFi task.
- * This function will return only when the WiFi task is resumed by the function @ref
- * rtos_wifi_task_resume
+ * @brief Wait indefinitely for a Wi-Fi task notification from @ref wifi_task_resume.
  ****************************************************************************************
  */
 void wifi_task_suspend(void);
 
+#define WIFI_TASK_WAIT_FOREVER UINT32_MAX
+
+/** Wait on the same notification as wifi_task_suspend(). Zero polls without blocking;
+ *  WIFI_TASK_WAIT_FOREVER waits indefinitely. Positive finite waits use at least one tick. */
+void wifi_task_wait_notification(uint32_t timeout_ms);
+
 /**
  ****************************************************************************************
- * @brief Request the RTOS to resume the WiFi task.
- * This function first checks if the task was indeed suspended and then proceed to the
- * resume. Note that currently this function is supposed to be called from interrupt.
+ * @brief Notify the Wi-Fi task, including when it has not yet started waiting.
  *
  * @param[in] isr Indicates if called from ISR
  ****************************************************************************************

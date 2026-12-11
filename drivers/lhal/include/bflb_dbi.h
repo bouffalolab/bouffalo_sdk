@@ -19,7 +19,7 @@
 #define DBI_READ_DATA_BYTE_MAX  8
 #define DBI_FIFO_NUM_MAX        8
 
-#elif defined(BL616CL)
+#elif (defined(BL616CL) || defined(BL602P))
 #define DBI_QSPI_SUPPORT        1
 #define DBI_YUV_SUPPORT         1
 #define DBI_YUYV_SUPPORT        1

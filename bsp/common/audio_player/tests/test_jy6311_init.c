@@ -79,6 +79,7 @@ static void check_modes(void)
         for (audio_codec_work_mode_t mode = AUDIO_CODEC_WORK_MODE_CODEC; mode <= AUDIO_CODEC_WORK_MODE_PLAYBACK;
              ++mode) {
             reset_bus();
+            registers[address][I2S_PAD_CTRL] = SDIN_PAD_DIS_Msk;
             audio_codec_dev_t device = { .i2c = &i2c, .i2c_addr = address };
             audio_codec_cfg_t config = {
                 .sample_rate_hz = 16000,
@@ -97,6 +98,9 @@ static void check_modes(void)
             }
             if (config.enable_dac) {
                 assert((registers[address][MODCLK_EN] & DAC_MODULE_CLK_ALL_EN_Msk) == DAC_MODULE_CLK_ALL_EN_Msk);
+                assert((registers[address][I2S_PAD_CTRL] & SDIN_PAD_DIS_Msk) == 0);
+            } else {
+                assert(registers[address][I2S_PAD_CTRL] & SDIN_PAD_DIS_Msk);
             }
         }
     }
@@ -148,8 +152,14 @@ static void check_failures_and_restore(void)
     assert(registers[device.i2c_addr][DAC_DVC_CTRL] == 0 && registers[device.i2c_addr][ADC_DVC_CTRL] == 0);
     assert(driver->set_speaker_channel_mute(&device, 1, false) == 0);
     assert(driver->set_mic_channel_mute(&device, 1, false) == 0);
+    registers[device.i2c_addr][DAC_DVC_CTRL] = 0;
+    assert(driver->sync_playback_controls(&device) == 0);
     assert(registers[device.i2c_addr][DAC_DVC_CTRL] == dac);
     assert(registers[device.i2c_addr][ADC_DVC_CTRL] == adc);
+    assert(driver->set_speaker_channel_mute(&device, 1, true) == 0);
+    registers[device.i2c_addr][DAC_DVC_CTRL] = dac;
+    assert(driver->sync_playback_controls(&device) == 0);
+    assert(registers[device.i2c_addr][DAC_DVC_CTRL] == 0);
     assert(writes[JY6311_I2C_ADDR_0] == 0);
     printf("JY6311: two addresses, three modes, %u transfer failures and state restoration passed\n", total);
 }

@@ -46,15 +46,15 @@ config DISPLAY_DEFAULT_IF_SPI
     select DISPLAY_BUS_SPI
 config DISPLAY_DEFAULT_IF_DBI_C4
     bool "DBI peripheral, Type C 4-wire (SCL + SDA + D/C)"
-    depends on CHIP = "bl616" || CHIP = "bl616cl" || CHIP = "bl618dg"
+    depends on CHIP = "bl616" || CHIP = "bl616cl" || CHIP = "bl602p" || CHIP = "bl618dg"
     select DISPLAY_BUS_DBI
 config DISPLAY_DEFAULT_IF_DBI_B8
     bool "DBI peripheral, Type B (8080 x8)"
-    depends on CHIP = "bl616" || CHIP = "bl616cl" || CHIP = "bl618dg"
+    depends on CHIP = "bl616" || CHIP = "bl616cl" || CHIP = "bl602p" || CHIP = "bl618dg"
     select DISPLAY_BUS_DBI
 config DISPLAY_DEFAULT_IF_QSPI
     bool "DBI peripheral, QSPI"
-    depends on CHIP = "bl616" || CHIP = "bl616cl" || CHIP = "bl618dg"
+    depends on CHIP = "bl616" || CHIP = "bl616cl" || CHIP = "bl602p" || CHIP = "bl618dg"
     select DISPLAY_BUS_DBI
 endchoice
 
@@ -435,6 +435,13 @@ config DISPLAY_DEFAULT_VIDEO_FORMAT_ARGB8888
 endchoice
 
 endif # DISPLAY_DEFAULT_TYPE_VIDEO
+
+# Bytes per pixel in memory, derived from the selected pixel format.
+config DISPLAY_DEFAULT_BPP
+    int
+    default 3 if DISPLAY_DEFAULT_FORMAT_RGB888 || DISPLAY_DEFAULT_VIDEO_FORMAT_RGB888
+    default 4 if DISPLAY_DEFAULT_FORMAT_XRGB8888 || DISPLAY_DEFAULT_VIDEO_FORMAT_XRGB8888 || DISPLAY_DEFAULT_VIDEO_FORMAT_ARGB8888
+    default 2
 
 config DISPLAY_DEFAULT_BOARD_CUSTOM
     bool "Power, reset and backlight implemented by the project"

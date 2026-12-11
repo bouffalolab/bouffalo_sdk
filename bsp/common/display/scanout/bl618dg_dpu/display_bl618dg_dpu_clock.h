@@ -2,8 +2,7 @@
  * @file display_bl618dg_dpu_clock.h
  * @brief Mapping of BL618DG DPU display-link parameters to clock settings.
  *
- * Pure functions without hardware access, shared by the DPU scanout and the DSI host. A module gives a
- * clock in Hz and a lane rate in Mbit/s; the register values follow from these functions.
+ * Display clock selection shared by the DPU scanout and the DSI host.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -59,21 +58,6 @@ typedef struct {
  * @retval -EINVAL @p out is NULL, or @p clock_hz is 0
  */
 int display_bl618dg_dpu_clock_select(uint32_t xclk_hz, uint32_t clock_hz, display_bl618dg_dpu_clk_t *out);
-
-/** @brief Number of DSI PLL steps. */
-#define DISPLAY_BL618DG_DPU_DSIPLL_STEPS 6
-
-/**
- * @brief Find the DSI PLL step for a lane rate.
- *
- * The rate of a DSI link is part of the panel timing, so it is not rounded: only the steps of the PLL
- * (400, 500, 550, 650, 750 and 850 Mbit/s) are accepted.
- *
- * @param [in] lane_mbps bit rate of one data lane, Mbit/s
- * @return index of the step (0 to @ref DISPLAY_BL618DG_DPU_DSIPLL_STEPS - 1, in ascending order of the rate), or
- *         -ENOTSUP when the rate is not a step
- */
-int display_bl618dg_dpu_dsipll_step(uint16_t lane_mbps);
 
 /** @} */ /* DISPLAY_BL618DG_DPU_CLOCK */
 /** @} */ /* DISPLAY_SCANOUT */

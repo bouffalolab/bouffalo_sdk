@@ -21,6 +21,14 @@ static uint8_t failed_value_mask = UINT8_MAX;
 static unsigned jy6311_writes;
 static uint8_t failed_addr = JY6316_JY6166_I2C_ADDR;
 
+#ifdef TEST_JY6316_VOLUME_OVERRIDE
+const audio_codec_jy6316_volume_curve_t *audio_codec_jy6316_speaker_volume_curve(void)
+{
+    static const audio_codec_jy6316_volume_curve_t curve = { .codec_percent = { 10, 25, 40, 55, 70 } };
+    return &curve;
+}
+#endif
+
 uint32_t bflb_clk_get_peripheral_clock(uint8_t type, uint8_t index)
 {
     assert(type == BFLB_DEVICE_TYPE_I2S && index == 0);
@@ -111,6 +119,43 @@ static void check_rate(uint32_t hz, bool play, bool capture)
     }
 }
 
+static void check_speaker_volume(void)
+{
+    static const int levels[] = { 0, 1, 13, 25, 50, 75, 100 };
+#ifdef TEST_JY6316_VOLUME_OVERRIDE
+    static const uint8_t expected[] = { 0x00, 0x18, 0x2d, 0x3f, 0x65, 0x8c, 0xb2 };
+#else
+    static const uint8_t expected[] = { 0x00, 0x93, 0x98, 0x9e, 0xa5, 0xaf, 0xbc };
+#endif
+    audio_codec_dev_t dev = { .i2c = &i2c, .drv = &audio_codec_jy6316_driver };
+    const audio_codec_cfg_t cfg = {
+        .sample_rate_hz = 16000, .channels = 4,
+        .bits = AUDIO_CODEC_BITS_16, .i2s_fmt = AUDIO_CODEC_I2S_FMT_DSP,
+        .enable_dac = true,
+    };
+    assert(audio_codec_jy6316_driver.init(&dev, &cfg) == 0);
+
+    const uint8_t *r = regs[JY6316_JY6311_I2C_ADDR];
+    uint8_t previous = 0;
+    for (int level = 0; level <= 100; ++level) {
+        assert(audio_codec_set_speaker_channel_volume(&dev, 0x01, level) == 0);
+        assert(r[DAC_DVC_CTRL] >= previous);
+        previous = r[DAC_DVC_CTRL];
+    }
+    for (unsigned i = 0; i < sizeof(levels) / sizeof(levels[0]); ++i) {
+        assert(audio_codec_set_speaker_channel_volume(&dev, 0x01, levels[i]) == 0);
+        assert(r[DAC_DVC_CTRL] == expected[i]);
+    }
+    assert(audio_codec_set_speaker_channel_mute(&dev, 0x01, true) == 0);
+    assert(audio_codec_set_speaker_channel_volume(&dev, 0x01, 50) == 0);
+    assert(r[DAC_DVC_CTRL] == 0);
+    assert(audio_codec_set_speaker_channel_mute(&dev, 0x01, false) == 0);
+    assert(r[DAC_DVC_CTRL] == expected[4]);
+    assert(audio_codec_jy6316_driver.set_sample_rate(&dev, 32000) == 0);
+    assert(r[DAC_DVC_CTRL] == expected[4]);
+    puts("JY6316 volume: curve, 0-100 monotonicity, mute and rate restore passed");
+}
+
 static void check_mic_slots(void)
 {
     audio_codec_dev_t dev = { .i2c = &i2c, .drv = &audio_codec_jy6316_driver };
@@ -132,7 +177,10 @@ static void check_mic_slots(void)
     uint16_t playback_mask;
     assert(audio_codec_get_channel_masks(&dev, &capture_mask, &playback_mask) == 0);
     assert(capture_mask == 0x0f && playback_mask == 0x01);
-    assert(audio_codec_get_mic_channel_caps(&dev, 0, &caps) == 0 && caps.controls == 0);
+    assert(audio_codec_get_mic_channel_caps(&dev, 0, &caps) == 0);
+    assert(caps.controls == AUDIO_CODEC_CONTROL_GAIN_DB && caps.independent_controls == caps.controls);
+    assert(caps.gain_step_count == 2 && caps.gain_steps_db[0] == -6 && caps.gain_steps_db[1] == 0);
+    assert(audio_codec_get_mic_channel_caps(&dev, 1, &caps) == 0 && caps.controls == 0);
     assert(audio_codec_get_mic_channel_caps(&dev, 3, &caps) == 0);
     assert(caps.gain_step_count == 14 && caps.gain_steps_db[0] == 0 && caps.gain_steps_db[1] == 6);
     assert(audio_codec_set_mic_channel_gain_db(&dev, 0x08, 3.0f) == 0);
@@ -157,20 +205,40 @@ static void check_mic_slots(void)
 
     assert(audio_codec_set_mic_channel_volume(&dev, 0, 50) == -1);
     assert(audio_codec_set_mic_channel_volume(&dev, 0x09, 50) == -2);
-    assert(audio_codec_set_mic_channel_gain_db(&dev, 0x01, 24.0f) == -2);
+    assert(audio_codec_set_mic_channel_gain_db(&dev, 0x01, 24.0f) == -1);
+    assert(audio_codec_set_mic_channel_gain_db(&dev, 0x09, -6.0f) == -1);
+    assert(audio_codec_set_mic_channel_gain_db(&dev, 0x09, 12.0f) == -1);
+    assert(audio_codec_set_mic_channel_gain_db(&dev, 0x03, 0.0f) == -2);
     assert(audio_codec_set_mic_channel_gain_db(&dev, 0x10, 50) == -2);
     assert(audio_codec_set_mic_channel_volume(&dev, 0x08, -1) == -1);
     assert(audio_codec_set_mic_channel_gain_db(&dev, 0x08, 101) == -1);
     assert(memcmp(adc, mic, sizeof(adc)) == 0);
     assert(memcmp(reference, regs[JY6316_JY6311_I2C_ADDR], sizeof(reference)) == 0);
 
+    assert(audio_codec_set_mic_channel_gain_db(&dev, 0x01, -4.0f) == 0);
+    reference[I2S_TXM_CTRL] |= TX_MIXL_GAIN_DAC_DI_Msk;
+    assert(memcmp(reference, regs[JY6316_JY6311_I2C_ADDR], sizeof(reference)) == 0);
+    assert(memcmp(adc, mic, sizeof(adc)) == 0);
+    assert(audio_codec_set_mic_channel_gain_db(&dev, 0x09, 0.0f) == 0);
+    reference[I2S_TXM_CTRL] &= (uint8_t)~TX_MIXL_GAIN_DAC_DI_Msk;
+    adc[0x31] = (adc[0x31] & 0x03) | 0x0c;
+    assert(memcmp(reference, regs[JY6316_JY6311_I2C_ADDR], sizeof(reference)) == 0);
+    assert(memcmp(adc, mic, sizeof(adc)) == 0);
+    assert(audio_codec_set_mic_channel_gain_db(&dev, 0x01, -6.0f) == 0);
+
     /* Failed writes must not replace the value restored on reconfiguration. */
+    failed_addr = JY6316_JY6311_I2C_ADDR;
+    failed_reg = I2S_TXM_CTRL;
+    assert(audio_codec_set_mic_channel_gain_db(&dev, 0x01, 0.0f) == -1);
+    failed_addr = JY6316_JY6166_I2C_ADDR;
     failed_reg = 0x23;
     assert(audio_codec_set_mic_channel_volume(&dev, 0x08, 90) == -1);
     failed_reg = 0x31;
-    assert(audio_codec_set_mic_channel_gain_db(&dev, 0x08, 100) == -1);
+    assert(audio_codec_set_mic_channel_gain_db(&dev, 0x08, 24) == -1);
     failed_reg = -1;
     assert(audio_codec_jy6316_driver.set_sample_rate(&dev, 32000) == 0);
+    assert((regs[JY6316_JY6311_I2C_ADDR][I2S_TXM_CTRL] & (TX_MIXL_SRC_Msk | TX_MIXL_GAIN_DAC_DI_Msk)) ==
+           (TX_MIXL_SRC_DAC_DI_Msk | TX_MIXL_GAIN_DAC_DI_Msk));
     assert(mic[0x22] == adc[0x22] && mic[0x23] == adc[0x23]);
     assert(mic[0x30] == adc[0x30] && mic[0x31] == adc[0x31]);
 
@@ -223,7 +291,7 @@ static void check_mic_slots(void)
     assert(regs[dev.i2c_addr][ADC_DVC_CTRL] == volume);
     assert((regs[dev.i2c_addr][ANA_ADC_CTRL1] & ADC_PGA_GAIN_Msk) == pga);
     assert(regs[dev.i2c_addr][DAC_DVC_CTRL] == speaker_volume);
-    puts("Mic slots: ADC register isolation, reference preservation, strict masks and reconfiguration passed");
+    puts("Capture slots: ADC/mixer isolation, strict masks and gain restoration passed");
 }
 
 static void check_native_restore_retry(void)
@@ -279,6 +347,7 @@ int main(void)
         check_rate(rates[i], true, false);
         check_rate(rates[i], false, true);
     }
+    check_speaker_volume();
     check_mic_slots();
     check_native_restore_retry();
     /* An unlisted PLL combination must fail initialization, not silently

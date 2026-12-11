@@ -9,6 +9,8 @@
 #include <stddef.h>
 #include <stdbool.h>
 
+#include <lfs.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -40,6 +42,10 @@ lfs_kv_err_t lfs_kv_init(void) __attribute__((deprecated("handled by SYSINIT; wi
 /* Real initializer; call explicitly only when SYSINIT is disabled. Safe to
  * call more than once. */
 lfs_kv_err_t _lfs_kv_init(void);
+
+/* Mounted PSM filesystem handle for raw littlefs access with a custom
+ * namespace layout; NULL before SYSINIT ran or without a usable partition. */
+lfs_t *lfs_kv_fs(void);
 
 size_t lfs_kv_get_blob(const char *key, void *value_buf, size_t buf_len, size_t *saved_value_len);
 size_t lfs_kv_get_blob_offset(const char *key, void *value_buf, size_t buf_len, size_t *saved_value_len, int offset);

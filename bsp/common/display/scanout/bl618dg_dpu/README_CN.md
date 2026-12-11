@@ -34,7 +34,7 @@ BL618DG 的显示处理单元（DPU）从内存读取帧，混合最多三个图
 |---|---|
 | `display_bl618dg_dpu_hw.[ch]` | 硬件层：输出和三个图层。这里唯一调用 DPU 驱动（LHAL）的代码，不依赖 `display_t`。头文件 adapter-only 区段声明 `display_bl618dg_dpu_osd0_{claim,release,config,flip}`，供适配器管理 OSD0 占用和提交 |
 | `display_bl618dg_dpu_scanout.[ch]` | 适配器：把显示框架的 scanout 核心接到硬件层的 OSD0 层 |
-| `display_bl618dg_dpu_clock.[ch]` | BL618DG DPU 显示时钟和 DSI PLL 步骤，与 DSI Host 共用 |
+| `display_bl618dg_dpu_clock.[ch]` | BL618DG DPU 像素时钟选择，与 DSI Host 共用 |
 
 用 `CONFIG_DISPLAY_SCANOUT_BL618DG_DPU` 打开（BL618DG 上默认打开，并选中 DSI 总线）。默认显示（`CONFIG_BSP_DISPLAY`
 选视频屏）会替你使用它。

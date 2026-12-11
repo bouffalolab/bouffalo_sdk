@@ -19,9 +19,13 @@
 #include <wifi_mgmr.h>
 #include <wifi_mgmr_ext.h>
 
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
 #include <bflb_gpio.h>
+#if defined(BL602P)
+#include <bl602p_pm.h>
+#else
 #include <bl616cl_pm.h>
+#endif
 #endif
 
 #define PM_HELPER_CLI_DEFAULT_DTIM               10U
@@ -35,7 +39,7 @@ static TimerHandle_t g_pm_helper_keepalive_timer;
 #endif
 static bool g_pm_helper_cli_initialized;
 
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
 static PM_LOWPOWER_CFG_Type g_pm_helper_power_cfg;
 static bool g_pm_helper_power_cfg_initialized;
 #endif
@@ -58,7 +62,7 @@ static int pm_helper_cli_parse_u32(const char *arg, uint32_t *value)
     return 0;
 }
 
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
 static int pm_helper_cli_power_cfg_init(void)
 {
     const PM_LOWPOWER_CFG_Type *cfg;
@@ -77,7 +81,11 @@ static int pm_helper_cli_power_cfg_init(void)
     return 0;
 }
 
+#if defined(BL602P)
+const PM_LOWPOWER_CFG_Type *bl602p_lowpower_cfg_get(void)
+#else
 const PM_LOWPOWER_CFG_Type *bl616cl_lowpower_cfg_get(void)
+#endif
 {
     if (pm_helper_cli_power_cfg_init() != 0) {
         return NULL;
@@ -258,7 +266,7 @@ int pm_helper_cli_init(const pm_helper_cli_cfg_t *cfg)
         return -1;
     }
 
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
     if (pm_helper_cli_power_cfg_init() != 0) {
         return -1;
     }
@@ -384,7 +392,7 @@ static void cmd_pm_helper_arp(int argc, char **argv)
     }
 }
 
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
 static int pm_helper_cli_parse_u8(const char *arg, uint8_t *value)
 {
     uint32_t parsed;
@@ -634,8 +642,8 @@ SHELL_CMD_EXPORT_ALIAS(cmd_pm_helper_set_dtim, wifi_lp_set_dtim, configure low p
 SHELL_CMD_EXPORT_ALIAS(cmd_pm_helper_io_debug, io_debug, configure low power debug GPIO);
 SHELL_CMD_EXPORT_ALIAS(cmd_pm_helper_arp, arp_send, configure low power ARP timer);
 SHELL_CMD_EXPORT_ALIAS(cmd_pm_helper_arp, send_arp, configure low power ARP timer);
-#if defined(BL616CL)
-SHELL_CMD_EXPORT_ALIAS(cmd_pm_helper_power, pm_power, configure BL616CL power mode);
+#if (defined(BL616CL) || defined(BL602P))
+SHELL_CMD_EXPORT_ALIAS(cmd_pm_helper_power, pm_power, configure BL602P/BL616CL power mode);
 #endif
 #if !defined(BL616)
 SHELL_CMD_EXPORT_ALIAS(cmd_pm_helper_lpfw_uart, lpfw_uart, configure LPFW UART);

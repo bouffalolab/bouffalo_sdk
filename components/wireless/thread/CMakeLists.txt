@@ -404,6 +404,28 @@ if (CONFIG_OT_NCP OR CONFIG_OT_RCP)
   sdk_library_add_sources(${OT_SOURCE_DIR}/examples/apps/ncp/ncp.c)
 endif()
 
+# Host of a radio co-processor: the full stack runs here, the radio is behind spinel.
+if (CONFIG_OT_RCP_HOST)
+  if (CONFIG_OT_NCP OR CONFIG_OT_RCP)
+    message(FATAL_ERROR "CONFIG_OT_RCP_HOST can't be enabled with CONFIG_OT_NCP or CONFIG_OT_RCP.")
+  endif()
+  sdk_add_private_compile_definitions(-DOPENTHREAD_SPINEL_CONFIG_OPENTHREAD_MESSAGE_ENABLE=0)
+  # Whole-build definitions: these size classes shared with openthread_port, and not every
+  # spinel source reads the core config. Frames held while the host waits for a response.
+  sdk_add_compile_definitions(-DOPENTHREAD_LIB_SPINEL_RX_FRAME_BUFFER_SIZE=4096)
+  # Replay the radio state after an unexpected co-processor reset before giving up.
+  sdk_add_compile_definitions(-DOPENTHREAD_SPINEL_CONFIG_RCP_RESTORATION_MAX_COUNT=5)
+  sdk_library_add_sources(${OT_SOURCE_DIR}/src/lib/hdlc/hdlc.cpp)
+  sdk_library_add_sources(${OT_SOURCE_DIR}/src/lib/spinel/logger.cpp)
+  sdk_library_add_sources(${OT_SOURCE_DIR}/src/lib/spinel/radio_spinel.cpp)
+  sdk_library_add_sources(${OT_SOURCE_DIR}/src/lib/spinel/spinel.c)
+  sdk_library_add_sources(${OT_SOURCE_DIR}/src/lib/spinel/spinel_buffer.cpp)
+  sdk_library_add_sources(${OT_SOURCE_DIR}/src/lib/spinel/spinel_decoder.cpp)
+  sdk_library_add_sources(${OT_SOURCE_DIR}/src/lib/spinel/spinel_driver.cpp)
+  sdk_library_add_sources(${OT_SOURCE_DIR}/src/lib/spinel/spinel_encoder.cpp)
+  sdk_library_add_sources(${OT_SOURCE_DIR}/src/lib/spinel/spinel_helper.cpp)
+endif()
+
 # RCP mode: use RADIO_CORE_SOURCES (no TCP/IP stack)
 if(CONFIG_OT_RCP)
   foreach(source_file ${RADIO_CORE_SOURCES})

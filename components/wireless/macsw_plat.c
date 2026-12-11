@@ -8,7 +8,6 @@
 #include "FreeRTOS.h"
 #include "task.h"
 
-#include "coexm.h"
 #include "wl_api.h"
 
 #if MACSW_TWT && defined(CFG_WIFI_TWT_PDS15_ENABLE)
@@ -119,13 +118,22 @@ void _wifi_task_create(void)
 
 void wifi_task_suspend(void)
 {
-    // Coex sleep duration is event-driven; coordinator commits sleep only at safe point.
-    bool slept_committed = coex_coord_on_wifi_suspend_enter();
-
-    // wait for notification
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+}
 
-    coex_coord_on_wifi_wake(slept_committed);
+void wifi_task_wait_notification(uint32_t timeout_ms)
+{
+    if (timeout_ms == WIFI_TASK_WAIT_FOREVER) {
+        wifi_task_suspend();
+        return;
+    }
+
+    /* pdMS_TO_TICKS can overflow before division for long waits on RV32. */
+    TickType_t ticks = (TickType_t)((uint64_t)timeout_ms * configTICK_RATE_HZ / 1000U);
+    if (timeout_ms && !ticks) {
+        ticks = 1;
+    }
+    ulTaskNotifyTake(pdTRUE, ticks);
 }
 
 void wifi_task_resume(bool isr)

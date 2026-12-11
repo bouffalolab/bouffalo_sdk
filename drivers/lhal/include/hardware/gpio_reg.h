@@ -41,7 +41,7 @@
 ****************************************************************************/
 
 /* Register offsets *********************************************************/
-#if defined(BL616) || defined(BL616CL) || defined(BL618DG)   
+#if defined(BL616) || (defined(BL616CL) || defined(BL602P)) || defined(BL618DG)   
 #define GLB_GPIO_CFG0_OFFSET                                    (0x8C4)/* gpio_cfg0 */
 #define GLB_GPIO_CFG1_OFFSET                                    (0x8C8)/* gpio_cfg1 */
 #define GLB_GPIO_CFG2_OFFSET                                    (0x8CC)/* gpio_cfg2 */

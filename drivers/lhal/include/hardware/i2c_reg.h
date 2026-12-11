@@ -44,7 +44,7 @@
 
 #define I2C_CONFIG_OFFSET  (0x0) /* i2c_config */
 #define I2C_INT_STS_OFFSET (0x4) /* i2c_int_sts */
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
 #define I2C_CONFIG_1_OFFSET (0x8) /* i2c_config_1 */
 #else
 #define I2C_SUB_ADDR_OFFSET (0x8) /* i2c_sub_addr */
@@ -56,7 +56,7 @@
 #if defined(BL618DG)
 #define I2C_PKT_LEN_OFFSET (0x1C) /* i2c_pkt_len */
 #endif
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
 #define I2C_RE_S_CFG0_OFFSET (0x1C) /* i2c_re_s_cfg0 */
 #define I2C_RE_S_CFG1_OFFSET (0x20) /* i2c_re_s_cfg1 */
 #define I2C_RE_S_CFG2_OFFSET (0x24) /* i2c_re_s_cfg2 */
@@ -68,7 +68,7 @@
 #define I2C_FIFO_CONFIG_1_OFFSET (0x84) /* i2c_fifo_config_1 */
 #define I2C_FIFO_WDATA_OFFSET    (0x88) /* i2c_fifo_wdata */
 #define I2C_FIFO_RDATA_OFFSET    (0x8C) /* i2c_fifo_rdata */
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
 #define I2C_SW_USAGE_OFFSET   (0x90) /* i2c_sw_usage */
 #define I2C_HW_VERSION_OFFSET (0x90) /* i2c_hw_version */
 #endif
@@ -80,7 +80,7 @@
 #define I2C_CR_I2C_PKT_DIR     (1 << 1U)
 #define I2C_CR_I2C_DEG_EN      (1 << 2U)
 #define I2C_CR_I2C_SCL_SYNC_EN (1 << 3U)
-#if !defined(BL616CL)
+#if !(defined(BL616CL) || defined(BL602P))
 #define I2C_CR_I2C_SUB_ADDR_EN       (1 << 4U)
 #define I2C_CR_I2C_SUB_ADDR_BC_SHIFT (5U)
 #define I2C_CR_I2C_SUB_ADDR_BC_MASK  (0x3 << I2C_CR_I2C_SUB_ADDR_BC_SHIFT)
@@ -93,7 +93,7 @@
 #define I2C_CR_I2C_PKT_LEN_SHIFT (20U)
 #define I2C_CR_I2C_PKT_LEN_MASK  (0xff << I2C_CR_I2C_PKT_LEN_SHIFT)
 #endif
-#elif defined(BL616CL)
+#elif (defined(BL616CL) || defined(BL602P))
 #define I2C_CR_I2C_10B_ADDR_EN    (1 << 7U)
 #define I2C_CR_I2C_SLV_ADDR_SHIFT (8U)
 #define I2C_CR_I2C_SLV_ADDR_MASK  (0x3ff << I2C_CR_I2C_SLV_ADDR_SHIFT)
@@ -116,7 +116,7 @@
 #define I2C_NAK_INT              (1 << 3U)
 #define I2C_ARB_INT              (1 << 4U)
 #define I2C_FER_INT              (1 << 5U)
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
 #define I2C_M_TO_INT       (1 << 6U)
 #define I2C_CR_I2C_M_TO_EN (1 << 7U)
 #endif
@@ -126,17 +126,17 @@
 #define I2C_CR_I2C_NAK_MASK (1 << 11U)
 #define I2C_CR_I2C_ARB_MASK (1 << 12U)
 #define I2C_CR_I2C_FER_MASK (1 << 13U)
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
 #define I2C_CR_I2C_M_TO_INT_MASK (1 << 14U)
 #define I2C_CR_I2C_RES_CLR       (1 << 15U)
 #endif
 #define I2C_CR_I2C_END_CLR (1 << 16U)
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
 #define I2C_CR_I2C_M_TO_CLR (1 << 18U)
 #endif
 #define I2C_CR_I2C_NAK_CLR (1 << 19U)
 #define I2C_CR_I2C_ARB_CLR (1 << 20U)
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
 #define I2C_RES_INT     (1 << 22U)
 #define I2C_CR_RES_MASK (1 << 23U)
 #endif
@@ -146,12 +146,12 @@
 #define I2C_CR_I2C_NAK_EN (1 << 27U)
 #define I2C_CR_I2C_ARB_EN (1 << 28U)
 #define I2C_CR_I2C_FER_EN (1 << 29U)
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
 #define I2C_CR_I2C_M_TO_INT_EN (1 << 30U)
 #define I2C_CR_I2C_RES_EN      (1 << 31U)
 #endif
 
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
 /* 0x8 : i2c_config_1 */
 #define I2C_CR_I2C_SUB_ADDR_EN           (1 << 0U)
 #define I2C_CR_I2C_SUB_ADDR_BC_SHIFT     (1U)
@@ -215,7 +215,7 @@
 #define I2C_CR_I2C_PKT_LEN_MASK  (0xfff << I2C_CR_I2C_PKT_LEN_SHIFT)
 #endif
 
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
 /* 0x1C : i2c_re_s_cfg0 */
 #define I2C_CR_I2C_SLV_ADDR_RE_START1_SHIFT    (0U)
 #define I2C_CR_I2C_SLV_ADDR_RE_START1_MASK     (0x3ff << I2C_CR_I2C_SLV_ADDR_RE_START1_SHIFT)
@@ -299,13 +299,13 @@
 #define I2C_TX_FIFO_UNDERFLOW (1 << 5U)
 #define I2C_RX_FIFO_OVERFLOW  (1 << 6U)
 #define I2C_RX_FIFO_UNDERFLOW (1 << 7U)
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
 #define I2C_CR_I2C_M_TO_POP_VALUE_SHIFT (12U)
 #define I2C_CR_I2C_M_TO_POP_VALUE_MASK  (0xfffff << I2C_CR_I2C_M_TO_POP_VALUE_SHIFT)
 #endif
 
 /* 0x84 : i2c_fifo_config_1 */
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
 #define I2C_TX_FIFO_CNT_SHIFT (0U)
 #define I2C_TX_FIFO_CNT_MASK  (0x7 << I2C_TX_FIFO_CNT_SHIFT)
 #define I2C_RX_FIFO_CNT_SHIFT (8U)
@@ -330,7 +330,7 @@
 #define I2C_FIFO_RDATA_SHIFT (0U)
 #define I2C_FIFO_RDATA_MASK  (0xffffffff << I2C_FIFO_RDATA_SHIFT)
 
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
 /* 0x90 : i2c_sw_usage and i2c_hw_version */
 #define I2C_SW_USAGE_SHIFT   (0U)
 #define I2C_SW_USAGE_MASK    (0xffffff << I2C_SW_USAGE_SHIFT)

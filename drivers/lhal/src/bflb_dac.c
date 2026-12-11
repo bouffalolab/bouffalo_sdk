@@ -90,6 +90,38 @@ void bflb_dac_channel_enable(struct bflb_device_s *dev, uint8_t ch)
 #endif
 }
 
+void bflb_dac_channel_enable_to_internal(struct bflb_device_s *dev, uint8_t ch)
+{
+#ifdef romapi_bflb_dac_channel_enable_to_internal
+    romapi_bflb_dac_channel_enable_to_internal(dev, ch);
+#else
+    uint32_t regval;
+    uint32_t reg_base;
+
+    reg_base = dev->reg_base;
+
+    if (ch & DAC_CHANNEL_A) {
+        regval = getreg32(reg_base + GLB_GPDAC_ACTRL_OFFSET);
+        regval |= GLB_GPDAC_A_EN;
+        regval &= ~GLB_GPDAC_IOA_EN;
+        putreg32(regval, reg_base + GLB_GPDAC_ACTRL_OFFSET);
+    }
+
+    if (ch & DAC_CHANNEL_B) {
+        regval = getreg32(reg_base + GLB_GPDAC_BCTRL_OFFSET);
+        regval |= GLB_GPDAC_B_EN;
+        regval &= ~GLB_GPDAC_IOB_EN;
+        putreg32(regval, reg_base + GLB_GPDAC_BCTRL_OFFSET);
+#ifdef GPIP_GPDAC_EN2
+        regval = getreg32(reg_base + GLB_GPDAC_ACTRL_OFFSET);
+        regval |= GLB_GPDAC_A_EN;
+        regval &= ~GLB_GPDAC_IOA_EN;
+        putreg32(regval, reg_base + GLB_GPDAC_ACTRL_OFFSET);
+#endif
+    }
+#endif
+}
+
 void bflb_dac_channel_disable(struct bflb_device_s *dev, uint8_t ch)
 {
 #ifdef romapi_bflb_dac_channel_disable

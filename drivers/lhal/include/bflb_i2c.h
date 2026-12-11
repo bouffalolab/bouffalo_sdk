@@ -47,7 +47,7 @@
 #define I2C_M_TEN   0x0002 /* Ten bit address */
 #define I2C_M_DMA   0x0004 /* Enable dma mode */
 #define I2C_M_INT   0x0008 /* enable interrupt mode */
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
 #define I2C_M_RESTART 0x0010 /* Repeated start follows this message */
 #endif
 #define I2C_M_NOSTOP       0x0040 /* Message should not end with a STOP */
@@ -62,7 +62,7 @@
 #define I2C_INTSTS_NACK    (1 << 3) /* NACK interrupt */
 #define I2C_INTSTS_ARB     (1 << 4) /* Arbitration lost interrupt */
 #define I2C_INTSTS_FER     (1 << 5) /* TX/RX FIFO error interrupt */
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
 #define I2C_INTSTS_TIMEOUT (1 << 6)  /* Master timeout interrupt */
 #define I2C_INTSTS_RESTART (1 << 22) /* Repeated start interrupt */
 #define I2C_INTSTS_ALL     ((((1 << 7) - 1) | (1 << 22)))
@@ -76,7 +76,7 @@
 /** @defgroup I2C_INTCLR i2c interrupt clear definition
   * @{
   */
-#if !defined(BL616CL)
+#if !(defined(BL616CL) || defined(BL602P))
 #define I2C_INTCLR_END     (1 << 0) /* Transfer end interrupt */
 #define I2C_INTCLR_NACK    (1 << 3) /* NACK interrupt */
 #define I2C_INTCLR_ARB     (1 << 4) /* Arbitration lost interrupt */
@@ -102,7 +102,7 @@
 #define I2C_INTEN_NACK    (1 << 3) /* NACK interrupt */
 #define I2C_INTEN_ARB     (1 << 4) /* Arbitration lost interrupt */
 #define I2C_INTEN_FER     (1 << 5) /* TX/RX FIFO error interrupt */
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
 #define I2C_INTEN_TIMEOUT (1 << 6)  /* Master timeout interrupt */
 #define I2C_INTEN_RESTART (1 << 15) /* Repeated start interrupt */
 #define I2C_INTEN_ALL     ((((1 << 7) - 1) | (1 << 15)))
@@ -120,7 +120,7 @@
 #define I2C_CMD_SET_DEGLITCH_CNT (0x02) /* 0 for disable deglitch, others for deglitch count */
 #define I2C_CMD_SET_TIMING       (0x03) /* Set I2C timing */
 #define I2C_CMD_GET_TIMING       (0x04) /* Get I2C timing */
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
 #define I2C_CMD_SET_TIMEOUT_VALUE (0x05) /* Set I2C timeout value */
 #define I2C_CMD_READ_HW_VERSION   (0x06)
 #define I2C_CMD_READ_SW_USAGE     (0x07)

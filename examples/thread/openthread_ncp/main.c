@@ -4,6 +4,9 @@
 #if defined(BL616)
 #include "rfparam_adapter.h"
 #include "bl616.h"
+#elif defined(BL618DG)
+#include "rfparam_adapter.h"
+#include "bl618dg_glb.h"
 #elif defined(BL702L)
 #include "bl702l.h"
 #elif defined(BL702)
@@ -22,15 +25,13 @@
 #include OPENTHREAD_PROJECT_CORE_CONFIG_FILE
 #include <openthread_port.h>
 #include <openthread/ncp.h>
+#include <openthread/link_raw.h>
+#include <openthread/platform/logging.h>
 
 #include "board.h"
 
-extern void board_ncp_init(void);
-
 void lmac154_app_init(void)
 {
-    irq_callback lmac154_isr_callback;
-
     lmac154_init();
     lmac154_enableCoex();
     lmac154_setStd2015Extra(true);
@@ -47,16 +48,32 @@ void lmac154_app_init(void)
 #endif
 
     zb_timer_cfg(bflb_mtimer_get_time_us() >> LMAC154_US_PER_SYMBOL_BITS);
-    lmac154_disableRx();
 
-    lmac154_isr_callback = (irq_callback)lmac154_getInterruptCallback();
-    bflb_irq_attach(M154_INT_IRQn, lmac154_isr_callback, NULL);
+    bflb_irq_attach(M154_INT_IRQn, (irq_callback)lmac154_getInterruptCallback(), NULL);
     bflb_irq_enable(M154_INT_IRQn);
 }
+
+#if defined(BL618DG) && defined(CONFIG_OT_RCP)
+static void app_raw_receive_done(otInstance *aInstance, otRadioFrame *aFrame, otError aError)
+{
+    otPlatRadioReceiveDone(aInstance, aFrame, aError);
+}
+#endif
 
 void otrInitUser(otInstance * instance)
 {
     otAppNcpInit((otInstance * )instance);
+
+#if defined(BL618DG) && defined(CONFIG_OT_RCP)
+    if (otLinkRawSetReceiveDone(instance, &app_raw_receive_done) == OT_ERROR_NONE)
+    {
+        volatile uint32_t *rx02 = (volatile uint32_t *)(0x2C0000C8);
+        *rx02 |= (1U << 17);
+    }
+#endif
+
+    otPlatLog(OT_LOG_LEVEL_NOTE, OT_LOG_REGION_PLATFORM,
+              "rcp-fw built " __DATE__ " " __TIME__);
 }
 
 void vApplicationTickHook( void )
@@ -78,11 +95,32 @@ static void prvInitTask(void *pvParameters)
     vTaskDelete(NULL);
 }
 
+int __wrap_printf(const char *fmt, ...)
+{
+    va_list  ap;
+    char     line[160];
+    int      n;
+
+    va_start(ap, fmt);
+    n = vsnprintf(line, sizeof(line), fmt, ap);
+    va_end(ap);
+
+    if (n > 0) {
+        otPlatLog(OT_LOG_LEVEL_NOTE, OT_LOG_REGION_PLATFORM, "%s", line);
+    }
+
+    return n;
+}
+
+int __wrap_puts(const char *s)
+{
+    otPlatLog(OT_LOG_LEVEL_NOTE, OT_LOG_REGION_PLATFORM, "%s", s);
+    return 0;
+}
+
 int main(void)
 {
     bl_sys_rstinfo_init();
-
-    board_ncp_init();
 
     configASSERT((configMAX_PRIORITIES > 4));
 

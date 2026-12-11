@@ -1,7 +1,7 @@
 if(IS_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/src)
     sdk_generate_library()
     sdk_add_private_include_directories(include)
-    if("${CHIP}" STREQUAL "bl616cl")
+    if(("${CHIP}" STREQUAL "bl616cl" OR "${CHIP}" STREQUAL "bl602p"))
         sdk_library_add_sources(src/bflb_mjdec_v2.c)
     endif()
     if("${CHIP}" STREQUAL "bl618dg")

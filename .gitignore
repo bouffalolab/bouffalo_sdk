@@ -11,6 +11,7 @@ chiptest
 **/__pycache__
 **/build
 **/build_*
+!cmake/build_info.cmake
 *.pyc
 *.xlsx
 *.xlsm

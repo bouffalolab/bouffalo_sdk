@@ -112,7 +112,7 @@ clock_t times(struct tms *ptms)
     return _times_r(_REENT, ptms);
 }
 
-int gettimeofday(struct timeval *tp, void *tzvp)
+__attribute__((weak)) int gettimeofday(struct timeval *tp, void *tzvp)
 {
     return _gettimeofday_r(_REENT, tp, tzvp);
 }

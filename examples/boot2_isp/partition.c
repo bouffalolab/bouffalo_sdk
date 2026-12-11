@@ -151,25 +151,36 @@ void pt_table_set_flash_operation(p_pt_table_flash_erase erase, p_pt_table_flash
  * @brief  Get active partition table whole stuff
  *
  * @param  ptStuff[2]: Partition table stuff pointer
+ * @param  active_id: Output active partition table ID
  *
- * @return Active partition table ID
+ * @return Partition read/validation result
  *
 *******************************************************************************/
-pt_table_id_type pt_table_get_active_partition_need_lock(pt_table_stuff_config ptStuff[2])
+pt_table_error_type pt_table_get_active_partition_need_lock(pt_table_stuff_config ptStuff[2],
+                                                            pt_table_id_type *active_id)
 {
     uint32_t pt_valid[2] = { 0, 0 };
     pt_table_id_type activePtID;
 
+    if (active_id == NULL) {
+        return PT_ERROR_PARAMETER;
+    }
+    *active_id = PT_TABLE_ID_INVALID;
     if (ptStuff == NULL) {
-        return PT_TABLE_ID_INVALID;
+        return PT_ERROR_PARAMETER;
     }
 
     activePtID = PT_TABLE_ID_INVALID;
 
-    gp_pt_table_flash_read(BFLB_PT_TABLE0_ADDRESS, (uint8_t *)&ptStuff[0], sizeof(pt_table_stuff_config));
+    memset(ptStuff, 0, 2 * sizeof(pt_table_stuff_config));
+    if (SUCCESS !=
+            gp_pt_table_flash_read(BFLB_PT_TABLE0_ADDRESS, (uint8_t *)&ptStuff[0], sizeof(pt_table_stuff_config)) ||
+        SUCCESS !=
+            gp_pt_table_flash_read(BFLB_PT_TABLE1_ADDRESS, (uint8_t *)&ptStuff[1], sizeof(pt_table_stuff_config))) {
+        memset(ptStuff, 0, 2 * sizeof(pt_table_stuff_config));
+        return PT_ERROR_FALSH_READ;
+    }
     pt_valid[0] = pt_table_valid(&ptStuff[0]);
-
-    gp_pt_table_flash_read(BFLB_PT_TABLE1_ADDRESS, (uint8_t *)&ptStuff[1], sizeof(pt_table_stuff_config));
     pt_valid[1] = pt_table_valid(&ptStuff[1]);
 
     if (pt_valid[0] == 1 && pt_valid[1] == 1) {
@@ -184,7 +195,8 @@ pt_table_id_type pt_table_get_active_partition_need_lock(pt_table_stuff_config p
         activePtID = PT_TABLE_ID_1;
     }
 
-    return activePtID;
+    *active_id = activePtID;
+    return activePtID == PT_TABLE_ID_INVALID ? PT_ERROR_TABLE_NOT_VALID : PT_ERROR_SUCCESS;
 }
 
 /****************************************************************************/ /**
@@ -203,7 +215,7 @@ pt_table_error_type pt_table_get_active_entries_by_id(pt_table_stuff_config *pt_
 {
     uint32_t i = 0;
 
-    if (pt_stuff == NULL || pt_entry == NULL) {
+    if (pt_stuff == NULL || pt_entry == NULL || pt_stuff->pt_table.entryCnt > PT_ENTRY_MAX) {
         return PT_ERROR_PARAMETER;
     }
 
@@ -232,15 +244,13 @@ pt_table_error_type pt_table_get_active_entries_by_name(pt_table_stuff_config *p
                                                         pt_table_entry_config *pt_entry)
 {
     uint32_t i = 0;
-    uint32_t len = strlen((char *)name);
-
-    if (pt_stuff == NULL || pt_entry == NULL) {
+    if (pt_stuff == NULL || pt_entry == NULL || name == NULL || pt_stuff->pt_table.entryCnt > PT_ENTRY_MAX) {
         return PT_ERROR_PARAMETER;
     }
 
     for (i = 0; i < pt_stuff->pt_table.entryCnt; i++) {
-        if (strlen((char *)pt_stuff->pt_entries[i].name) == len &&
-            memcmp((char *)pt_stuff->pt_entries[i].name, (char *)name, len) == 0) {
+        if (memchr(pt_stuff->pt_entries[i].name, 0, sizeof(pt_stuff->pt_entries[i].name)) != NULL &&
+            strncmp((char *)pt_stuff->pt_entries[i].name, (char *)name, sizeof(pt_stuff->pt_entries[i].name)) == 0) {
             arch_memcpy_fast(pt_entry, &pt_stuff->pt_entries[i], sizeof(pt_table_entry_config));
             return PT_ERROR_SUCCESS;
         }
@@ -270,15 +280,17 @@ pt_table_error_type pt_table_update_entry(pt_table_id_type target_table_id,
     pt_table_config *pt_table;
     pt_table_entry_config *pt_entries;
     uint32_t *crc32;
+    pt_table_stuff_config updated;
 
-    if (pt_entry == NULL || pt_stuff == NULL) {
+    if (pt_entry == NULL || pt_stuff == NULL || pt_stuff->pt_table.entryCnt > PT_ENTRY_MAX) {
         return PT_ERROR_PARAMETER;
     }
 
-    pt_table = &pt_stuff->pt_table;
-    pt_entries = pt_stuff->pt_entries;
+    updated = *pt_stuff;
+    pt_table = &updated.pt_table;
+    pt_entries = updated.pt_entries;
 
-    if (target_table_id == PT_TABLE_ID_INVALID) {
+    if (target_table_id != PT_TABLE_ID_0 && target_table_id != PT_TABLE_ID_1) {
         return PT_ERROR_TABLE_NOT_VALID;
     }
 
@@ -326,13 +338,14 @@ pt_table_error_type pt_table_update_entry(pt_table_id_type target_table_id,
     }
 
     /* Write flash */
-    ret = gp_pt_table_flash_write(write_addr, (uint8_t *)pt_stuff, sizeof(pt_table_stuff_config));
+    ret = gp_pt_table_flash_write(write_addr, (uint8_t *)&updated, sizeof(updated));
 
     if (ret != SUCCESS) {
         //LOG_D_ERR("Flash Write error\r\n");
         return PT_ERROR_FALSH_WRITE;
     }
 
+    *pt_stuff = updated;
     return PT_ERROR_SUCCESS;
 }
 
@@ -399,6 +412,7 @@ void pt_table_init_default_fw(pt_table_stuff_config *pt_stuff, uint32_t fw_addr)
 {
     pt_table_config *pt_table;
     pt_table_entry_config *pt_entries;
+    uint32_t entries_crc32;
 
     memset(pt_stuff, 0, sizeof(pt_table_stuff_config));
     pt_table = &pt_stuff->pt_table;
@@ -409,7 +423,7 @@ void pt_table_init_default_fw(pt_table_stuff_config *pt_stuff, uint32_t fw_addr)
     pt_table->version = 0;
     pt_table->entryCnt = 1;
     pt_table->age = 0;
-    pt_table->crc32 = BFLB_Soft_CRC32((uint8_t *)&pt_table, sizeof(pt_table_config) - 4);
+    pt_table->crc32 = BFLB_Soft_CRC32((uint8_t *)pt_table, sizeof(pt_table_config) - 4);
     arch_memcpy_fast(pt_entries[0].name, "FW", 2);
     pt_entries[0].type = 0;
     pt_entries[0].device = 0;
@@ -418,6 +432,9 @@ void pt_table_init_default_fw(pt_table_stuff_config *pt_stuff, uint32_t fw_addr)
     pt_entries[0].max_len[0] = 0;
     pt_entries[0].len = 0;
     pt_entries[0].age = 0;
+
+    entries_crc32 = BFLB_Soft_CRC32((uint8_t *)pt_entries, sizeof(pt_table_entry_config));
+    arch_memcpy_fast(&pt_entries[1], &entries_crc32, sizeof(entries_crc32));
 }
 
 pt_table_error_type pt_table_get_iap_para(pt_table_iap_param_type *para)

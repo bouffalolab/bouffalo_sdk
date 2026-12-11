@@ -236,26 +236,21 @@ docs/api-documentation        # 文档更新
 ```
 
 ### 提交信息格式
-```
-[模块] 简短描述（50字符以内）
 
-详细说明（可选）：
-- 修改了什么
-- 为什么修改
-- 影响范围
+提交信息遵循 [CONTRIBUTING.md](CONTRIBUTING.md) 的完整规范。最少要求：
 
-示例：
-[wifi] 添加 WiFi 6 支持
+- subject 使用 Conventional Commits，例如 `fix(wl80211): reject stale event`，整行不超过 75 字符。
+- 第 2 行空行，第 3 行为 `Jira-Id: PROJECT-123`。
+- 有正文时第 4 行空行、正文从第 5 行开始；无正文时第 4 行直接开始 trailer。`Change-Id` 在 trailer 末尾。
+- 同一问题一个 commit，后续用 `git commit --amend`；push 使用 `refs/for/<branch>%topic=<Jira-Id>`。
 
-- 实现 802.11ax 协议栈
-- 添加 OFDMA 调度器
-- 优化功耗管理
-```
+完整的布局、Gerrit 流程、子仓规则、clang-format 和 Verified-1 排查见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ### 代码审查标准
 每次提交前检查：
 - ✅ 编译通过（无警告）
 - ✅ 代码风格一致
+- ✅ 改动的 C/C++ 行已运行 clang-format（见 [CONTRIBUTING.md](CONTRIBUTING.md#代码格式化)）
 - ✅ 错误处理完整
 - ✅ 内存管理正确（无泄漏）
 - ✅ 注释清晰（复杂逻辑）

@@ -2,3 +2,9 @@ mainmenu "SDK Configuration"
 
 source "$BL_SDK_BASE/Kconfig"
 
+config MEMTESTER_SINGLE_PASS
+    bool "Run one complete memtester pass"
+    depends on MEMTESTER
+    help
+      Run every memory test once and report the final exit status.
+

@@ -113,7 +113,7 @@ static int fill_rect(uint16_t x, uint16_t y, uint16_t w, uint16_t h, pixel_t col
             if (ch > rows) {
                 ch = rows;
             }
-            display_area_t area = { .x = x + dx, .y = y + dy, .w = cw, .h = ch };
+            display_draw_area_t area = { .x = x + dx, .y = y + dy, .w = cw, .h = ch };
 
             ret = display_draw(screen, &area, pixels, (size_t)cw * ch * sizeof(pixel_t));
             if (ret < 0) {
@@ -238,7 +238,7 @@ static int draw_center(void)
         if (rows > max_rows) {
             rows = max_rows;
         }
-        display_area_t area = { .x = x, .y = y + row, .w = BLOCK_W, .h = rows };
+        display_draw_area_t area = { .x = x, .y = y + row, .w = BLOCK_W, .h = rows };
 
         /* Arm BEFORE submit; completion may precede return, even without DMA. */
         pending_pixels = center_pixels + row * BLOCK_W;

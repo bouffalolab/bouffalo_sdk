@@ -27,6 +27,7 @@ sdk_library_add_sources_ifdef(CONFIG_ATMODULE_BT_CLASSIC src/at_bredr/at_bredr_c
 sdk_library_add_sources_ifdef(CONFIG_ATMODULE_BT_SPP src/at_bredr/at_bredr_spp.c)
 sdk_library_add_sources_ifdef(CONFIG_ATMODULE_BT_A2DP
     src/at_bredr/at_bredr_a2dp.c
+    src/at_bredr/at_bredr_a2dp_http.c
     src/at_bredr/at_bredr_a2dp_source.c)
 sdk_library_add_sources_ifdef(CONFIG_ATMODULE_BT_A2DP_SINK src/at_bredr/at_bredr_a2dp_sink.c)
 if(CONFIG_ATMODULE_BLE_OTA)

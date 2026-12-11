@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "bus/dbi/display_dbi.h"
+#include "display_os.h"
 #include "bflb_dbi.h"
 #include "dma_mgr.h"
 #include "bflb_irq.h"
@@ -13,7 +14,7 @@
 /* The core hands out &bus->base and this backend casts it back: base has to stay the first member */
 _Static_assert(offsetof(display_dbi_bus_t, base) == 0, "display_bus_t must be the first member");
 
-#if defined(BL616CL) || defined(BL618DG)
+#if defined(BL616CL) || defined(BL602P) || defined(BL618DG)
 #define DBI_CLK_MAX_B8     54000000u
 #define DBI_CLK_MAX_SERIAL 80000000u
 #else
@@ -29,7 +30,9 @@ _Static_assert(offsetof(display_dbi_bus_t, base) == 0, "display_bus_t must be th
 #define DBI_PARAM_MAX             255u         /* data length of bflb_dbi_send_cmd_data() is uint8_t */
 #define DBI_READ_MAX              8u           /* DBI_READ_DATA_BYTE_MAX */
 #define DBI_PIXEL_MAX             0x00FFFFFFu  /* 24-bit pixel counter */
-#define DMA_LLI_BYTES             (4064u * 4u) /* one LLI node at 32-bit width */
+#define DBI_DMA_WIDTH             DMA_DATA_WIDTH_32BIT
+#define DBI_DMA_UNIT_BYTES        (1u << DBI_DMA_WIDTH)
+#define DBI_DMA_LLI_ITEMS         4064u /* DMA transfer units per LLI node */
 #define QSPI_ADDR_BYTES           3u
 #define QSPI_CODE_ADDR_MASK       0x00FFFFFFu /* the protocol code: address template in bits 23..0, opcode in 31..24 */
 #define QSPI_CODE_OPCODE_SHIFT    24u
@@ -153,8 +156,8 @@ static int dbi_init(display_bus_t *base)
             .dst_addr_inc = DMA_ADDR_INCREMENT_DISABLE,
             .src_burst_count = DMA_BURST_INCR4,
             .dst_burst_count = DMA_BURST_INCR4,
-            .src_width = DMA_DATA_WIDTH_32BIT,
-            .dst_width = DMA_DATA_WIDTH_32BIT,
+            .src_width = DBI_DMA_WIDTH,
+            .dst_width = DBI_DMA_WIDTH,
         };
 
         const dma_mgr_request_t request = { .periph = bus->dbi, .event = DMA_MGR_EVENT_TX };
@@ -169,7 +172,7 @@ static int dbi_init(display_bus_t *base)
         if (ret < 0) {
             return ret;
         }
-#if defined(BL616CL)
+#if defined(BL616CL) || defined(BL602P)
         dma_mgr_caps_t caps;
         if (dma_mgr_get_caps(bus->dma, &caps) == 0 && caps.max_burst_bytes >= 32) { /* larger FIFO: INCR8 */
             bus->fifo_threshold = DBI_FIFO_THRESHOLD_INCR8;
@@ -214,6 +217,8 @@ static int dbi_attach(display_bus_t *base, display_io_t *io)
 {
     display_dbi_bus_t *bus = to_dbi_bus(base);
     const display_io_cfg_t *cfg = &io->cfg;
+    const uint8_t dma_unit_bytes = DBI_DMA_UNIT_BYTES;
+    const uint32_t lli_bytes = DBI_DMA_LLI_ITEMS * dma_unit_bytes;
     bool qspi = cfg->iface == DISPLAY_IFACE_QSPI;
     uint32_t mask = DISPLAY_FMT_BIT(DISPLAY_FMT_RGB565) | DISPLAY_FMT_BIT(DISPLAY_FMT_RGB888) |
                     DISPLAY_FMT_BIT(DISPLAY_FMT_XRGB8888);
@@ -235,9 +240,19 @@ static int dbi_attach(display_bus_t *base, display_io_t *io)
         .flags = (bus->dma ? DISPLAY_IO_CAP_DMA : 0) | (qspi ? 0 : DISPLAY_IO_CAP_READ),
         .format_mask = mask,
         .max_param_bytes = DBI_PARAM_MAX,
-        .max_color_bytes = bus->dma ? bus->cfg.lli_count * DMA_LLI_BYTES : DBI_PIXEL_MAX,
-        .color_align = 4, /* FIFO and DMA fetch 32-bit words */
+        .max_color_bytes = bus->dma ? bus->cfg.lli_count * lli_bytes : DBI_PIXEL_MAX,
+        .color_align = dma_unit_bytes,
     };
+    if (bus->dma) {
+        uint32_t max_pixel_bytes = DBI_PIXEL_MAX * display_format_bytes(cfg->format);
+
+        if (io->caps.max_color_bytes > max_pixel_bytes) {
+            io->caps.max_color_bytes = max_pixel_bytes;
+        }
+        io->caps.strided_row_align = dma_unit_bytes;
+        io->caps.max_strided_rows = bus->cfg.lli_count;
+        io->caps.max_strided_row_bytes = lli_bytes;
+    }
     return 0;
 }
 
@@ -369,6 +384,30 @@ static int dbi_write(display_bus_t *base, display_io_t *io, const display_io_msg
     return ret < 0 ? -EIO : 0;
 }
 
+/** @brief Load one DMA descriptor per visible row into the DBI TX channel. */
+static int dbi_reload_strided(display_dbi_bus_t *bus, const display_io_msg_t *msg)
+{
+    struct bflb_dma_channel_lli_pool_s *lli = bus->cfg.lli;
+    uint32_t rows = msg->len / msg->row_bytes;
+    union bflb_dma_lli_control_s control = {
+        .WORD = (uint32_t)bflb_dma_feature_control(bus->dma, DMA_CMD_GET_LLI_CONTROL, 0),
+    };
+    const uint32_t dma_unit_bytes = 1u << control.bits.SWidth;
+
+    control.bits.TransferSize = msg->row_bytes / dma_unit_bytes;
+    for (uint32_t row = 0; row < rows; row++) {
+        bool last = row + 1u == rows;
+
+        control.bits.I = last;
+        lli[row].src_addr = (uint32_t)(uintptr_t)msg->tx + row * msg->stride;
+        lli[row].dst_addr = bus->dma_info.fifo_addr;
+        lli[row].nextlli = last ? 0 : (uint32_t)(uintptr_t)&lli[row + 1];
+        lli[row].control = control;
+    }
+    display_os_dcache_clean(lli, rows * sizeof(*lli));
+    return bflb_dma_feature_control(bus->dma, DMA_CMD_SET_LLI_CONFIG, (uintptr_t)lli);
+}
+
 /**
  * @brief Bus op write_dma: start the controller in pixel mode and let the DMA feed its FIFO.
  *        Completion is reported by dbi_isr().
@@ -377,22 +416,30 @@ static int dbi_write_dma(display_bus_t *base, display_io_t *io, const display_io
 {
     display_dbi_bus_t *bus = to_dbi_bus(base);
     uint32_t count = dbi_pixel_count(io, msg);
-    struct bflb_dma_channel_lli_transfer_s transfer;
-    uint32_t size;
 
     if (msg->cmd == DISPLAY_IO_NO_CMD) {
         return -ENOTSUP;
     }
-    /* Number of bytes the DMA has to feed (rounded up to 32-bit words) */
-    size = (uint32_t)bflb_dbi_feature_control(bus->dbi, DBI_CMD_GET_SIZE_OF_PIXEL_CNT, count);
-    if (size > bus->cfg.lli_count * DMA_LLI_BYTES) {
-        return -E2BIG;
-    }
-    transfer.src_addr = (uint32_t)(uintptr_t)msg->tx;
-    transfer.dst_addr = bus->dma_info.fifo_addr;
-    transfer.nbytes = size;
-    if (bflb_dma_channel_lli_reload(bus->dma, bus->cfg.lli, bus->cfg.lli_count, &transfer, 1) < 0) {
-        return -E2BIG;
+    if (msg->stride) {
+        int ret = dbi_reload_strided(bus, msg);
+
+        if (ret < 0) {
+            return ret;
+        }
+    } else {
+        /* Number of bytes the DMA has to feed (rounded up to 32-bit words). */
+        uint32_t size = (uint32_t)bflb_dbi_feature_control(bus->dbi, DBI_CMD_GET_SIZE_OF_PIXEL_CNT, count);
+        if (size > bus->cfg.lli_count * DBI_DMA_LLI_ITEMS * DBI_DMA_UNIT_BYTES) {
+            return -E2BIG;
+        }
+        struct bflb_dma_channel_lli_transfer_s transfer = {
+            .src_addr = (uint32_t)(uintptr_t)msg->tx,
+            .dst_addr = bus->dma_info.fifo_addr,
+            .nbytes = size,
+        };
+        if (bflb_dma_channel_lli_reload(bus->dma, bus->cfg.lli, bus->cfg.lli_count, &transfer, 1) < 0) {
+            return -E2BIG;
+        }
     }
     /* Order: start the pixel command, unmask TC, link the DMA request, then start the channel */
     bflb_dbi_send_cmd_pixel(bus->dbi, dbi_prepare_cmd(bus, io, msg), count, NULL); /* start only */

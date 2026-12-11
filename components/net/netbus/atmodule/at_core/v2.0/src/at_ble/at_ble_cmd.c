@@ -20,6 +20,7 @@
 #include <timers.h>
 #include <semphr.h>
 #include "utils_hex.h"
+#include "bt_uuid.h"
 
 #include "at_main.h"
 #include "at_core.h"
@@ -36,6 +37,7 @@
 #include "conn.h"
 #include "hogp.h"
 #include "at_ble_hid.h"
+#include "at_bt_conn.h"
 #endif
 #include "at_pal.h"
 #ifdef CONFIG_ATMODULE_NETWORK
@@ -1088,6 +1090,7 @@ static int at_query_cmd_ble_gatts_service(int argc, const char **argv)
     int i;
     uint8_t uuid[16];
     uint8_t type;
+    bool started;
     char uuid_string[33];
     uint8_t uuid_type;
     if (at_ble_gatts_default_report(false)) {
@@ -1097,12 +1100,13 @@ static int at_query_cmd_ble_gatts_service(int argc, const char **argv)
         return AT_RESULT_WITH_SUB_CODE(AT_SUB_NOT_INIT);
 
     for (i = 0; i < BLE_SRV_MAX_NUM; i++) {
-        if (at_ble_gatts_service_get(i, uuid, &type,&uuid_type)) {
+        if (at_ble_gatts_service_get(i, uuid, &type, &uuid_type, &started)) {
             if(uuid_type==0)
                 hex_to_string(uuid, 2, uuid_string, sizeof(uuid_string));
             else
                 hex_to_string(uuid, sizeof(uuid), uuid_string, sizeof(uuid_string));
-            at_report_string("+BLEGATTSSRV:%d,\"%s\",%d,%d\r\n", i, uuid_string, type,uuid_type);
+            at_report_string("+BLEGATTSSRV:%d,%u,%s%s,%u\r\n", i + 1, started, uuid_type == BT_UUID_TYPE_16 ? "0x" : "",
+                             uuid_string, type);
         }
     }
 
@@ -1223,7 +1227,6 @@ static int at_query_cmd_ble_gatts_char(int argc, const char **argv)
     int i, j;
     uint8_t uuid[16];
     uint32_t prop;
-    uint32_t perm;
     uint8_t uuidtype;
     char uuid_string[33];
     if (at_ble_gatts_default_report(true)) {
@@ -1235,12 +1238,16 @@ static int at_query_cmd_ble_gatts_char(int argc, const char **argv)
 
     for (i = 0; i < BLE_SRV_MAX_NUM; i++) {
         for (j = 0; j < BLE_CHAR_MAX_NUM; j++) {
-            if (at_ble_gatts_service_char_get(i, j, uuid, &prop,&perm,&uuidtype)) {
+            if (at_ble_gatts_service_char_get(i, j, uuid, &prop, &uuidtype)) {
                 if(uuidtype==0)
                     hex_to_string(uuid, 2, uuid_string, sizeof(uuid_string));
                 else
                     hex_to_string(uuid, sizeof(uuid), uuid_string, sizeof(uuid_string));
-                at_report_string("+BLEGATTSCHAR:%d,%d,\"%s\",%d,%d,%d\r\n", i, j, uuid_string, prop,perm,uuidtype);
+                at_report_string("+BLEGATTSCHAR:\"char\",%d,%d,%s%s,0x%02x\r\n", i + 1, j + 1,
+                                 uuidtype == BT_UUID_TYPE_16 ? "0x" : "", uuid_string, (unsigned int)prop);
+                if (prop & (BLE_GATT_CHAR_PROP_NOTIFY | BLE_GATT_CHAR_PROP_INDICATE)) {
+                    at_report_string("+BLEGATTSCHAR:\"desc\",%d,%d,1,0x2902\r\n", i + 1, j + 1);
+                }
             }
         }
     }
@@ -1295,18 +1302,10 @@ static int at_setup_cmd_ble_gatts_char_create(int argc, const char **argv)
     return AT_RESULT_CODE_OK;
 }
 
-static int ble_gatts_receive_value(uint8_t *buffer, int length)
+static int ble_receive_value(uint8_t *buffer, int length)
 {
     AT_CMD_RESPONSE(AT_CMD_MSG_WAIT_DATA);
-    int received = 0;
-    while (received < length) {
-        int count = AT_CMD_DATA_RECV(buffer + received, length - received);
-        if (count <= 0) {
-            return -1;
-        }
-        received += count;
-    }
-    return 0;
+    return at_cmd_recv_exact(buffer, length);
 }
 
 static int at_setup_cmd_ble_gatts_set_attr(int argc, const char **argv)
@@ -1327,8 +1326,7 @@ static int at_setup_cmd_ble_gatts_set_attr(int argc, const char **argv)
         return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
     }
     uint8_t buffer[BLE_GATT_ATTR_VALUE_MAX_LEN];
-    if (ble_gatts_receive_value(buffer, length) ||
-        at_ble_gatts_default_value(srv_idx, char_idx, desc_idx, buffer, length)) {
+    if (ble_receive_value(buffer, length) || at_ble_gatts_default_value(srv_idx, char_idx, desc_idx, buffer, length)) {
         return AT_RESULT_WITH_SUB_CODE(AT_SUB_CMD_EXEC_FAIL);
     }
     return AT_RESULT_CODE_OK;
@@ -1347,154 +1345,72 @@ static int at_setup_cmd_ble_service_changed(int argc, const char **argv)
     return AT_RESULT_CODE_OK;
 }
 
-static int ble_gatts_send_default(int argc, const char **argv, bool indicate)
+static int ble_gatts_send_value(int argc, const char **argv, bool indicate)
 {
-    if (argc != 4) {
-        return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
+    if (at_ble_config->work_role != BLE_SERVER && at_ble_config->work_role != BLE_DUALMODE) {
+        return AT_RESULT_WITH_SUB_CODE(AT_SUB_NOT_INIT);
     }
-    int conn_idx, srv_idx, char_idx, length;
-    AT_CMD_PARSE_NUMBER(0, &conn_idx);
-    AT_CMD_PARSE_NUMBER(1, &srv_idx);
-    AT_CMD_PARSE_NUMBER(2, &char_idx);
-    AT_CMD_PARSE_NUMBER(3, &length);
+
+    bool default_services = at_ble_gatts_default_active();
+    int conn_idx = 0;
+    int srv_idx, char_idx, length;
+    if (argc == 4) {
+        AT_CMD_PARSE_NUMBER(0, &conn_idx);
+        AT_CMD_PARSE_NUMBER(1, &srv_idx);
+        AT_CMD_PARSE_NUMBER(2, &char_idx);
+        if (srv_idx < 1 || char_idx < 1) {
+            return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
+        }
+        if (!default_services) {
+            srv_idx--;
+            char_idx--;
+        }
+    } else {
+        if (default_services) {
+            return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
+        }
+        /* The three-argument form uses the custom service slots on connection 0. */
+        AT_CMD_PARSE_NUMBER(0, &srv_idx);
+        AT_CMD_PARSE_NUMBER(1, &char_idx);
+    }
+    AT_CMD_PARSE_NUMBER(argc - 1, &length);
+
     int mtu;
     if (!at_ble_conn_get_mtu(conn_idx, &mtu) || length < 1 || length > BLE_GATT_ATTR_VALUE_MAX_LEN ||
-        length > mtu - 3 || at_ble_gatts_default_send(conn_idx, srv_idx, char_idx, NULL, length, indicate)) {
+        length > mtu - 3) {
         return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
     }
+    /* Check that the peer has subscribed before prompting for data. */
+    int err;
+    if (default_services) {
+        err = at_ble_gatts_default_send(conn_idx, srv_idx, char_idx, NULL, length, indicate);
+    } else {
+        err = at_ble_gatts_dynamic_send(conn_idx, srv_idx, char_idx, NULL, length, indicate);
+    }
+    if (err) {
+        return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
+    }
+
     uint8_t buffer[BLE_GATT_ATTR_VALUE_MAX_LEN];
-    if (ble_gatts_receive_value(buffer, length) ||
-        at_ble_gatts_default_send(conn_idx, srv_idx, char_idx, buffer, length, indicate)) {
+    if (ble_receive_value(buffer, length)) {
         return AT_RESULT_WITH_SUB_CODE(AT_SUB_CMD_EXEC_FAIL);
     }
-    return AT_RESULT_CODE_OK;
+    if (default_services) {
+        err = at_ble_gatts_default_send(conn_idx, srv_idx, char_idx, buffer, length, indicate);
+    } else {
+        err = at_ble_gatts_dynamic_send(conn_idx, srv_idx, char_idx, buffer, length, indicate);
+    }
+    return err ? AT_RESULT_WITH_SUB_CODE(AT_SUB_CMD_EXEC_FAIL) : AT_RESULT_CODE_OK;
 }
 
 static int at_setup_cmd_ble_gatts_notify(int argc, const char **argv)
 {
-    if (at_ble_gatts_default_active()) {
-        return ble_gatts_send_default(argc, argv, false);
-    }
-    int conn_index = 0;
-    int conn_index_valid __attribute__((unused)) = 0;
-    int srv_idx = 0;
-    int char_idx = 0;
-    int length = 0;
-    int recv_num = 0;
-    int send_num = 0;
-
-    if (at_ble_config->work_role != BLE_SERVER&&at_ble_config->work_role != BLE_DUALMODE)
-        return AT_RESULT_WITH_SUB_CODE(AT_SUB_NOT_INIT);
-    
-    
-    AT_CMD_PARSE_NUMBER(0, &srv_idx);
-    AT_CMD_PARSE_NUMBER(1, &char_idx );
-    AT_CMD_PARSE_NUMBER(2, &length);
-    AT_CMD_PARSE_OPT_NUMBER(3, &conn_index,conn_index_valid);
-
-    if (!at_ble_is_valid_conn_idx(conn_index))
-        return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
-    
-    if (!at_ble_is_connected(conn_index))
-        return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
-
-    if (srv_idx < 0 || srv_idx >= BLE_SRV_MAX_NUM)
-        return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
-    if (char_idx < 0 || char_idx >= BLE_CHAR_MAX_NUM)
-        return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
-    if (length <= 0 || length > 244) {
-        return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
-    }
-
-    char *buffer = (char *)at_malloc(length);
-    if (!buffer) {
-        AT_BLE_CMD_PRINTF("malloc %d bytes failed\r\n", length);
-        buffer = NULL;
-        return AT_RESULT_WITH_SUB_CODE(AT_SUB_NO_MEMORY);
-    }
-    at_response_result(AT_RESULT_CODE_OK);
-    AT_CMD_RESPONSE(AT_CMD_MSG_WAIT_DATA);
-    while(recv_num < length) {
-       recv_num += AT_CMD_DATA_RECV(buffer + recv_num, length - recv_num);
-    }
-    at_report_string("Recv %d bytes\r\n", recv_num);
-    
-    if (recv_num != length) {
-        at_free(buffer);
-        buffer = NULL;
-        AT_BLE_CMD_PRINTF("Data reception incomplete: expected %d, got %d\r\n", length, recv_num);
-        return AT_RESULT_WITH_SUB_CODE(AT_SUB_CMD_EXEC_FAIL);
-    }
-    send_num = at_ble_gatts_service_notify(conn_index, srv_idx, char_idx, buffer, recv_num);
-    at_free(buffer);
-    buffer = NULL;
-
-
-    if (send_num != recv_num) {
-        return AT_RESULT_CODE_SEND_FAIL;
-    }
-
-    return AT_RESULT_CODE_SEND_OK;
+    return ble_gatts_send_value(argc, argv, false);
 }
 
 static int at_setup_cmd_ble_gatts_indicate(int argc, const char **argv)
 {
-    if (at_ble_gatts_default_active()) {
-        return ble_gatts_send_default(argc, argv, true);
-    }
-    int srv_idx = 0;
-    int conn_index = 0;
-    int conn_index_valid __attribute__((unused)) = 0;
-    int char_idx = 0;
-    int length = 0;
-    int recv_num = 0;
-    int send_num = 0;
-
-    if (at_ble_config->work_role != BLE_SERVER&&at_ble_config->work_role != BLE_DUALMODE)
-        return AT_RESULT_WITH_SUB_CODE(AT_SUB_NOT_INIT);
-    
-    AT_CMD_PARSE_NUMBER(0, &srv_idx);
-    AT_CMD_PARSE_NUMBER(1, &char_idx );
-    AT_CMD_PARSE_NUMBER(2, &length);
-    AT_CMD_PARSE_OPT_NUMBER(3, &conn_index,conn_index_valid);
-
-    if (!at_ble_is_valid_conn_idx(conn_index))
-        return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
-
-    if (srv_idx < 0 || srv_idx >= BLE_SRV_MAX_NUM)
-        return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
-    if (char_idx < 0 || char_idx >= BLE_CHAR_MAX_NUM)
-       return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
-    if (length <= 0 || length > 244) {
-        return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
-    }
-
-    char *buffer = (char *)at_malloc(length);
-    if (!buffer) {
-        AT_BLE_CMD_PRINTF("malloc %d bytes failed\r\n", length);
-        buffer = NULL;
-        return AT_RESULT_WITH_SUB_CODE(AT_SUB_NO_MEMORY);
-    }
-
-    AT_CMD_RESPONSE(AT_CMD_MSG_WAIT_DATA);
-    while(recv_num < length) {
-       recv_num += AT_CMD_DATA_RECV(buffer + recv_num, length - recv_num);
-    }
-    at_report_string("Recv %d bytes\r\n", recv_num);
-    if (recv_num != length) {
-        at_free(buffer);
-        buffer = NULL;
-        AT_BLE_CMD_PRINTF("Data reception incomplete: expected %d, got %d\r\n", length, recv_num);
-        return AT_RESULT_WITH_SUB_CODE(AT_SUB_CMD_EXEC_FAIL);
-    }
-    send_num = at_ble_gatts_service_indicate(conn_index, srv_idx, char_idx, buffer, recv_num);
-    at_free(buffer);
-    buffer = NULL;
-
-    if (send_num != recv_num) {
-        return AT_RESULT_CODE_SEND_FAIL;
-    }
-    return AT_RESULT_CODE_SEND_OK;
+    return ble_gatts_send_value(argc, argv, true);
 }
 
 static int at_setup_cmd_ble_gatts_read(int argc, const char **argv)
@@ -1502,9 +1418,8 @@ static int at_setup_cmd_ble_gatts_read(int argc, const char **argv)
     int srv_idx = 0;
     int char_idx = 0;
     int length = 0;
-    int recv_num = 0;
-    int send_num = 0;
-    
+    int send_num;
+
     if (at_ble_config->work_role != BLE_SERVER&&at_ble_config->work_role != BLE_DUALMODE)
         return AT_RESULT_WITH_SUB_CODE(AT_SUB_NOT_INIT);
 
@@ -1528,25 +1443,18 @@ static int at_setup_cmd_ble_gatts_read(int argc, const char **argv)
             return AT_RESULT_WITH_SUB_CODE(AT_SUB_NO_MEMORY);
         }
 
-        AT_CMD_RESPONSE(AT_CMD_MSG_WAIT_DATA);
-        while(recv_num < length) {
-            recv_num += AT_CMD_DATA_RECV(buffer + recv_num, length - recv_num);
-        }
-        at_report_string("Recv %d bytes\r\n", recv_num);
-        if (recv_num != length) {
+        if (ble_receive_value((uint8_t *)buffer, length)) {
             at_free(buffer);
-            buffer = NULL;
-            AT_BLE_CMD_PRINTF("Data reception incomplete: expected %d, got %d\r\n", length, recv_num);
             return AT_RESULT_WITH_SUB_CODE(AT_SUB_CMD_EXEC_FAIL);
         }
-        send_num = at_ble_gatts_service_read(srv_idx, char_idx, buffer, recv_num);
+        at_report_string("Recv %d bytes\r\n", length);
+        send_num = at_ble_gatts_service_read(srv_idx, char_idx, buffer, length);
         at_free(buffer);
-        buffer = NULL;
     } else {
         send_num = at_ble_gatts_service_read(srv_idx, char_idx, NULL, 0);
     }
 
-    if (send_num != recv_num) {
+    if (send_num != length) {
         return AT_RESULT_CODE_SEND_FAIL;
     }
 
@@ -1646,7 +1554,6 @@ static int at_setup_cmd_ble_gattc_write(int argc, const char **argv)
     int char_idx = 0;
     int desc_idx = 0;
     int length = 0;
-    int recv_num = 0;
 
     if (at_ble_config->work_role != BLE_CLIENT&&at_ble_config->work_role != BLE_DUALMODE)
         return AT_RESULT_WITH_SUB_CODE(AT_SUB_NOT_INIT);
@@ -1682,25 +1589,13 @@ static int at_setup_cmd_ble_gattc_write(int argc, const char **argv)
         return AT_RESULT_WITH_SUB_CODE(AT_SUB_NO_MEMORY);
     }
 
-    AT_CMD_RESPONSE(AT_CMD_MSG_WAIT_DATA);
-    while(recv_num < length) {
-        int count = AT_CMD_DATA_RECV(buffer + recv_num, length - recv_num);
-        if (count <= 0) {
-            break;
-        }
-        recv_num += count;
-    }
-
-    if (recv_num != length) {
+    if (ble_receive_value((uint8_t *)buffer, length)) {
         at_free(buffer);
-        buffer = NULL;
-        AT_BLE_CMD_PRINTF("Data reception incomplete: expected %d, got %d\r\n", length, recv_num);
         return AT_RESULT_WITH_SUB_CODE(AT_SUB_CMD_EXEC_FAIL);
     }
 
-    bool written = at_ble_gattc_service_write(conn_index, srv_idx, char_idx, desc_idx, buffer, recv_num);
+    bool written = at_ble_gattc_service_write(conn_index, srv_idx, char_idx, desc_idx, buffer, length);
     at_free(buffer);
-    buffer = NULL;
 
     if (!written) {
         return AT_RESULT_WITH_SUB_CODE(AT_SUB_CMD_EXEC_FAIL);
@@ -2710,7 +2605,7 @@ static int at_setup_cmd_ble_hid_keyboard(int argc, const char **argv)
         return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
     }
 
-    struct bt_conn *peer = at_ble_hid_peer_get();
+    AT_BT_CONN_REF(peer, at_ble_hid_peer_get());
     if (!peer) {
         return AT_RESULT_CODE_ERROR;
     }
@@ -2719,7 +2614,6 @@ static int at_setup_cmd_ble_hid_keyboard(int argc, const char **argv)
         const uint8_t released[HOGP_KEY_COUNT] = { 0 };
         err = hogp_send_keyboard(peer, modifiers, released);
     }
-    bt_conn_unref(peer);
     return err ? AT_RESULT_CODE_ERROR : AT_RESULT_CODE_OK;
 }
 
@@ -2734,12 +2628,11 @@ static int at_setup_cmd_ble_hid_mouse(int argc, const char **argv)
         return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
     }
 
-    struct bt_conn *peer = at_ble_hid_peer_get();
+    AT_BT_CONN_REF(peer, at_ble_hid_peer_get());
     if (!peer) {
         return AT_RESULT_CODE_ERROR;
     }
     int err = hogp_send_mouse(peer, buttons, x, y, wheel);
-    bt_conn_unref(peer);
     return err ? AT_RESULT_CODE_ERROR : AT_RESULT_CODE_OK;
 }
 
@@ -2750,7 +2643,7 @@ static int at_setup_cmd_ble_hid_consumer(int argc, const char **argv)
         return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
     }
 
-    struct bt_conn *peer = at_ble_hid_peer_get();
+    AT_BT_CONN_REF(peer, at_ble_hid_peer_get());
     if (!peer) {
         return AT_RESULT_CODE_ERROR;
     }
@@ -2758,7 +2651,6 @@ static int at_setup_cmd_ble_hid_consumer(int argc, const char **argv)
     if (!err && usage) {
         err = hogp_send_consumer(peer, 0);
     }
-    bt_conn_unref(peer);
     return err ? AT_RESULT_CODE_ERROR : AT_RESULT_CODE_OK;
 }
 

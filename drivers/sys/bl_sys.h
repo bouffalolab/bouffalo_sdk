@@ -11,6 +11,8 @@
 #include "bl616_sys.h"
 #elif defined(BL616CL)
 #include "bl616cl_sys.h"
+#elif defined(BL602P)
+#include "bl602p_sys.h"
 #elif defined(BL618DG)
 #include "bl618dg_sys.h"
 #endif

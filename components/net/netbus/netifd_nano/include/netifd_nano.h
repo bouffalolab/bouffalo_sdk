@@ -110,6 +110,8 @@ int netifd_pppoe_stop(const char* ifname);
  * @return struct netif*: pointer to created netif on success, NULL on failure
  */
 struct netif *netifd_bridge_create(const char* bridge_name);
+/* The application sets the bridge-wide dynamic capacity. Netifd sets the static capacity. */
+struct netif *netifd_bridge_create_with_fdb_capacity(const char *bridge_name, uint16_t dynamic_capacity);
 
 /**
  * @brief Delete bridge interface

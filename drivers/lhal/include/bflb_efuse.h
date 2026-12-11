@@ -106,7 +106,7 @@ int bflb_efuse_write_mac_address_opt(uint8_t slot, uint8_t mac[6], uint8_t progr
  */
 int bflb_efuse_read_mac_address_opt(uint8_t slot, uint8_t mac[6], uint8_t reload);
 
-#if defined(BL616CL) || defined(BL618DG)
+#if (defined(BL616CL) || defined(BL602P)) || defined(BL618DG)
 /**
  * @brief  Efuse read adc vref trim
  *

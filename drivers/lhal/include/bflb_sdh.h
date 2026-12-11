@@ -11,7 +11,7 @@
   * @{
   */
 
-#if defined(BL616) || defined(BL616CL)  
+#if defined(BL616) || (defined(BL616CL) || defined(BL602P))  
 #define SDH_STD_V3
 #elif defined(BL618DG) 
 #define SDH_STD_V3_SMIH

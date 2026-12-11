@@ -25,9 +25,11 @@ typedef struct {
     audio_codec_dev_t *playback;
     audio_codec_dev_t *capture;
     uint16_t mic_mask;
+    uint16_t ref_mask;
     uint16_t speaker_mask;
     uint8_t tx_slots;
     uint8_t tx_slot_bytes;
+    bool capture_lr_swapped;
 } audio_controls_config_t;
 
 int audio_controls_init(const audio_controls_config_t *config);
@@ -39,9 +41,9 @@ uint16_t audio_controls_get_speaker_mute_mask(void);
 /* True only when every physical playback output is muted. */
 bool audio_controls_playback_is_muted(void);
 
-/* Global controls select all declared channels of that role. Channel masks
- * are nonzero PCM slot masks; reference/unknown slots are rejected. Percent is
- * 0..100; analog gain uses native dB steps. All-mute getters mean every declared
+/* Global controls select all declared channels of that role. Explicit gain
+ * masks may also select a reference slot with codec gain support. Percent is
+ * 0..100. Gain uses native dB steps. All-mute getters mean every declared
  * channel is muted; use per-channel state to distinguish a partial mute. */
 int wave_player_set_mic_volume(uint8_t volume);
 int wave_player_set_mic_channel_volume(uint16_t mask, uint8_t volume);

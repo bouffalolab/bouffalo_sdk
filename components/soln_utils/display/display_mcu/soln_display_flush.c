@@ -46,7 +46,7 @@ static void restore_rgb(void)
     bflb_dbi_feature_control(dbi, DBI_CMD_CLEAR_TX_FIFO, 0);
 }
 
-static int submit_band(const display_area_t *area, const void *pixels)
+static int submit_band(const display_draw_area_t *area, const void *pixels)
 {
     int ret = display_os_sem_take(&transfer_sem, DISPLAY_OS_WAIT_FOREVER);
     if (ret) {
@@ -106,7 +106,7 @@ int soln_disp_dbi_init(void)
             if (rows > SOLN_DISPLAY_BAND_ROWS) {
                 rows = SOLN_DISPLAY_BAND_ROWS;
             }
-            display_area_t area = { .x = 0, .y = y, .w = screen_info.width, .h = rows };
+            display_draw_area_t area = { .x = 0, .y = y, .w = screen_info.width, .h = rows };
             ret = display_draw(screen, &area, bands[0], (size_t)area.w * area.h * 3u);
         }
     }
@@ -159,7 +159,7 @@ static int flush_packed_frame(const uint8_t *src, unsigned width, unsigned heigh
             pixels = bands[index];
             index ^= 1u;
         }
-        display_area_t area = { .x = 0, .y = y, .w = width, .h = rows };
+        display_draw_area_t area = { .x = 0, .y = y, .w = width, .h = rows };
         int ret = submit_band(&area, pixels);
         if (ret) {
             return ret;
@@ -181,7 +181,7 @@ static int flush_yuyv422_frame(const uint8_t *src, unsigned width, unsigned heig
         soln_yuyv422_to_yuv444_band(bands[index], src, width, y, rows);
         size_t bytes = (size_t)width * rows * 3u;
         memset(bands[index] + bytes, 0, (4u - bytes % 4u) % 4u);
-        display_area_t area = { .x = 0, .y = y, .w = width, .h = rows };
+        display_draw_area_t area = { .x = 0, .y = y, .w = width, .h = rows };
         int ret = submit_band(&area, bands[index]);
         if (ret) {
             return ret;
@@ -200,7 +200,7 @@ static int flush_yuyv422_640x480_to_480x320(const uint8_t *src)
             rows = SOLN_DISPLAY_BAND_ROWS;
         }
         soln_yuyv422_640x480_to_yuv444_480x320_band(bands[index], src, y, rows);
-        display_area_t area = { .x = 0, .y = y, .w = 480, .h = rows };
+        display_draw_area_t area = { .x = 0, .y = y, .w = 480, .h = rows };
         int ret = submit_band(&area, bands[index]);
         if (ret) {
             return ret;
@@ -301,7 +301,7 @@ int soln_disp_draw_text(uint16_t x, uint16_t y, uint32_t fg, uint32_t bg, const 
         char glyph[2] = { *text, '\0' };
         int ret = display_simple_font_draw(&cfg, bands[0], 0, 0, glyph);
         if (!ret) {
-            display_area_t area = { .x = x, .y = y, .w = 8, .h = rows };
+            display_draw_area_t area = { .x = x, .y = y, .w = 8, .h = rows };
             ret = display_draw(screen, &area, bands[0], (size_t)8u * rows * 3u);
         }
         if (ret) {

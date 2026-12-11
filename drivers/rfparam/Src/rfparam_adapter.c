@@ -22,6 +22,29 @@
 #include "bl616cl_hbn.h"
 #include "bl616cl_mfg_media.h"
 #include "rfparam_bl616cl_flash_otp.h"
+
+#define RFPARAM_MEDIA_EFUSE RFPARAM_BL616CL_MEDIA_EFUSE
+#define RFPARAM_MEDIA_FLASH_OTP RFPARAM_BL616CL_MEDIA_FLASH_OTP
+#define rfparam_chip_flash_otp_read_bz_poweroffset rfparam_bl616cl_flash_otp_read_bz_poweroffset
+#define rfparam_chip_flash_otp_read_capcode rfparam_bl616cl_flash_otp_read_capcode
+#define rfparam_chip_flash_otp_read_hp_poweroffset rfparam_bl616cl_flash_otp_read_hp_poweroffset
+#define rfparam_chip_flash_otp_read_lp_poweroffset rfparam_bl616cl_flash_otp_read_lp_poweroffset
+#define rfparam_chip_flash_otp_read_temperature_mp rfparam_bl616cl_flash_otp_read_temperature_mp
+#define rfparam_chip_get_rf_param_media rfparam_bl616cl_get_rf_param_media
+#elif defined(BL602P)
+#include "bl602p_aon.h"
+#include "bl602p_hbn.h"
+#include "bl602p_mfg_media.h"
+#include "rfparam_bl602p_flash_otp.h"
+
+#define RFPARAM_MEDIA_EFUSE RFPARAM_BL602P_MEDIA_EFUSE
+#define RFPARAM_MEDIA_FLASH_OTP RFPARAM_BL602P_MEDIA_FLASH_OTP
+#define rfparam_chip_flash_otp_read_bz_poweroffset rfparam_bl602p_flash_otp_read_bz_poweroffset
+#define rfparam_chip_flash_otp_read_capcode rfparam_bl602p_flash_otp_read_capcode
+#define rfparam_chip_flash_otp_read_hp_poweroffset rfparam_bl602p_flash_otp_read_hp_poweroffset
+#define rfparam_chip_flash_otp_read_lp_poweroffset rfparam_bl602p_flash_otp_read_lp_poweroffset
+#define rfparam_chip_flash_otp_read_temperature_mp rfparam_bl602p_flash_otp_read_temperature_mp
+#define rfparam_chip_get_rf_param_media rfparam_bl602p_get_rf_param_media
 #endif
 
 #define DBG_TAG "rfparam"
@@ -39,14 +62,14 @@ static struct wl_cfg_t *g_rfparam_cfg = NULL;
 static uint8_t g_rfparam_init_mode = WL_API_MODE_ALL;
 static uint32_t g_tlv_base_addr;
 
-#if defined(BL616CL)
+#if defined(BL616CL) || defined(BL602P)
 static int rfparam_read_hp_poweroffset(int8_t value[14], uint8_t reload, const char **source)
 {
-    if (rfparam_bl616cl_get_rf_param_media() == RFPARAM_BL616CL_MEDIA_FLASH_OTP) {
+    if (rfparam_chip_get_rf_param_media() == RFPARAM_MEDIA_FLASH_OTP) {
         *source = "flash otp";
-        return rfparam_bl616cl_flash_otp_read_hp_poweroffset(value, reload);
+        return rfparam_chip_flash_otp_read_hp_poweroffset(value, reload);
     }
-    if (rfparam_bl616cl_get_rf_param_media() == RFPARAM_BL616CL_MEDIA_EFUSE) {
+    if (rfparam_chip_get_rf_param_media() == RFPARAM_MEDIA_EFUSE) {
         *source = "efuse";
         return mfg_media_read_hp_poweroffset_with_lock(value, reload);
     }
@@ -55,11 +78,11 @@ static int rfparam_read_hp_poweroffset(int8_t value[14], uint8_t reload, const c
 
 static int rfparam_read_lp_poweroffset(int8_t value[14], uint8_t reload, const char **source)
 {
-    if (rfparam_bl616cl_get_rf_param_media() == RFPARAM_BL616CL_MEDIA_FLASH_OTP) {
+    if (rfparam_chip_get_rf_param_media() == RFPARAM_MEDIA_FLASH_OTP) {
         *source = "flash otp";
-        return rfparam_bl616cl_flash_otp_read_lp_poweroffset(value, reload);
+        return rfparam_chip_flash_otp_read_lp_poweroffset(value, reload);
     }
-    if (rfparam_bl616cl_get_rf_param_media() == RFPARAM_BL616CL_MEDIA_EFUSE) {
+    if (rfparam_chip_get_rf_param_media() == RFPARAM_MEDIA_EFUSE) {
         *source = "efuse";
         return mfg_media_read_lp_poweroffset_with_lock(value, reload);
     }
@@ -68,11 +91,11 @@ static int rfparam_read_lp_poweroffset(int8_t value[14], uint8_t reload, const c
 
 static int rfparam_read_bz_poweroffset(int8_t value[5], uint8_t reload, const char **source)
 {
-    if (rfparam_bl616cl_get_rf_param_media() == RFPARAM_BL616CL_MEDIA_FLASH_OTP) {
+    if (rfparam_chip_get_rf_param_media() == RFPARAM_MEDIA_FLASH_OTP) {
         *source = "flash otp";
-        return rfparam_bl616cl_flash_otp_read_bz_poweroffset(value, reload);
+        return rfparam_chip_flash_otp_read_bz_poweroffset(value, reload);
     }
-    if (rfparam_bl616cl_get_rf_param_media() == RFPARAM_BL616CL_MEDIA_EFUSE) {
+    if (rfparam_chip_get_rf_param_media() == RFPARAM_MEDIA_EFUSE) {
         *source = "efuse";
         return mfg_media_read_bz_poweroffset_with_lock(value, reload);
     }
@@ -81,11 +104,11 @@ static int rfparam_read_bz_poweroffset(int8_t value[5], uint8_t reload, const ch
 
 static int rfparam_read_capcode(uint8_t *value, uint8_t reload, const char **source)
 {
-    if (rfparam_bl616cl_get_rf_param_media() == RFPARAM_BL616CL_MEDIA_FLASH_OTP) {
+    if (rfparam_chip_get_rf_param_media() == RFPARAM_MEDIA_FLASH_OTP) {
         *source = "flash otp";
-        return rfparam_bl616cl_flash_otp_read_capcode(value, reload);
+        return rfparam_chip_flash_otp_read_capcode(value, reload);
     }
-    if (rfparam_bl616cl_get_rf_param_media() == RFPARAM_BL616CL_MEDIA_EFUSE) {
+    if (rfparam_chip_get_rf_param_media() == RFPARAM_MEDIA_EFUSE) {
         *source = "efuse";
         return mfg_media_read_xtal_capcode_with_lock(value, reload);
     }
@@ -475,7 +498,7 @@ int32_t rfparam_get_wlan_pwroffset_with_option(uint32_t base_addr, int8_t pwr_of
             /* read pwr offset from efuse */
             case 'B':
             case 'b': {
-#if defined(BL616CL) || defined(BL618DG)
+#if defined(BL616CL) || defined(BL602P) || defined(BL618DG)
                 const char *source = "unavailable";
                 int read_ret = rfparam_read_hp_poweroffset(pwroffset_tmp, reload, &source);
 #else
@@ -560,7 +583,7 @@ int32_t rfparam_get_wlan_pwroffset_lp_with_option(uint32_t base_addr, int8_t pwr
             /* read pwr offset from efuse */
             case 'B':
             case 'b': {
-#if defined(BL616CL) || defined(BL618DG)
+#if defined(BL616CL) || defined(BL602P) || defined(BL618DG)
                 const char *source = "unavailable";
                 int read_ret = rfparam_read_lp_poweroffset(pwroffset_tmp, reload, &source);
 #else
@@ -649,7 +672,7 @@ int32_t rfparam_get_bz_pwroffset_with_option(uint32_t base_addr, int8_t pwr_offs
 #if defined(BL618DG)
                 const char *source = "unavailable";
                 int read_ret = rfparam_dg_read_poweroffset(RFPARAM_DG_WFBZ_HP, pwroffset_tmp, reload, &source);
-#elif defined(BL616CL)
+#elif defined(BL616CL) || defined(BL602P)
                 const char *source = "unavailable";
                 int read_ret = rfparam_read_bz_poweroffset(pwroffset_tmp, reload, &source);
 #else
@@ -745,7 +768,7 @@ int32_t rfparam_get_cap_code_with_option(uint32_t base_addr, uint8_t *capcode_in
                 }
             } break;
             case 'M': {
-#if defined(BL616CL) || defined(BL618DG)
+#if defined(BL616CL) || defined(BL602P) || defined(BL618DG)
                 const char *source = "unavailable";
                 int read_ret = rfparam_read_capcode(capcode_in, reload, &source);
 #else
@@ -777,7 +800,7 @@ void rfparam_get_capcode(uint8_t *capcode_in, uint8_t *capcode_out)
 void rfparam_set_capcode(uint8_t capcode_in, uint8_t capcode_out)
 {
     uint32_t tmpVal = 0;
-#if defined(BL616CL) || defined(BL618DG)
+#if defined(BL616CL) || defined(BL602P) || defined(BL618DG)
     tmpVal = BL_RD_REG(AON_BASE, AON_XTAL_CORE0);
     tmpVal = BL_SET_REG_BITS_VAL(tmpVal, AON_XTAL_CAPCODE_IN_AON, capcode_in);
     tmpVal = BL_SET_REG_BITS_VAL(tmpVal, AON_XTAL_CAPCODE_OUT_AON, capcode_out);
@@ -1290,6 +1313,12 @@ int32_t _rfparam_init(uint32_t base_addr, void *rf_para, uint32_t apply_flag)
     g_rfparam_cfg->log_level = WL_LOG_LEVEL_NONE;
     g_rfparam_cfg->log_printf = NULL;
 
+#if defined(BL618DG)
+    g_rfparam_cfg->param.ef.stand_alone_ble_lp_only_en = 0;
+    g_rfparam_cfg->param.spdt.io_odd = 0xDEADBEEFU;
+    g_rfparam_cfg->param.spdt.io_even = 0xDEADBEEFU;
+#endif
+
     HBN_Get_Xtal_Value(&xtal_value);
     g_rfparam_cfg->param.xtalfreq_hz = xtal_value;
     rfparam_printf("xtal value %d\r\n", (int)xtal_value);
@@ -1314,7 +1343,7 @@ int32_t _rfparam_init(uint32_t base_addr, void *rf_para, uint32_t apply_flag)
     // Not Needed in BL616CL and BL618DG
 #endif
 
-#if defined(BL616CL)
+#if defined(BL616CL) || defined(BL602P)
     bflb_ef_ctrl_read_common_trim(NULL, "rcal", &trim, 1);
     if (trim.empty) {
         rfparam_printf("rcal empty\r\n");
@@ -1402,12 +1431,12 @@ int32_t _rfparam_init(uint32_t base_addr, void *rf_para, uint32_t apply_flag)
     }
 #endif
 
-#if defined(BL616CL)
+#if defined(BL616CL) || defined(BL602P)
     {
-        if (rfparam_bl616cl_get_rf_param_media() == RFPARAM_BL616CL_MEDIA_FLASH_OTP) {
+        if (rfparam_chip_get_rf_param_media() == RFPARAM_MEDIA_FLASH_OTP) {
             int8_t temperature_mp;
 
-            if (rfparam_bl616cl_flash_otp_read_temperature_mp(&temperature_mp, 1) == 0) {
+            if (rfparam_chip_flash_otp_read_temperature_mp(&temperature_mp, 1) == 0) {
                 g_rfparam_cfg->param.ef.Temperature_MP = temperature_mp;
                 rfparam_printf("flash otp temperature_mp value %d\r\n", (int)temperature_mp);
             } else {

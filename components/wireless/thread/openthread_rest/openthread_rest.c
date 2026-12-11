@@ -6,6 +6,7 @@
 #include <lwip/ip6_addr.h>
 #include <lwip/timeouts.h>
 #include <lwip/pbuf.h>
+#include <lwip/tcpip.h>
 
 #include <openthread/border_agent.h>
 #include <openthread/border_router.h>
@@ -1325,10 +1326,10 @@ static int openthread_rest_put_node_state(http_accept_type_t accept_type, void *
         p = json->valuestring;
     }
 
-    if (0 == memcmp("disable", p, sizeof("disable"))) {
+    if (0 == strcmp(p, "disable")) {
         otbr_netif_request_action(openthread_reset_state_callback, false);
     }
-    else if (0 == memcmp("enable", p, sizeof("enable"))) {
+    else if (0 == strcmp(p, "enable")) {
         otbr_netif_request_action(openthread_reset_state_callback, true);
     }
     else {
@@ -1443,11 +1444,25 @@ static int openthread_rest_put_node_dataset_pending(http_accept_type_t accept_ty
     return openthread_rest_put_dataset_raw(accept_type, req, false);
 }
 
-static void delete_node_reset_delay_timercb(void *arg) 
+static void delete_node_reset_callback(uint32_t arg)
 {
     otrLock();
     otInstanceReset(otrGetInstance());
     otrUnlock();
+}
+
+/* tcpip thread: the reset itself must run on the OpenThread task. */
+static void delete_node_reset_delay_timercb(void *arg)
+{
+    if (!otbr_netif_request_action(delete_node_reset_callback, 0)) {
+        printf("DELETE /node: failed to queue reset\r\n");
+    }
+}
+
+/* tcpip thread: sys_timeout() may only be called from the lwIP core context. */
+static void delete_node_arm_reset_timer(void *arg)
+{
+    sys_timeout(1000, delete_node_reset_delay_timercb, NULL);
 }
 
 static int openthread_rest_delete_node(http_accept_type_t accept_type, void * req, char ** body) 
@@ -1456,8 +1471,8 @@ static int openthread_rest_delete_node(http_accept_type_t accept_type, void * re
 
     otrLock();
 
-    if (!otIp6IsEnabled(otrGetInstance())) {
-        VerifyOrExit(otIp6SetEnabled(otrGetInstance(), false) == OT_ERROR_NONE, 
+    if (otIp6IsEnabled(otrGetInstance())) {
+        VerifyOrExit(otIp6SetEnabled(otrGetInstance(), false) == OT_ERROR_NONE,
                      resp_state = http_resp_state_internal_server_error);
     }
 
@@ -1467,7 +1482,10 @@ static int openthread_rest_delete_node(http_accept_type_t accept_type, void * re
     VerifyOrExit(otInstanceErasePersistentInfo(otrGetInstance()) == OT_ERROR_NONE, 
                  resp_state = http_resp_state_internal_server_error);
 
-    sys_timeout(1000, delete_node_reset_delay_timercb, NULL);
+    /* Not blocking (otrLock held); without the delayed reset, reset now. */
+    if (tcpip_try_callback(delete_node_arm_reset_timer, NULL) != ERR_OK) {
+        otInstanceReset(otrGetInstance());
+    }
 exit:
     otrUnlock();
 
@@ -1584,19 +1602,19 @@ static const rest_request_t * rest_request_list[] = {
     rest_request_list_delete
 };
 
-bool openthread_rest_request(void *connection, http_method_type_t method, 
-                             http_accept_type_t accept_type, char *uri, char *body,
-                             http_continue_func_t continue_func) 
+char * openthread_rest_request(http_method_type_t method, http_accept_type_t accept_type,
+                               char *uri, char *body)
 {
     http_resp_state_t       ret_state = http_resp_state_not_found;
-    const rest_request_t    *req_list = rest_request_list[(int)method];
+    const rest_request_t    *req_list;
     char                    *resp_body = NULL;
     int                     i = 0;
     char method_str[3][4] = {"GET", "PUT", "DEL"};
 
     if ((int)method >= sizeof(rest_request_list) / sizeof(rest_request_list[0])) {
-        return false;
+        return NULL;
     }
+    req_list = rest_request_list[(int)method];
 
     do {
         while (req_list[i].uri) {
@@ -1615,7 +1633,7 @@ bool openthread_rest_request(void *connection, http_method_type_t method,
 
     } while (0);
 
-    return ERR_OK == http_setup_file(connection, accept_type, ret_state, resp_body);
+    return openthread_rest_construct_resp(accept_type, ret_state, resp_body);
 }
 
 

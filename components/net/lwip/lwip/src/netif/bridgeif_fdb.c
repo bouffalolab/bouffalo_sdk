@@ -60,7 +60,10 @@ typedef struct bridgeif_dfdb_entry_s {
 
 typedef struct bridgeif_dfdb_s {
   u16_t max_fdb_entries;
+  /* Each bridge has one timeout and one set of preallocated dynamic slots for both address modes. */
+  u16_t age_s;
   bridgeif_dfdb_entry_t *fdb;
+  u32_t full;
 } bridgeif_dfdb_t;
 
 /**
@@ -87,7 +90,7 @@ bridgeif_fdb_update_src(void *fdb_ptr, struct eth_addr *src_addr, u8_t port_idx)
                                          src_addr->addr[0], src_addr->addr[1], src_addr->addr[2], src_addr->addr[3], src_addr->addr[4], src_addr->addr[5],
                                          port_idx, i));
         BRIDGEIF_WRITE_PROTECT(lev);
-        e->ts = BR_FDB_TIMEOUT_SEC;
+        e->ts = fdb->age_s;
         e->port = port_idx;
         BRIDGEIF_WRITE_UNPROTECT(lev);
         BRIDGEIF_READ_UNPROTECT(lev);
@@ -106,7 +109,7 @@ bridgeif_fdb_update_src(void *fdb_ptr, struct eth_addr *src_addr, u8_t port_idx)
                                          src_addr->addr[0], src_addr->addr[1], src_addr->addr[2], src_addr->addr[3], src_addr->addr[4], src_addr->addr[5],
                                          port_idx, i));
         memcpy(&e->addr, src_addr, sizeof(struct eth_addr));
-        e->ts = BR_FDB_TIMEOUT_SEC;
+        e->ts = fdb->age_s;
         e->port = port_idx;
         e->used = 1;
         BRIDGEIF_WRITE_UNPROTECT(lev);
@@ -116,8 +119,11 @@ bridgeif_fdb_update_src(void *fdb_ptr, struct eth_addr *src_addr, u8_t port_idx)
       BRIDGEIF_WRITE_UNPROTECT(lev);
     }
   }
+  /* Keep learned entries when full so unknown destinations still flood. The counter resets on bridge creation. */
+  BRIDGEIF_WRITE_PROTECT(lev);
+  ++fdb->full;
+  BRIDGEIF_WRITE_UNPROTECT(lev);
   BRIDGEIF_READ_UNPROTECT(lev);
-  /* not found, no free entry -> flood */
 }
 
 /** 
@@ -241,6 +247,7 @@ bridgeif_fdb_init(u16_t max_fdb_entries)
     return NULL;
   }
   fdb->max_fdb_entries = max_fdb_entries;
+  fdb->age_s = BR_FDB_TIMEOUT_SEC;
   fdb->fdb = (bridgeif_dfdb_entry_t *)(fdb + 1);
 
   sys_timeout(BRIDGEIF_AGE_TIMER_MS, bridgeif_age_tmr, fdb);
@@ -270,4 +277,44 @@ bridgeif_fdb_deinit(void *fdb_ptr)
     sys_untimeout(bridgeif_age_tmr, fdb_ptr);
     mem_free(fdb_ptr);
   }
+}
+
+err_t
+bridgeif_fdb_manage_dynamic(void *ptr, u16_t new_age_s, bridgeif_fdb_stats_t *stats)
+{
+  bridgeif_dfdb_t *db = ptr;
+  BRIDGEIF_DECL_PROTECT(lev);
+
+  BRIDGEIF_READ_PROTECT(lev);
+  memset(stats, 0, sizeof(*stats));
+  if (new_age_s && new_age_s != db->age_s) {
+    BRIDGEIF_WRITE_PROTECT(lev);
+    /* Recompute lifetimes from elapsed seconds and reclaim newly expired entries.
+     * Only entries with time remaining are eligible, so a longer timeout cannot revive expired entries. */
+    for (u16_t i = 0; i < db->max_fdb_entries; ++i) {
+      bridgeif_dfdb_entry_t *entry = &db->fdb[i];
+      if (entry->used && entry->ts) {
+        u32_t elapsed_s = db->age_s - entry->ts;
+        if (elapsed_s >= new_age_s) {
+          entry->used = 0;
+          entry->ts = 0;
+        } else {
+          entry->ts = new_age_s - elapsed_s;
+        }
+      }
+    }
+    db->age_s = new_age_s;
+    BRIDGEIF_WRITE_UNPROTECT(lev);
+  }
+
+  for (u16_t i = 0; i < db->max_fdb_entries; ++i) {
+    if (db->fdb[i].used && db->fdb[i].ts)
+      ++stats->used;
+  }
+  /* Bridge creation allocates every slot and reports allocation failure before learning can start. */
+  stats->allocated = stats->capacity = db->max_fdb_entries;
+  stats->age_s = db->age_s;
+  stats->full = db->full;
+  BRIDGEIF_READ_UNPROTECT(lev);
+  return ERR_OK;
 }

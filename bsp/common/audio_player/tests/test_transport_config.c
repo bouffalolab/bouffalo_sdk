@@ -2,6 +2,7 @@
 /* Execute the complete production configuration function against transport probes. */
 #include <stddef.h>
 
+#include "audio_codec_driver.h"
 #include "wave_player.h"
 #include "bflb_i2c.h"
 #include "bflb_i2s.h"
@@ -92,6 +93,9 @@ static uint32_t capture_prepare_rate;
 static uint8_t capture_prepare_channels;
 static bool final_i2s_tx;
 static bool final_i2s_rx;
+static bool i2s_tx_enabled;
+static unsigned sync_calls;
+static int sync_result;
 static struct bflb_i2s_config_s observed_i2s;
 
 #if !defined(CONFIG_BSP_AUDIO_PCM)
@@ -196,6 +200,7 @@ void bflb_i2s_link_rxdma(struct bflb_device_s *device, bool enabled)
 static void audio_i2s_update_data_enable(bool tx, bool rx)
 {
     assert(tx == final_i2s_tx && rx == final_i2s_rx);
+    i2s_tx_enabled = tx;
 }
 
 static void audio_fill_dma_tx_cfg(struct bflb_dma_channel_config_s *config)
@@ -273,6 +278,14 @@ static void bflb_l1c_dcache_clean_invalidate_range(void *buffer, uint32_t bytes)
     assert(buffer != NULL && bytes != 0);
 }
 
+int audio_codec_sync_playback_controls(audio_codec_dev_t *device)
+{
+    assert(device == &g_audio.play_codec && i2s_tx_enabled);
+    assert(dma_starts > 0 && !g_audio.io_started);
+    ++sync_calls;
+    return sync_result;
+}
+
 int audio_codec_set_sample_rate(audio_codec_dev_t *device, uint32_t rate)
 {
     (void)device;
@@ -336,7 +349,9 @@ static void reset(wave_player_backend_t playback, wave_player_backend_t capture)
     memset(&g_audio, 0, sizeof(g_audio));
     i2s_calls = pll_calls = builtin_play_starts = builtin_capture_starts = dma_starts = 0;
     capture_prepare_calls = capture_prepare_rate = capture_prepare_channels = 0;
-    final_i2s_tx = final_i2s_rx = false;
+    final_i2s_tx = final_i2s_rx = i2s_tx_enabled = false;
+    sync_calls = 0;
+    sync_result = 0;
     capture_requested = true;
     g_audio.playback_backend = playback;
     g_audio.capture_backend = capture;
@@ -391,11 +406,19 @@ int main(void)
     reset(WAVE_PLAYER_BACKEND_I2S_CODEC, WAVE_PLAYER_BACKEND_I2S_CODEC);
     capture_requested = false;
     g_audio.play_codec.type = AUDIO_CODEC_TYPE_JY6316;
+    static const struct audio_codec_driver codec_driver = { 0 };
+    g_audio.play_codec.drv = &codec_driver;
     assert(wave_player_config_internal(16000, 320 * sizeof(int16_t), 0, 1) == 0);
     assert(i2s_calls == 1 && pll_calls == 1 && dma_starts == 1);
     assert(final_i2s_tx && !final_i2s_rx && builtin_play_starts == 0 && builtin_capture_starts == 0);
     assert(observed_i2s.channel_mode == I2S_CHANNEL_MODE_NUM_4 && g_audio.tx_slot_count == 4);
-    assert(capture_prepare_calls == 0);
+    assert(capture_prepare_calls == 0 && sync_calls == 1);
+    reset(WAVE_PLAYER_BACKEND_I2S_CODEC, WAVE_PLAYER_BACKEND_I2S_CODEC);
+    capture_requested = false;
+    g_audio.play_codec.drv = &codec_driver;
+    sync_result = -1;
+    assert(wave_player_config_internal(16000, 320 * sizeof(int16_t), 0, 1) == -EIO);
+    assert(!g_audio.io_started && sync_calls == 1);
     puts("Production config: builtin mono stays independent; DSP supports odd slots without LR merge");
     return 0;
 }

@@ -38,15 +38,3 @@ int display_bl618dg_dpu_clock_select(uint32_t xclk_hz, uint32_t clock_hz, displa
     }
     return 0;
 }
-
-int display_bl618dg_dpu_dsipll_step(uint16_t lane_mbps)
-{
-    static const uint16_t steps[DISPLAY_BL618DG_DPU_DSIPLL_STEPS] = { 400, 500, 550, 650, 750, 850 };
-
-    for (unsigned i = 0; i < sizeof(steps) / sizeof(steps[0]); i++) {
-        if (steps[i] == lane_mbps) {
-            return (int)i;
-        }
-    }
-    return -ENOTSUP;
-}

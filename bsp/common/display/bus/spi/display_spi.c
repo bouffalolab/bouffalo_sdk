@@ -5,7 +5,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "bus/spi/display_spi.h"
+#include "bflb_dma.h"
 #include "bflb_spi.h"
+#include "display_os.h"
 #include "dma_mgr.h"
 #include <stddef.h>
 
@@ -18,7 +20,7 @@ _Static_assert(offsetof(display_spi_bus_t, base) == 0, "display_bus_t must be th
 
 #define SPI_FREQ_MAX       40000000u /* BL616 family: 80 MHz peripheral clock, divider 2 */
 #define SPI_PARAM_MAX      4096u
-#define DMA_LLI_ITEMS      4064u /* transfer units per LLI node */
+#define SPI_DMA_LLI_ITEMS  4064u /* DMA transfer units per LLI node */
 #define DMA_WIDTH_UNKNOWN  0xFFu
 #define SPI_FIFO_THRESHOLD (2 * 4 - 1) /* 2 bursts of INCR4, minus one */
 
@@ -165,6 +167,8 @@ static int spi_attach(display_bus_t *base, display_io_t *io)
 {
     display_spi_bus_t *bus = to_spi_bus(base);
     const display_io_cfg_t *cfg = &io->cfg;
+    uint8_t dma_unit_bytes = cfg->format == DISPLAY_FMT_RGB565 ? 2 : 4;
+    uint32_t lli_bytes = SPI_DMA_LLI_ITEMS * dma_unit_bytes;
     int ret;
 
     if (cfg->iface != DISPLAY_IFACE_DBI_C4) {
@@ -180,10 +184,14 @@ static int spi_attach(display_bus_t *base, display_io_t *io)
         .flags = DISPLAY_IO_CAP_FIXED_WIRE | (bus->dma ? DISPLAY_IO_CAP_DMA : 0),
         .format_mask = DISPLAY_FMT_BIT(DISPLAY_FMT_RGB565) | DISPLAY_FMT_BIT(DISPLAY_FMT_XRGB8888),
         .max_param_bytes = SPI_PARAM_MAX,
-        /* Conservative: LLI nodes counted at the smallest unit (16 bit); 32-bit XRGB8888 units fit anyway */
-        .max_color_bytes = bus->dma ? bus->cfg.lli_count * DMA_LLI_ITEMS * 2u : UINT32_MAX,
-        .color_align = 4,
+        .max_color_bytes = bus->dma ? bus->cfg.lli_count * lli_bytes : UINT32_MAX,
+        .color_align = dma_unit_bytes,
     };
+    if (bus->dma) {
+        io->caps.strided_row_align = dma_unit_bytes;
+        io->caps.max_strided_rows = bus->cfg.lli_count;
+        io->caps.max_strided_row_bytes = lli_bytes;
+    }
     return 0;
 }
 
@@ -246,27 +254,61 @@ static int spi_write(display_bus_t *base, display_io_t *io, const display_io_msg
     return 0;
 }
 
+/** @brief Load one SPI TX DMA descriptor per visible row. */
+static int spi_reload_strided(display_spi_bus_t *bus, const display_io_msg_t *msg)
+{
+    struct bflb_dma_channel_lli_pool_s *lli = bus->cfg.lli;
+    uint32_t rows = msg->len / msg->row_bytes;
+    union bflb_dma_lli_control_s control = {
+        .WORD = (uint32_t)bflb_dma_feature_control(bus->dma, DMA_CMD_GET_LLI_CONTROL, 0),
+    };
+    const uint32_t dma_unit_bytes = 1u << control.bits.SWidth;
+
+    control.bits.TransferSize = msg->row_bytes / dma_unit_bytes;
+    for (uint32_t row = 0; row < rows; row++) {
+        bool last = row + 1u == rows;
+
+        control.bits.I = last;
+        lli[row].src_addr = (uint32_t)(uintptr_t)msg->tx + row * msg->stride;
+        lli[row].dst_addr = bus->dma_info.fifo_addr;
+        lli[row].nextlli = last ? 0 : (uint32_t)(uintptr_t)&lli[row + 1];
+        lli[row].control = control;
+    }
+    display_os_dcache_clean(lli, rows * sizeof(*lli));
+    return bflb_dma_feature_control(bus->dma, DMA_CMD_SET_LLI_CONFIG, (uintptr_t)lli);
+}
+
 /** @brief Bus op write_dma: send the command, then let the DMA feed the TX FIFO. Completion: spi_dma_isr(). */
 static int spi_write_dma(display_bus_t *base, display_io_t *io, const display_io_msg_t *msg)
 {
     display_spi_bus_t *bus = to_spi_bus(base);
     bool rgb565 = io->cfg.format == DISPLAY_FMT_RGB565;
-    struct bflb_dma_channel_lli_transfer_s transfer = {
-        .src_addr = (uint32_t)(uintptr_t)msg->tx,
-        .dst_addr = bus->dma_info.fifo_addr,
-        .nbytes = msg->len,
-    };
 
     spi_dma_config(bus, rgb565 ? DMA_DATA_WIDTH_16BIT : DMA_DATA_WIDTH_32BIT);
-    if (bflb_dma_channel_lli_reload(bus->dma, bus->cfg.lli, bus->cfg.lli_count, &transfer, 1) < 0) {
-        return -E2BIG;
+    if (msg->stride) {
+        int ret = spi_reload_strided(bus, msg);
+
+        if (ret < 0) {
+            return ret;
+        }
+    } else {
+        struct bflb_dma_channel_lli_transfer_s transfer = {
+            .src_addr = (uint32_t)(uintptr_t)msg->tx,
+            .dst_addr = bus->dma_info.fifo_addr,
+            .nbytes = msg->len,
+        };
+
+        if (bflb_dma_channel_lli_reload(bus->dma, bus->cfg.lli, bus->cfg.lli_count, &transfer, 1) < 0) {
+            return -E2BIG;
+        }
     }
     /* The command goes out by polling before the DMA takes over the FIFO */
     spi_send_cmd(bus, msg->cmd);
     spi_set_width(bus, rgb565 ? SPI_DATA_WIDTH_16BIT : SPI_DATA_WIDTH_24BIT);
+    bflb_dma_channel_tcint_clear(bus->dma);
+    bflb_dma_channel_tcint_mask(bus->dma, false);
     bflb_spi_link_txdma(bus->spi, true);
     bflb_dma_channel_start(bus->dma);
-    bflb_dma_channel_tcint_mask(bus->dma, false);
     return 0;
 }
 

@@ -27,16 +27,6 @@
 
 /* The panel module selected in Kconfig (DEFAULT_MODULE) and the size of its frames: display_default_module.h */
 
-#if defined(CONFIG_DISPLAY_DEFAULT_VIDEO_FORMAT_RGB888)
-#define DEFAULT_FORMAT DISPLAY_FMT_RGB888
-#elif defined(CONFIG_DISPLAY_DEFAULT_VIDEO_FORMAT_XRGB8888)
-#define DEFAULT_FORMAT DISPLAY_FMT_XRGB8888
-#elif defined(CONFIG_DISPLAY_DEFAULT_VIDEO_FORMAT_ARGB8888)
-#define DEFAULT_FORMAT DISPLAY_FMT_ARGB8888
-#else
-#define DEFAULT_FORMAT DISPLAY_FMT_RGB565
-#endif
-
 #if defined(CONFIG_DISPLAY_DEFAULT_VIDEO_DCS)
 /* RAM copy of the (const) module, so that the application can change it before display_init():
  * display_default_get_module() */
@@ -61,7 +51,7 @@ static display_dsi_host_t dsi =
     DISPLAY_DSI_HOST(.lanes_wired = CONFIG_DISPLAY_DEFAULT_DSI_LANES, .lane_order = DEFAULT_LANE_ORDER);
 static display_dsi_io_t io = DISPLAY_DSI_IO(&dsi, 0, .iface = DISPLAY_IFACE_DSI_LP, .cs = DISPLAY_PIN_NONE);
 static display_dcs_panel_t panel = DISPLAY_DCS_PANEL(&io.base, &module_ram, DEFAULT_PANEL_BOARD);
-static display_bl618dg_dpu_scanout_t scanout = DISPLAY_BL618DG_DPU_SCANOUT(DEFAULT_FORMAT, .dsi = &dsi);
+static display_bl618dg_dpu_scanout_t scanout = DISPLAY_BL618DG_DPU_SCANOUT(DISPLAY_DEFAULT_FORMAT, .dsi = &dsi);
 #else
 /* DPU uses the board pin layout; SIM v2 receives GPIO groups directly. */
 #if !defined(CONFIG_DISPLAY_SCANOUT_SIM_V2)
@@ -105,26 +95,20 @@ static display_dcs_panel_t panel = DISPLAY_DCS_PANEL(&cmd_io, &module_ram, DEFAU
 static display_video_panel_t panel = DISPLAY_VIDEO_PANEL(DEFAULT_MODULE, DEFAULT_PANEL_BOARD);
 #endif
 #if defined(CONFIG_DISPLAY_SCANOUT_SIM_V2)
-static struct bflb_dma_channel_lli_pool_s sim_lli[CONFIG_DISPLAY_DEFAULT_SIM_V2_DMA_LLI_COUNT] __attribute__((aligned(64)));
-static display_sim_v2_scanout_t scanout =
-    DISPLAY_SIM_V2_SCANOUT(DEFAULT_FORMAT,
-                          .lli = sim_lli,
-                          .lli_count = CONFIG_DISPLAY_DEFAULT_SIM_V2_DMA_LLI_COUNT,
-                          .pin_data_start = { CONFIG_DISPLAY_DEFAULT_SIM_V2_DATA0_PIN,
-                                              CONFIG_DISPLAY_DEFAULT_SIM_V2_DATA1_PIN,
-                                              CONFIG_DISPLAY_DEFAULT_SIM_V2_DATA2_PIN },
-                          .pin_data_count = { CONFIG_DISPLAY_DEFAULT_SIM_V2_DATA0_COUNT,
-                                              CONFIG_DISPLAY_DEFAULT_SIM_V2_DATA1_COUNT,
-                                              CONFIG_DISPLAY_DEFAULT_SIM_V2_DATA2_COUNT },
-                          .pin_pclk = CONFIG_DISPLAY_DEFAULT_SIM_V2_PCLK_PIN,
-                          .pin_de = CONFIG_DISPLAY_DEFAULT_SIM_V2_DE_PIN,
-                          .pin_hsync = CONFIG_DISPLAY_DEFAULT_SIM_V2_HSYNC_PIN,
-                          .pin_vsync = CONFIG_DISPLAY_DEFAULT_SIM_V2_VSYNC_PIN,
-                          .pins_init = board_display_sim_v2_gpio_init,
-                          .pins_deinit = board_display_sim_v2_gpio_deinit);
+static struct bflb_dma_channel_lli_pool_s sim_lli[CONFIG_DISPLAY_DEFAULT_SIM_V2_DMA_LLI_COUNT]
+    __attribute__((aligned(64)));
+static display_sim_v2_scanout_t scanout = DISPLAY_SIM_V2_SCANOUT(
+    DISPLAY_DEFAULT_FORMAT, .lli = sim_lli, .lli_count = CONFIG_DISPLAY_DEFAULT_SIM_V2_DMA_LLI_COUNT,
+    .pin_data_start = { CONFIG_DISPLAY_DEFAULT_SIM_V2_DATA0_PIN, CONFIG_DISPLAY_DEFAULT_SIM_V2_DATA1_PIN,
+                        CONFIG_DISPLAY_DEFAULT_SIM_V2_DATA2_PIN },
+    .pin_data_count = { CONFIG_DISPLAY_DEFAULT_SIM_V2_DATA0_COUNT, CONFIG_DISPLAY_DEFAULT_SIM_V2_DATA1_COUNT,
+                        CONFIG_DISPLAY_DEFAULT_SIM_V2_DATA2_COUNT },
+    .pin_pclk = CONFIG_DISPLAY_DEFAULT_SIM_V2_PCLK_PIN, .pin_de = CONFIG_DISPLAY_DEFAULT_SIM_V2_DE_PIN,
+    .pin_hsync = CONFIG_DISPLAY_DEFAULT_SIM_V2_HSYNC_PIN, .pin_vsync = CONFIG_DISPLAY_DEFAULT_SIM_V2_VSYNC_PIN,
+    .pins_init = board_display_sim_v2_gpio_init, .pins_deinit = board_display_sim_v2_gpio_deinit);
 #else
 static display_bl618dg_dpu_scanout_t scanout =
-    DISPLAY_BL618DG_DPU_SCANOUT(DEFAULT_FORMAT, .pins = DEFAULT_PINS, .pins_init = board_display_dpu_gpio_init,
+    DISPLAY_BL618DG_DPU_SCANOUT(DISPLAY_DEFAULT_FORMAT, .pins = DEFAULT_PINS, .pins_init = board_display_dpu_gpio_init,
                                 .pins_deinit = board_display_dpu_gpio_deinit);
 #endif
 #endif
@@ -161,4 +145,3 @@ display_dcs_module_t *display_default_get_module(void)
     return &module_ram;
 }
 #endif
-

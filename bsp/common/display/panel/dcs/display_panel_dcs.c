@@ -361,7 +361,7 @@ static int dcs_set_rotation(display_panel_t *panel, display_rotation_t rotation)
 }
 
 /** @brief Set the CASET/RASET window (with the module GRAM offset) and write the pixels with RAMWR. */
-static int dcs_draw(display_panel_t *panel, const display_area_t *area, const void *pixels, size_t len,
+static int dcs_draw(display_panel_t *panel, const display_draw_area_t *area, const void *pixels, uint32_t payload_bytes,
                     display_done_cb_t cb, void *ctx)
 {
     const display_dcs_module_t *m = dcs_module(panel);
@@ -370,13 +370,19 @@ static int dcs_draw(display_panel_t *panel, const display_area_t *area, const vo
     uint32_t x1 = x0 + area->w - 1u;
     uint32_t y0 = (uint32_t)area->y + m->gap_y[r];
     uint32_t y1 = y0 + area->h - 1u;
-    /* The window parameters are sent before display_io_xfer[_async]() returns: stack is fine */
+    uint32_t stride = area->src_stride_bytes;
+    /* The window parameters are sent before display_io_xfer[_async]() returns. */
     uint8_t caset[4] = { (uint8_t)(x0 >> 8), (uint8_t)x0, (uint8_t)(x1 >> 8), (uint8_t)x1 };
     uint8_t raset[4] = { (uint8_t)(y0 >> 8), (uint8_t)y0, (uint8_t)(y1 >> 8), (uint8_t)y1 };
     display_io_msg_t msgs[3] = {
         { .cmd = DCS_CASET, .tx = caset, .len = 4 },
         { .cmd = DCS_RASET, .tx = raset, .len = 4 },
-        { .cmd = DCS_RAMWR, .tx = pixels, .len = (uint32_t)len, .flags = DISPLAY_IO_MSG_COLOR },
+        { .cmd = DCS_RAMWR,
+          .tx = pixels,
+          .len = payload_bytes,
+          .flags = DISPLAY_IO_MSG_COLOR,
+          .row_bytes = stride ? payload_bytes / area->h : 0,
+          .stride = stride },
     };
 
     return cb ? display_io_xfer_async(panel->io, msgs, 3, cb, ctx) : display_io_xfer(panel->io, msgs, 3);

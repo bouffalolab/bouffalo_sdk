@@ -100,6 +100,9 @@ struct bt_l2cap_conf_rsp {
 
 /* Option type used by MTU config request data */
 #define BT_L2CAP_CONF_OPT_MTU		0x01
+#if defined(BFLB_BREDR_PATCH_L2CAP_FLUSH_TIMEOUT)
+#define BT_L2CAP_CONF_OPT_FLUSH_TIMEOUT	0x02
+#endif
 /* Options bits selecting most significant bit (hint) in type field */
 #define BT_L2CAP_CONF_HINT		0x80
 #define BT_L2CAP_CONF_MASK		0x7f

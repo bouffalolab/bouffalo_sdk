@@ -305,7 +305,7 @@ int coex_ps_pta_disable(void);
 void coex_coord_on_tbtt(uint32_t tbtt_time, uint8_t vif_index);
 
 /**
- * @brief Called by platform right before Wi-Fi task blocks.
+ * @brief Prepare for an untimed Wi-Fi task wait (compatibility entry).
  *
  * @return true if `pm_coex_sleep()` commit succeeded and caller MUST pair with
  *         `coex_coord_on_wifi_wake(true)`.
@@ -313,8 +313,8 @@ void coex_coord_on_tbtt(uint32_t tbtt_time, uint8_t vif_index);
 bool coex_coord_on_wifi_suspend_enter(void);
 
 /**
- * @brief Called by platform right after Wi-Fi task is woken up.
- * @param slept_committed  Return value from @ref coex_coord_on_wifi_suspend_enter.
+ * @brief Finish the matching sleep after the Wi-Fi task wait returns.
+ * @param slept_committed  Whether the matching prepare call committed sleep.
  */
 void coex_coord_on_wifi_wake(bool slept_committed);
 

@@ -2,9 +2,11 @@
 #include <string.h>
 
 #include <FreeRTOS.h>
+#include <semphr.h>
 #include <task.h>
 
 #include "at_bredr_internal.h"
+#include "at_bt_conn.h"
 #include "at_main.h"
 #include "at_core.h"
 #include "at_pal.h"
@@ -32,6 +34,10 @@ static bool connect_pending;
 static StaticTask_t connect_task_storage;
 static StackType_t connect_task_stack[A2DP_CONNECT_STACK_WORDS];
 static TaskHandle_t connect_task;
+static StaticSemaphore_t connect_event_storage;
+static SemaphoreHandle_t connect_event;
+static StaticSemaphore_t acl_event_storage;
+static SemaphoreHandle_t acl_event;
 static bool connect_failed;
 static bool disconnect_reply_pending;
 static bool disconnect_report_pending;
@@ -41,7 +47,7 @@ static char source_url[AT_CMD_MAX_LEN];
 static struct bt_conn *a2dp_link_ref(void)
 {
     taskENTER_CRITICAL();
-    struct bt_conn *conn = a2dp_link && !deinit_pending ? bt_conn_ref(a2dp_link) : NULL;
+    struct bt_conn *conn = !deinit_pending ? at_bt_conn_acquire(a2dp_link) : NULL;
     taskEXIT_CRITICAL();
     return conn;
 }
@@ -85,14 +91,62 @@ static void a2dp_report_link(const char *event, const bt_addr_t *peer)
     at_report_string("+%s:0,\"%s\"", event, address);
 }
 
+static void a2dp_signal_connect_failure(const struct bt_conn *conn)
+{
+    if (connect_pending && !bt_addr_cmp(&conn->br.dst, &a2dp_target)) {
+        connect_failed = true;
+        xSemaphoreGive(acl_event);
+        xSemaphoreGive(connect_event);
+    }
+}
+
+static void a2dp_acl_connected(struct bt_conn *conn, uint8_t err)
+{
+    if (conn->type != BT_CONN_TYPE_BR) {
+        return;
+    }
+
+    taskENTER_CRITICAL();
+    if (connect_pending && !bt_addr_cmp(&conn->br.dst, &a2dp_target)) {
+        if (err) {
+            connect_failed = true;
+        }
+        xSemaphoreGive(acl_event);
+    }
+    taskEXIT_CRITICAL();
+}
+
+static void a2dp_acl_disconnected(struct bt_conn *conn, uint8_t reason)
+{
+    if (conn->type != BT_CONN_TYPE_BR) {
+        return;
+    }
+
+    taskENTER_CRITICAL();
+    a2dp_signal_connect_failure(conn);
+    taskEXIT_CRITICAL();
+}
+
+static struct bt_conn_cb a2dp_acl_callbacks = {
+    .connected = a2dp_acl_connected,
+    .disconnected = a2dp_acl_disconnected,
+};
+
 static void a2dp_chain_changed(struct bt_conn *conn, uint8_t state)
 {
+    if (!conn || conn->type != BT_CONN_TYPE_BR) {
+        return;
+    }
+
     if (state == BT_A2DP_CHAIN_CONNECTED) {
         taskENTER_CRITICAL();
         bool allowed = a2dp_accept_link(conn);
         bool accepted = allowed && !a2dp_link;
         if (accepted) {
-            a2dp_link = bt_conn_ref(conn);
+            a2dp_link = at_bt_conn_acquire(conn);
+            if (connect_pending) {
+                xSemaphoreGive(connect_event);
+            }
         }
         taskEXIT_CRITICAL();
         if (accepted) {
@@ -110,22 +164,17 @@ static void a2dp_chain_changed(struct bt_conn *conn, uint8_t state)
     }
 
     taskENTER_CRITICAL();
-    bool was_link = a2dp_link == conn;
-    bool report = was_link && !disconnect_reply_pending;
-    if (was_link) {
+    AT_BT_CONN_REF(link, a2dp_link == conn ? a2dp_link : NULL);
+    bool report = link && !disconnect_reply_pending;
+    if (link) {
         a2dp_link = NULL;
         disconnect_report_pending = disconnect_reply_pending;
         at_bredr_a2dp_source_stop();
     }
-    if (connect_pending && !bt_addr_cmp(&conn->br.dst, &a2dp_target)) {
-        connect_failed = true;
-    }
+    a2dp_signal_connect_failure(conn);
     taskEXIT_CRITICAL();
     if (report) {
-        a2dp_report_link("BTA2DPDISCONN", &conn->br.dst);
-    }
-    if (was_link) {
-        bt_conn_unref(conn);
+        a2dp_report_link("BTA2DPDISCONN", &link->br.dst);
     }
 }
 
@@ -151,49 +200,41 @@ static struct avrcp_callback a2dp_sink_avrcp_callbacks = {
 static void a2dp_open_connection(void)
 {
     uint64_t deadline = at_current_ms_get() + A2DP_CONNECT_TIMEOUT_MS;
-    struct bt_conn *conn = bt_conn_lookup_addr_br(&a2dp_target);
+    AT_BT_CONN_REF(conn, bt_conn_lookup_addr_br(&a2dp_target));
     if (!conn && bt_conn_create_br(&a2dp_target, BT_BR_CONN_PARAM_DEFAULT)) {
         conn = bt_conn_lookup_addr_br(&a2dp_target);
     }
-    bool profile_started = false;
-    if (conn) {
-        while (conn->state != BT_CONN_CONNECTED &&
-               conn->state != BT_CONN_DISCONNECTED && at_current_ms_get() < deadline) {
-            vTaskDelay(1);
-        }
-        if (conn->state == BT_CONN_CONNECTED) {
-            /* An inbound AVDTP connection can win while the ACL is opening. */
-            taskENTER_CRITICAL();
-            bool already_connected = a2dp_link == conn;
-            taskEXIT_CRITICAL();
-            profile_started = !already_connected && bt_a2dp_connect(conn) != NULL;
-        }
+    uint64_t now = at_current_ms_get();
+    if (conn && conn->state == BT_CONN_CONNECT && now < deadline) {
+        xSemaphoreTake(acl_event, (deadline - now) / portTICK_PERIOD_MS);
     }
 
-    for (;;) {
-        taskENTER_CRITICAL();
-        bool connected = a2dp_link && !bt_addr_cmp(&a2dp_link->br.dst, &a2dp_target);
-        bool done = connected || !profile_started || connect_failed ||
-                    conn->state == BT_CONN_DISCONNECTED || at_current_ms_get() >= deadline;
-        if (done) {
-            if (!connected) {
-                connect_failed = true;
-            }
-            taskEXIT_CRITICAL();
-            if (!connected) {
-                if (profile_started) {
-                    bt_a2dp_disconnect(conn);
-                }
-                at_report_string("+BTA2DPCONN:0,-1");
-            }
-            break;
+    taskENTER_CRITICAL();
+    /* Inbound AVDTP may already have connected while opening the ACL. */
+    bool start_profile = conn && conn->state == BT_CONN_CONNECTED && !connect_failed && !a2dp_link;
+    taskEXIT_CRITICAL();
+
+    bool profile_started = start_profile && bt_a2dp_connect(conn) != NULL;
+    now = at_current_ms_get();
+    if (profile_started && now < deadline) {
+        xSemaphoreTake(connect_event, (deadline - now) / portTICK_PERIOD_MS);
+    }
+
+    taskENTER_CRITICAL();
+    bool connected = a2dp_link && !bt_addr_cmp(&a2dp_link->br.dst, &a2dp_target);
+    if (!connected) {
+        /* Reject a late connection callback after deciding to fail. */
+        connect_failed = true;
+    }
+    taskEXIT_CRITICAL();
+
+    if (!connected) {
+        if (profile_started) {
+            bt_a2dp_disconnect(conn);
         }
-        taskEXIT_CRITICAL();
-        vTaskDelay(1);
+        at_report_string("+BTA2DPCONN:0,-1");
     }
-    if (conn) {
-        bt_conn_unref(conn);
-    }
+    at_bt_conn_release(&conn);
     taskENTER_CRITICAL();
     connect_pending = false;
     taskEXIT_CRITICAL();
@@ -211,6 +252,14 @@ static void a2dp_check_bredr_link(struct bt_conn *conn, void *arg)
 {
     bool *busy = arg;
     *busy = true;
+}
+
+bool at_bredr_a2dp_connect_pending(void)
+{
+    taskENTER_CRITICAL();
+    bool pending = connect_pending;
+    taskEXIT_CRITICAL();
+    return pending;
 }
 
 int at_bredr_a2dp_deinit(bool wait_for_acl)
@@ -313,12 +362,11 @@ int at_bredr_a2dp_setup_role(int argc, const char **argv)
 
 int at_bredr_a2dp_query_connection(int argc, const char **argv)
 {
-    struct bt_conn *conn = a2dp_link_ref();
+    AT_BT_CONN_REF(conn, a2dp_link_ref());
     if (conn) {
         char address[BT_ADDR_STR_LEN];
         a2dp_format_address(&conn->br.dst, address);
         at_response_string("+BTA2DPCONN:0,\"%s\"", address);
-        bt_conn_unref(conn);
     } else {
         at_response_string("+BTA2DPCONN:-1");
     }
@@ -338,11 +386,20 @@ int at_bredr_a2dp_connect(int argc, const char **argv)
         return AT_RESULT_CODE_ERROR;
     }
 
+    if (!connect_event) {
+        connect_event = xSemaphoreCreateBinaryStatic(&connect_event_storage);
+        acl_event = xSemaphoreCreateBinaryStatic(&acl_event_storage);
+    }
+
     taskENTER_CRITICAL();
     if (a2dp_link || connect_pending) {
         taskEXIT_CRITICAL();
         return AT_RESULT_CODE_ERROR;
     }
+    /* The host clears these callbacks when Bluetooth is disabled. */
+    bt_conn_cb_register(&a2dp_acl_callbacks);
+    xSemaphoreTake(acl_event, 0);
+    xSemaphoreTake(connect_event, 0);
     a2dp_target = peer;
     connect_pending = true;
     connect_failed = false;
@@ -366,7 +423,7 @@ int at_bredr_a2dp_disconnect(int argc, const char **argv)
         return AT_RESULT_CODE_ERROR;
     }
     taskENTER_CRITICAL();
-    struct bt_conn *conn = a2dp_link_ref();
+    AT_BT_CONN_REF(conn, a2dp_link_ref());
     if (conn) {
         disconnect_reply_pending = true;
     }
@@ -388,7 +445,6 @@ int at_bredr_a2dp_disconnect(int argc, const char **argv)
     if (report) {
         a2dp_report_link("BTA2DPDISCONN", &conn->br.dst);
     }
-    bt_conn_unref(conn);
     return err ? AT_RESULT_CODE_ERROR : AT_RESULT_CODE_IGNORE;
 }
 
@@ -452,13 +508,12 @@ int at_bredr_a2dp_control(int argc, const char **argv)
     if (index != 0) {
         return AT_RESULT_CODE_ERROR;
     }
-    struct bt_conn *conn = a2dp_link_ref();
+    AT_BT_CONN_REF(conn, a2dp_link_ref());
     if (!conn) {
         return AT_RESULT_CODE_ERROR;
     }
     int err = a2dp_role == A2DP_SOURCE ?
               at_bredr_a2dp_source_control(conn, control, source_url) :
               a2dp_sink_control(conn, control);
-    bt_conn_unref(conn);
     return err ? AT_RESULT_CODE_ERROR : AT_RESULT_CODE_OK;
 }

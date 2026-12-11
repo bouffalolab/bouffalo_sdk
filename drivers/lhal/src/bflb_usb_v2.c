@@ -39,14 +39,23 @@
 #define PDS_REG_USB_PHY_PLLALIV      (1 << 5U)
 #define PDS_REG_PU_USB20_PSW         (1 << 6U)
 
-#elif defined(BL616CL)
+#elif (defined(BL616CL) || defined(BL602P))
 /* BL616CL */
+#if defined(BL602P)
+#include "bl602p_irq.h"
+#include "bl602p_memorymap.h"
+#else
 #include "bl616cl_irq.h"
 #include "bl616cl_memorymap.h"
+#endif
 
 #define BFLB_USB_BASE                     USB_BASE
 #define BFLB_PDS_BASE                     PDS_BASE
+#if defined(BL602P)
+#define BFLB_USB_IRQ_NUM                  BL602P_IRQ_USB
+#else
 #define BFLB_USB_IRQ_NUM                  BL616CL_IRQ_USB
+#endif
 
 /* 0x500 : usb_ctl */
 #define PDS_USB_CTL_OFFSET                (0x500)
@@ -178,7 +187,7 @@ static void bflb_usb_phy_init(void)
 
     bflb_mtimer_delay_ms(2);
 
-#elif defined(BL618DG) || defined(BL616CL)
+#elif defined(BL618DG) || (defined(BL616CL) || defined(BL602P))
 
     regval = getreg32(BFLB_PDS_BASE + PDS_USB_CTL_OFFSET);
     regval |= PDS_REG_PU_USB20_PSW;
@@ -299,7 +308,7 @@ uint8_t usbh_get_port_speed(struct usbh_bus *bus, const uint8_t port)
 #define USB_FIFO_F1 1
 #define USB_FIFO_F2 2
 #define USB_FIFO_F3 3
-#if defined(BL618DG) || defined(BL616CL)
+#if defined(BL618DG) || (defined(BL616CL) || defined(BL602P))
 #define USB_FIFO_F4 4
 #define USB_FIFO_F5 5
 #define USB_FIFO_F6 6
@@ -319,7 +328,7 @@ uint8_t usbh_get_port_speed(struct usbh_bus *bus, const uint8_t port)
 #define USB_MAX_EP_EXCLUDE_EP0  4
 #define USB_NUM_BIDIR_ENDPOINTS 5
 #endif
-#if defined(BL618DG) || defined(BL616CL)
+#if defined(BL618DG) || (defined(BL616CL) || defined(BL602P))
 #define USB_MAX_EP_WITH_EP0     9
 #define USB_MAX_EP_EXCLUDE_EP0  8
 #define USB_NUM_BIDIR_ENDPOINTS 9
@@ -814,7 +823,7 @@ int usb_dc_init(uint8_t busid)
     /* enable vdma cmplt and error irq in source group3 */
     regval = 0xffffffff;
     regval &= ~(USB_MVDMA_CMPLT_CXF |
-#if (defined(BL618DG) || defined(BL616CL))
+#if (defined(BL618DG) || (defined(BL616CL) || defined(BL602P)))
                 USB_MVDMA_CMPLT_F4 |
                 USB_MVDMA_CMPLT_F5 |
                 USB_MVDMA_CMPLT_F6 |
@@ -985,7 +994,7 @@ int usbd_ep_open(uint8_t busid, const struct usb_endpoint_descriptor *ep)
     if ((ep_idx > 4) && (ep_idx < 9)) {
         return 0;
     }
-#elif defined(BL618DG) || defined(BL616CL)
+#elif defined(BL618DG) || (defined(BL616CL) || defined(BL602P))
     if ((ep_idx > 8) && (ep_idx < 16)) {
         return 0;
     }
@@ -1009,7 +1018,7 @@ int usbd_ep_open(uint8_t busid, const struct usb_endpoint_descriptor *ep)
         if (USB_GET_MAXPACKETSIZE(ep->wMaxPacketSize) > 512) {
             bflb_usb_set_ep_fifomap(1, USB_FIFO_F0);
             bflb_usb_set_ep_fifomap(2, USB_FIFO_F2);
-#if defined(BL618DG) || defined(BL616CL)
+#if defined(BL618DG) || (defined(BL616CL) || defined(BL602P))
             bflb_usb_set_ep_fifomap(3, USB_FIFO_F4);
             bflb_usb_set_ep_fifomap(4, USB_FIFO_F6);
 #endif
@@ -1018,7 +1027,7 @@ int usbd_ep_open(uint8_t busid, const struct usb_endpoint_descriptor *ep)
             bflb_usb_set_fifo_epmap(USB_FIFO_F1, 1, USB_FIFO_DIR_BID);
             bflb_usb_set_fifo_epmap(USB_FIFO_F2, 2, USB_FIFO_DIR_BID);
             bflb_usb_set_fifo_epmap(USB_FIFO_F3, 2, USB_FIFO_DIR_BID);
-#if defined(BL618DG) || defined(BL616CL)
+#if defined(BL618DG) || (defined(BL616CL) || defined(BL602P))
             bflb_usb_set_fifo_epmap(USB_FIFO_F4, 3, USB_FIFO_DIR_BID);
             bflb_usb_set_fifo_epmap(USB_FIFO_F5, 3, USB_FIFO_DIR_BID);
             bflb_usb_set_fifo_epmap(USB_FIFO_F6, 4, USB_FIFO_DIR_BID);
@@ -1030,7 +1039,7 @@ int usbd_ep_open(uint8_t busid, const struct usb_endpoint_descriptor *ep)
             } else if (ep_idx == 2) {
                 bflb_usb_fifo_config(USB_FIFO_F2, USB_GET_ENDPOINT_TYPE(ep->bmAttributes), 1024, 1, true);
                 bflb_usb_fifo_config(USB_FIFO_F3, USB_GET_ENDPOINT_TYPE(ep->bmAttributes), 1024, 1, false);
-#if defined(BL618DG) || defined(BL616CL)
+#if defined(BL618DG) || (defined(BL616CL) || defined(BL602P))
             } else if (ep_idx == 3) {
                 bflb_usb_fifo_config(USB_FIFO_F4, USB_GET_ENDPOINT_TYPE(ep->bmAttributes), 1024, 1, true);
                 bflb_usb_fifo_config(USB_FIFO_F5, USB_GET_ENDPOINT_TYPE(ep->bmAttributes), 1024, 1, false);
@@ -1046,7 +1055,7 @@ int usbd_ep_open(uint8_t busid, const struct usb_endpoint_descriptor *ep)
             bflb_usb_set_ep_fifomap(2, USB_FIFO_F1);
             bflb_usb_set_ep_fifomap(3, USB_FIFO_F2);
             bflb_usb_set_ep_fifomap(4, USB_FIFO_F3);
-#if defined(BL618DG) || defined(BL616CL)
+#if defined(BL618DG) || (defined(BL616CL) || defined(BL602P))
             bflb_usb_set_ep_fifomap(5, USB_FIFO_F4);
             bflb_usb_set_ep_fifomap(6, USB_FIFO_F5);
             bflb_usb_set_ep_fifomap(7, USB_FIFO_F6);
@@ -1057,7 +1066,7 @@ int usbd_ep_open(uint8_t busid, const struct usb_endpoint_descriptor *ep)
             bflb_usb_set_fifo_epmap(USB_FIFO_F1, 2, USB_FIFO_DIR_BID);
             bflb_usb_set_fifo_epmap(USB_FIFO_F2, 3, USB_FIFO_DIR_BID);
             bflb_usb_set_fifo_epmap(USB_FIFO_F3, 4, USB_FIFO_DIR_BID);
-#if defined(BL618DG) || defined(BL616CL)
+#if defined(BL618DG) || (defined(BL616CL) || defined(BL602P))
             bflb_usb_set_fifo_epmap(USB_FIFO_F4, 5, USB_FIFO_DIR_BID);
             bflb_usb_set_fifo_epmap(USB_FIFO_F5, 6, USB_FIFO_DIR_BID);
             bflb_usb_set_fifo_epmap(USB_FIFO_F6, 7, USB_FIFO_DIR_BID);
@@ -1071,7 +1080,7 @@ int usbd_ep_open(uint8_t busid, const struct usb_endpoint_descriptor *ep)
                 bflb_usb_fifo_config(USB_FIFO_F2, USB_GET_ENDPOINT_TYPE(ep->bmAttributes), 512, 1, true);
             } else if (ep_idx == 4) {
                 bflb_usb_fifo_config(USB_FIFO_F3, USB_GET_ENDPOINT_TYPE(ep->bmAttributes), 512, 1, true);
-#if defined(BL618DG) || defined(BL616CL)
+#if defined(BL618DG) || (defined(BL616CL) || defined(BL602P))
             } else if (ep_idx == 5) {
                 bflb_usb_fifo_config(USB_FIFO_F4, USB_GET_ENDPOINT_TYPE(ep->bmAttributes), 512, 1, true);
             } else if (ep_idx == 6) {
@@ -1093,7 +1102,7 @@ int usbd_ep_open(uint8_t busid, const struct usb_endpoint_descriptor *ep)
             bflb_usb_set_fifo_epmap(USB_FIFO_F1, 1, USB_FIFO_DIR_BID);
             bflb_usb_set_fifo_epmap(USB_FIFO_F2, 1, USB_FIFO_DIR_BID);
             bflb_usb_set_fifo_epmap(USB_FIFO_F3, 1, USB_FIFO_DIR_BID);
-#if defined(BL618DG) || defined(BL616CL)
+#if defined(BL618DG) || (defined(BL616CL) || defined(BL602P))
             bflb_usb_set_fifo_epmap(USB_FIFO_F4, 2, USB_FIFO_DIR_BID);
             bflb_usb_set_fifo_epmap(USB_FIFO_F5, 2, USB_FIFO_DIR_BID);
             bflb_usb_set_fifo_epmap(USB_FIFO_F6, 2, USB_FIFO_DIR_BID);
@@ -1104,7 +1113,7 @@ int usbd_ep_open(uint8_t busid, const struct usb_endpoint_descriptor *ep)
                 bflb_usb_fifo_config(USB_FIFO_F1, USB_GET_ENDPOINT_TYPE(ep->bmAttributes), 1024, 2, false);
                 bflb_usb_fifo_config(USB_FIFO_F2, USB_GET_ENDPOINT_TYPE(ep->bmAttributes), 1024, 2, false);
                 bflb_usb_fifo_config(USB_FIFO_F3, USB_GET_ENDPOINT_TYPE(ep->bmAttributes), 1024, 2, false);
-#if defined(BL618DG) || defined(BL616CL)
+#if defined(BL618DG) || (defined(BL616CL) || defined(BL602P))
             } else if (ep_idx == 2) {
                 bflb_usb_fifo_config(USB_FIFO_F4, USB_GET_ENDPOINT_TYPE(ep->bmAttributes), 1024, 2, true);
                 bflb_usb_fifo_config(USB_FIFO_F5, USB_GET_ENDPOINT_TYPE(ep->bmAttributes), 1024, 2, false);
@@ -1117,7 +1126,7 @@ int usbd_ep_open(uint8_t busid, const struct usb_endpoint_descriptor *ep)
         } else {
             bflb_usb_set_ep_fifomap(1, USB_FIFO_F0);
             bflb_usb_set_ep_fifomap(2, USB_FIFO_F2);
-#if defined(BL618DG) || defined(BL616CL)
+#if defined(BL618DG) || (defined(BL616CL) || defined(BL602P))
             bflb_usb_set_ep_fifomap(3, USB_FIFO_F4);
             bflb_usb_set_ep_fifomap(4, USB_FIFO_F6);
 #endif
@@ -1125,7 +1134,7 @@ int usbd_ep_open(uint8_t busid, const struct usb_endpoint_descriptor *ep)
             bflb_usb_set_fifo_epmap(USB_FIFO_F1, 1, USB_FIFO_DIR_BID);
             bflb_usb_set_fifo_epmap(USB_FIFO_F2, 2, USB_FIFO_DIR_BID);
             bflb_usb_set_fifo_epmap(USB_FIFO_F3, 2, USB_FIFO_DIR_BID);
-#if defined(BL618DG) || defined(BL616CL)
+#if defined(BL618DG) || (defined(BL616CL) || defined(BL602P))
             bflb_usb_set_fifo_epmap(USB_FIFO_F4, 3, USB_FIFO_DIR_BID);
             bflb_usb_set_fifo_epmap(USB_FIFO_F5, 3, USB_FIFO_DIR_BID);
             bflb_usb_set_fifo_epmap(USB_FIFO_F6, 4, USB_FIFO_DIR_BID);
@@ -1137,7 +1146,7 @@ int usbd_ep_open(uint8_t busid, const struct usb_endpoint_descriptor *ep)
             } else if (ep_idx == 2) {
                 bflb_usb_fifo_config(USB_FIFO_F2, USB_GET_ENDPOINT_TYPE(ep->bmAttributes), 512, 2, true);
                 bflb_usb_fifo_config(USB_FIFO_F3, USB_GET_ENDPOINT_TYPE(ep->bmAttributes), 512, 2, false);
-#if defined(BL618DG) || defined(BL616CL)
+#if defined(BL618DG) || (defined(BL616CL) || defined(BL602P))
             } else if (ep_idx == 3) {
                 bflb_usb_fifo_config(USB_FIFO_F4, USB_GET_ENDPOINT_TYPE(ep->bmAttributes), 512, 2, true);
                 bflb_usb_fifo_config(USB_FIFO_F5, USB_GET_ENDPOINT_TYPE(ep->bmAttributes), 512, 2, false);
@@ -1378,7 +1387,7 @@ void USBD_IRQHandler(uint8_t busid)
                 bflb_usb_reset_fifo(USB_FIFO_F1);
                 bflb_usb_reset_fifo(USB_FIFO_F2);
                 bflb_usb_reset_fifo(USB_FIFO_F3);
-#if defined(BL618DG) || defined(BL616CL)
+#if defined(BL618DG) || (defined(BL616CL) || defined(BL602P))
                 bflb_usb_reset_fifo(USB_FIFO_F4);
                 bflb_usb_reset_fifo(USB_FIFO_F5);
                 bflb_usb_reset_fifo(USB_FIFO_F6);
@@ -1418,7 +1427,7 @@ void USBD_IRQHandler(uint8_t busid)
                 bflb_usb_reset_fifo(USB_FIFO_F1);
                 bflb_usb_reset_fifo(USB_FIFO_F2);
                 bflb_usb_reset_fifo(USB_FIFO_F3);
-#if defined(BL618DG) || defined(BL616CL)
+#if defined(BL618DG) || (defined(BL616CL) || defined(BL602P))
                 bflb_usb_reset_fifo(USB_FIFO_F4);
                 bflb_usb_reset_fifo(USB_FIFO_F5);
                 bflb_usb_reset_fifo(USB_FIFO_F6);

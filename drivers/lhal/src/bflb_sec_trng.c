@@ -12,19 +12,19 @@
 
 #if defined(BL702) || defined(BL602) || defined(BL702L)
 #define BFLB_SEC_ENG_BASE ((uint32_t)0x40004000)
-#elif defined(BL616) || defined(BL616CL)
+#elif defined(BL616) || defined(BL616CL) || defined(BL602P)
 #define BFLB_SEC_ENG_BASE ((uint32_t)0x20004000)
 #elif defined(BL618DG)
 #define BFLB_SEC_ENG_BASE ((uint32_t)0x20080000)
 #endif
 
 /*
- * The TRNG is part of SEC_ENG. On BL616/BL616CL/BL618DG CGEN1 bit 4 is
+ * The TRNG is part of SEC_ENG. On BL616/BL616CL/BL602P/BL618DG CGEN1 bit 4 is
  * GLB_CGEN_S1_SEC_ENG; bit 3 gates the separate SEC debug logic and is left
  * disabled by the low-power clock setup. BL602/BL702/BL702L do not name the
  * individual gates, and PERIPHERAL_CLOCK_SEC_ENABLE() programs both.
  */
-#if defined(BL616) || defined(BL616CL) || defined(BL618DG)
+#if defined(BL616) || defined(BL616CL) || defined(BL602P) || defined(BL618DG)
 #define SEC_ENG_CLOCK_GATE_MASK (1 << 4)
 #else
 #define SEC_ENG_CLOCK_GATE_MASK ((1 << 3) | (1 << 4))

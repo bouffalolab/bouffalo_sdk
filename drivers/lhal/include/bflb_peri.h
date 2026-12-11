@@ -284,7 +284,7 @@
 #define BFLB_PERIPHERAL_PWM1                   (55)
 #endif
 
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
 #define BFLB_PERIPHERAL_CPU                    (0)
 #define BFLB_PERIPHERAL_SDU0                   (1)
 #define BFLB_PERIPHERAL_SEC0                   (2)

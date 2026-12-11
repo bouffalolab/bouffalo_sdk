@@ -3361,7 +3361,7 @@ __UNUSED static const ATTR_TCM_CONST_SECTION flash_info_t flash_infos[] = {
  *  @{
  */
 
-#if  defined(BL616) || defined(BL616CL) || defined(BL618DG)   || defined(BL602) || defined(BL702) || defined(BL702L)
+#if  defined(BL616) || (defined(BL616CL) || defined(BL602P)) || defined(BL618DG)   || defined(BL602) || defined(BL702) || defined(BL702L)
 /**
  * @brief Error type definition
  */
@@ -3375,7 +3375,7 @@ typedef enum {
 #endif
 #if 0 
 extern BL_Err_Type GLB_Set_Flash_IO_PARM(uint8_t sel_embedded, uint8_t swap);
-#elif defined(BL616) || defined(BL616CL) || defined(BL618DG)
+#elif defined(BL616) || (defined(BL616CL) || defined(BL602P)) || defined(BL618DG)
 extern BL_Err_Type GLB_Set_SFlash_IO_PARM(uint8_t sel_embedded, uint8_t swapIo3Io0, uint8_t swapIo2Cs);
 extern BL_Err_Type GLB_Set_SFlash2_IO_PARM(uint8_t swapIo3Io0);
 #elif defined(BL702L)
@@ -3498,7 +3498,7 @@ int ATTR_TCM_SECTION bflb_sf_cfg_init_ext_flash_gpio(uint8_t ext_flash_pin)
         gpio_pins[3] = BFLB_EXTFLASH_DATA10_GPIO;
         gpio_pins[4] = BFLB_EXTFLASH_DATA20_GPIO;
         gpio_pins[5] = BFLB_EXTFLASH_DATA30_GPIO;
-#if  defined(BL616) || defined(BL616CL) || defined(BL618DG)
+#if  defined(BL616) || (defined(BL616CL) || defined(BL602P)) || defined(BL618DG)
     } else if (ext_flash_pin == 1) {
         gpio_pins[0] = BFLB_EXTFLASH_CLK1_GPIO;
         gpio_pins[1] = BFLB_EXTFLASH_CS1_GPIO;
@@ -3569,7 +3569,7 @@ int ATTR_TCM_SECTION bflb_sf_cfg_deinit_ext_flash_gpio(uint8_t ext_flash_pin)
         gpio_pins[3] = BFLB_EXTFLASH_DATA10_GPIO;
         gpio_pins[4] = BFLB_EXTFLASH_DATA20_GPIO;
         gpio_pins[5] = BFLB_EXTFLASH_DATA30_GPIO;
-#if  defined(BL616) || defined(BL616CL) || defined(BL618DG)
+#if  defined(BL616) || (defined(BL616CL) || defined(BL602P)) || defined(BL618DG)
     } else if (ext_flash_pin == 1) {
         gpio_pins[0] = BFLB_EXTFLASH_CLK1_GPIO;
         gpio_pins[1] = BFLB_EXTFLASH_CS1_GPIO;
@@ -3619,7 +3619,7 @@ int ATTR_TCM_SECTION bflb_sf_cfg_deinit_ext_flash_gpio(uint8_t ext_flash_pin)
  *  @{
  */
 
-#if  defined(BL616) || defined(BL616CL) || defined(BL618DG)
+#if  defined(BL616) || (defined(BL616CL) || defined(BL602P)) || defined(BL618DG)
 /****************************************************************************/ /**
  * @brief  Init flash GPIO according to flash Pin config
  *
@@ -3936,7 +3936,7 @@ int ATTR_TCM_SECTION bflb_sf_cfg_init_flash2_gpio(uint8_t swap)
     bflb_sf_cfg_init_ext_flash_gpio(0);
 #if 0
     bflb_glb_set_sflash2_io_parm(swap);
-#elif defined(BL616) || defined(BL616CL) || defined(BL618DG)
+#elif defined(BL616) || (defined(BL616CL) || defined(BL602P)) || defined(BL618DG)
     GLB_Set_SFlash2_IO_PARM(swap);
 #endif
 
@@ -3992,7 +3992,7 @@ uint32_t ATTR_TCM_SECTION bflb_sf_cfg_flash_identify(uint8_t call_from_flash, ui
     if (auto_scan) {
         flash_pin = 0;
         do {
-#if  defined(BL616) || defined(BL616CL) || defined(BL618DG)
+#if  defined(BL616) || (defined(BL616CL) || defined(BL602P)) || defined(BL618DG)
             if (!IS_SF_CTRL_PIN_SELECT(flash_pin)) {
                 flash_pin++;
                 continue;
@@ -4114,7 +4114,7 @@ uint32_t ATTR_TCM_SECTION bflb_sf_cfg_flash_identify(uint8_t call_from_flash, ui
 #endif
 }
 
-#if defined(BL616) || defined(BL616CL) || defined(BL618DG)   
+#if defined(BL616) || (defined(BL616CL) || defined(BL602P)) || defined(BL618DG)   
 /****************************************************************************/ /**
  * @brief  Identify one flash patch
  *
@@ -4188,7 +4188,7 @@ int ATTR_TCM_SECTION bflb_sf_cfg_get_flash_cfg_need_lock(uint32_t flash_id, spi_
 #endif
 }
 
-#if defined(BL616) || defined(BL616CL) || defined(BL618DG)    || defined(BL702L)
+#if defined(BL616) || (defined(BL616CL) || defined(BL602P)) || defined(BL618DG)    || defined(BL702L)
 /****************************************************************************/ /**
  * @brief  Get flash config according to flash ID patch
  *
@@ -4208,7 +4208,7 @@ int ATTR_TCM_SECTION bflb_sf_cfg_get_flash_cfg_need_lock_ext(uint32_t flash_id, 
 }
 #endif
 
-#if  defined(BL616) || defined(BL616CL) || defined(BL618DG)
+#if  defined(BL616) || (defined(BL616CL) || defined(BL602P)) || defined(BL618DG)
 /****************************************************************************/ /**
  * @brief  SF Cfg flash init
  *

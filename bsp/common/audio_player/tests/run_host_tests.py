@@ -385,9 +385,11 @@ with tempfile.TemporaryDirectory(prefix='bsp-audio-tests-') as directory:
     subprocess.run([*common, str(tests / 'test_playback_scratch.c'), '-o', str(output)], check=True)
     run_sanitized(output, timeout=10)
 
-    for slots in (0, 4):
-        output = Path(directory) / f'jy6316_clock_{slots}'
-        subprocess.run([*common, '-DCONFIG_I2S_DSP_MODE=1',
+    for slots, override in ((0, False), (4, False), (4, True)):
+        suffix = '_override' if override else ''
+        output = Path(directory) / f'jy6316_clock_{slots}{suffix}'
+        volume_option = ['-DTEST_JY6316_VOLUME_OVERRIDE'] if override else []
+        subprocess.run([*common, *volume_option, '-DCONFIG_I2S_DSP_MODE=1',
                         f'-DCONFIG_WAVE_PLAYER_I2S_TX_SLOTS={slots}',
                         '-ffunction-sections', '-fdata-sections',
                         str(tests / 'test_jy6316_clock.c'),

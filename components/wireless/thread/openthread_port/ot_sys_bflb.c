@@ -23,6 +23,23 @@ otPlatResetReason otPlatGetResetReason(otInstance *aInstance)
 {
     BL_RST_REASON_E rstinfo = bl_sys_rstinfo_get();
 
+#if defined (BL618DG)
+    /* bl618dg reset reasons: POWER_ON / WATCHDOG / PDS_WAKEUP / HBN_WAKEUP / SOFTWARE */
+    switch (rstinfo) {
+        case BL_RST_WATCHDOG:
+        return OT_PLAT_RESET_REASON_WATCHDOG;
+        case BL_RST_PDS_WAKEUP:
+        return OT_PLAT_RESET_REASON_EXTERNAL;
+        case BL_RST_HBN_WAKEUP:
+        return OT_PLAT_RESET_REASON_EXTERNAL;
+        case BL_RST_POWER_ON:
+        return OT_PLAT_RESET_REASON_POWER_ON;
+        case BL_RST_SOFTWARE:
+        return OT_PLAT_RESET_REASON_SOFTWARE;
+        default:
+        return OT_PLAT_RESET_REASON_UNKNOWN;
+    }
+#else
     switch (rstinfo) {
         case BL_RST_HARDWARE_WATCHDOG:
         return OT_PLAT_RESET_REASON_WATCHDOG;
@@ -37,6 +54,7 @@ otPlatResetReason otPlatGetResetReason(otInstance *aInstance)
         default:
         return OT_PLAT_RESET_REASON_UNKNOWN;
     }
+#endif
 
     return OT_PLAT_RESET_REASON_UNKNOWN;
 }

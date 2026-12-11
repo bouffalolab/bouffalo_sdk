@@ -43,7 +43,7 @@
 #elif defined(BL616)
 #define FLASH_XIP_BASE (0xA0000000)
 #define FLASH_XIP_END  (FLASH_XIP_BASE + 64 * 1024 * 1024)
-#elif  defined(BL616CL)
+#elif  (defined(BL616CL) || defined(BL602P))
 #define FLASH_XIP_BASE (0x80000000)
 #define FLASH_XIP_END  (FLASH_XIP_BASE + 64 * 1024 * 1024)
 #elif defined(BL618DG) 
@@ -101,7 +101,7 @@ uint8_t bflb_flash_is_2line_fallback(void);
  */
 uint32_t bflb_flash_get_size(void);
 
-#if defined(BL616) || defined(BL616CL) || defined(BL618DG) 
+#if defined(BL616) || (defined(BL616CL) || defined(BL602P)) || defined(BL618DG) 
 /**
  * @brief get flash2 size
  *

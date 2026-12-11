@@ -226,7 +226,7 @@
 /* 0x80C : ef_if_0_manual_0 */
 #define EF_CTRL_EF_IF_0_MANUAL_0_OFFSET      (0x80C)
 
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
 #define EF_CTRL_EF_IF_A                      EF_CTRL_EF_IF_A
 #define EF_CTRL_EF_IF_A_POS                  (0U)
 #define EF_CTRL_EF_IF_A_LEN                  (10U)

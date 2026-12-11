@@ -45,14 +45,30 @@
 #include "bflb_eflash_loader.h"
 #include "bflb_sec_trng.h"
 #include "bflb_uart.h"
-#if defined(CHIP_BL616CL)
 #include "bflb_sflash.h"
+#if defined(CHIP_BL616CL)
 #include "bl616cl_glb.h"
+#elif defined(CHIP_BL602P)
+#include "bl602p_glb.h"
 #endif
 
 ATTR_NOCACHE_NOINIT_RAM_SECTION uint8_t g_malloc_buf[BFLB_BOOT2_XZ_MALLOC_BUF_SIZE];
 
-#if defined(CHIP_BL616CL)
+int bflb_sp_boot2_erase_range_aligned(uint32_t address, uint32_t length)
+{
+    uint8_t *cfg_data;
+    uint32_t cfg_len;
+    uint32_t sector_size;
+
+    bflb_flash_get_cfg(&cfg_data, &cfg_len);
+    if (cfg_data == NULL || cfg_len < sizeof(spi_flash_cfg_type)) {
+        return 0;
+    }
+    sector_size = ((const spi_flash_cfg_type *)cfg_data)->sector_size * 1024u;
+    return sector_size != 0 && address % sector_size == 0 && length != 0 && length % sector_size == 0;
+}
+
+#if defined(CHIP_BL616CL) || defined(CHIP_BL602P)
 #define BFLB_BOOT2_FLASH_WRITE_PROTECT_START_ADDR    (0xE000U)
 #define BFLB_BOOT2_FLASH_WRITE_PROTECT_MAX_SIZE      (0x1000000U)
 #define BFLB_BOOT2_FLASH_WRITE_PROTECT_ADDR_UNIT     (0x100U)
@@ -161,7 +177,7 @@ int32_t bflb_sp_mediaboot_pre_jump(void)
 {
     extern void system_mtimer_clock_reinit(void);
 
-#if defined(CHIP_BL616CL)
+#if defined(CHIP_BL616CL) || defined(CHIP_BL602P)
     if (bflb_sp_boot2_enable_flash_write_protect() != 0) {
         BOOT2_MSG_ERR("SF write protect setup failed\r\n");
         return BFLB_BOOT2_FAIL;
@@ -258,7 +274,7 @@ void ATTR_TCM_SECTION bflb_sp_boot2_jump_entry(void)
     uint32_t encrypt_region = 0;
     /* Set decryption before read MSP and PC*/
     if (0 != g_efuse_cfg.encrypted[0]) {
-#if defined(BL616) || defined(BL618DG) || defined(BL616CL)
+#if defined(BL616) || defined(BL618DG) || (defined(BL616CL) || defined(BL602P))
         if (g_efuse_cfg.app_encrypt_type > HAL_APP_ENCRYPT_SAME_AS_BOOT2){
             encrypt_region++;
         }
@@ -310,6 +326,7 @@ void ATTR_TCM_SECTION bflb_sp_boot2_jump_entry(void)
             if (g_boot_img_cfg[group].cpu_cfg[0].halt_cpu == 0) {
                 pentry = (pentry_t)g_boot_img_cfg[group].cpu_cfg[0].boot_entry;
                 if (pentry) {
+                    boot2_recovery_clear();
                     pentry();
                 }
             }

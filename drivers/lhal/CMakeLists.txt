@@ -84,7 +84,7 @@ elseif("${CHIP}" STREQUAL "bl616")
         src/bflb_sdh.c
         src/bflb_sec_gmac.c
     )
-elseif("${CHIP}" STREQUAL "bl616cl")
+elseif(("${CHIP}" STREQUAL "bl616cl" OR "${CHIP}" STREQUAL "bl602p"))
     sdk_library_add_sources(
         src/bflb_clock.c
         src/bflb_reset.c
@@ -165,7 +165,7 @@ if((NOT ("${CHIP}" STREQUAL "bl702"))
     if((NOT ("${CHIP}" STREQUAL "bl618dg")) OR ("${CPU_MODEL}" STREQUAL "a0") OR ("${CPU_ID}" STREQUAL "lp"))
         sdk_library_add_sources(include/arch/risc-v/t-head/rv_hart.c)
         sdk_library_add_sources(include/arch/risc-v/t-head/rv_pmp.c)
-        if((NOT ("${CPU_ID}" STREQUAL "d0")) AND (NOT ("${CPU_ID}" STREQUAL "lp")) AND (NOT("${CHIP}" STREQUAL "bl616cl")))
+        if((NOT ("${CPU_ID}" STREQUAL "d0")) AND (NOT ("${CPU_ID}" STREQUAL "lp")) AND (NOT(("${CHIP}" STREQUAL "bl616cl" OR "${CHIP}" STREQUAL "bl602p"))))
             sdk_add_include_directories(include/arch/risc-v/t-head/csi_dsp/include)
             sdk_add_static_library(
                 include/arch/risc-v/t-head/csi_dsp/lib/libcsi_xt900p32f_dsp.a
@@ -181,7 +181,7 @@ sdk_add_compile_definitions(-D${CHIPNAME})
 
 if(CONFIG_FLASH_AUTO_2LINE_FALLBACK)
     if(("${CHIP}" STREQUAL "bl616") OR
-       ("${CHIP}" STREQUAL "bl616cl") OR
+       (("${CHIP}" STREQUAL "bl616cl" OR "${CHIP}" STREQUAL "bl602p")) OR
        ("${CHIP}" STREQUAL "bl618dg"))
         sdk_add_private_compile_definitions(BFLB_FLASH_AUTO_2LINE_FALLBACK_ENABLED)
     else()
@@ -194,7 +194,7 @@ if(CPU_ID)
     sdk_add_compile_definitions(-DCPU_${CPU_ID_NAME})
 endif()
 
-if((NOT ("${CPU_ID}" STREQUAL "d0")) AND (NOT ("${CPU_ID}" STREQUAL "lp")))
+if((NOT ("${CPU_ID}" STREQUAL "d0")) AND (NOT ("${CPU_ID}" STREQUAL "lp")) AND (NOT ("${CHIP}" STREQUAL "bl602p")))
     if("${CPU_MODEL}" STREQUAL "b0")
         sdk_add_static_library(src/pka/libpka_${CHIP}_b0.a)
     else()
@@ -204,14 +204,14 @@ else()
     # add_subdirectory(src/pka)
 endif()
 
-if((("${CHIP}" STREQUAL "bl618dg") AND (NOT ("${CPU_ID}" STREQUAL "lp"))) OR ("${CHIP}" STREQUAL "bl616cl"))
+if((("${CHIP}" STREQUAL "bl618dg") AND (NOT ("${CPU_ID}" STREQUAL "lp"))) OR (("${CHIP}" STREQUAL "bl616cl" OR "${CHIP}" STREQUAL "bl602p")))
     if(CONFIG_MULTIMEDIA_VIDEO)
         add_subdirectory(src/multimedia)
     endif()
 endif()
 
 if(CONFIG_ROMAPI)
-    if(("${CHIP}" STREQUAL "bl616cl") OR (("${CHIP}" STREQUAL "bl618dg") AND ("${CPU_ID}" STREQUAL "ap")))
+    if((("${CHIP}" STREQUAL "bl616cl" OR "${CHIP}" STREQUAL "bl602p")) OR (("${CHIP}" STREQUAL "bl618dg") AND ("${CPU_ID}" STREQUAL "ap")))
         sdk_add_compile_definitions(-DCONFIG_LHAL_ROMAPI)
         sdk_library_add_sources(config/${CHIP}/bflb_lhal_romapi_patch.c)
     endif()

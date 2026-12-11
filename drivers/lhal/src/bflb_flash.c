@@ -1,6 +1,9 @@
 #if defined(BL616CL)
 #include "bl616cl_memorymap.h"
 #include "bl616cl_glb.h"
+#elif defined(BL602P)
+#include "bl602p_memorymap.h"
+#include "bl602p_glb.h"
 #elif defined(BL618DG)
 #include "bl618dg_memorymap.h"
 #include "bl618dg_glb.h"
@@ -32,7 +35,7 @@
 #error CONFIG_FLASH_AUTO_2LINE_FALLBACK cannot be used with CONFIG_FLASH_2LINE
 #endif
 
-#if defined(BL616) || defined(BL616CL) || defined(BL618DG)
+#if defined(BL616) || (defined(BL616CL) || defined(BL602P)) || defined(BL618DG)
 static uint32_t flash1_size = 4 * 1024 * 1024;
 static uint32_t flash2_size = 2 * 1024 * 1024;
 #ifdef BFLB_SF_CTRL_SBUS2_ENABLE
@@ -315,7 +318,7 @@ static uint32_t ATTR_TCM_SECTION flash_get_size_from_jedecid(uint32_t jedec_id)
     return flash_size;
 }
 
-#if defined(BL616) || defined(BL616CL) || defined(BL618DG)    || defined(BL702L)
+#if defined(BL616) || (defined(BL616CL) || defined(BL602P)) || defined(BL618DG)    || defined(BL702L)
 static int ATTR_TCM_SECTION flash_get_clock_delay(spi_flash_cfg_type *cfg)
 {
     uint32_t reg_base = 0;
@@ -443,7 +446,7 @@ static int ATTR_TCM_SECTION flash_verify_and_select_read_mode(spi_flash_cfg_type
 }
 #endif
 
-#if defined(BL616) || defined(BL616CL) || defined(BL618DG)
+#if defined(BL616) || (defined(BL616CL) || defined(BL602P)) || defined(BL618DG)
 static void ATTR_TCM_SECTION bflb_flash_set_cmds(spi_flash_cfg_type *p_flash_cfg)
 {
     struct sf_ctrl_cmds_cfg cmds_cfg;
@@ -519,7 +522,7 @@ static int ATTR_TCM_SECTION flash_config_init(spi_flash_cfg_type *p_flash_cfg, u
     }
 #endif
     /* Set flash controler from p_flash_cfg */
-#if defined(BL616) || defined(BL616CL) || defined(BL618DG)
+#if defined(BL616) || (defined(BL616CL) || defined(BL602P)) || defined(BL618DG)
     bflb_flash_set_cmds(p_flash_cfg);
 #endif
     flash_set_qspi_enable(p_flash_cfg);
@@ -608,7 +611,7 @@ int ATTR_TCM_SECTION bflb_flash_init(void)
                 g_flash_cfg.io_mode |= 0x10;
             }
             flash_get_clock_delay(&g_flash_cfg);
-#if defined(BL616) || defined(BL616CL) || defined(BL618DG)
+#if defined(BL616) || (defined(BL616CL) || defined(BL602P)) || defined(BL618DG)
             flash1_size = flash_get_size_from_jedecid(g_jedec_id);
             flash2_size = 0;
 #endif
@@ -626,7 +629,7 @@ int ATTR_TCM_SECTION bflb_flash_init(void)
 #endif
 #endif
 
-#if defined(BL616) || defined(BL616CL) || defined(BL618DG)
+#if defined(BL616) || (defined(BL616CL) || defined(BL602P)) || defined(BL618DG)
     flash1_size = flash_get_size_from_jedecid(g_jedec_id);
     flash2_size = 0;
 #endif
@@ -649,7 +652,7 @@ uint32_t bflb_flash_get_size(void)
     return flash_get_size_from_jedecid(g_jedec_id);
 }
 
-#if defined(BL616) || defined(BL616CL) || defined(BL618DG)
+#if defined(BL616) || (defined(BL616CL) || defined(BL602P)) || defined(BL618DG)
 #ifdef BFLB_SF_CTRL_SBUS2_ENABLE
 uint32_t bflb_flash2_get_size(void)
 {
@@ -684,7 +687,7 @@ void ATTR_TCM_SECTION bflb_flash_set_iomode(uint8_t iomode)
         g_flash_cfg.io_mode |= iomode;
     }
 
-#if defined(BL616) || defined(BL616CL) || defined(BL618DG)
+#if defined(BL616) || (defined(BL616CL) || defined(BL602P)) || defined(BL618DG)
     bflb_flash_set_cmds(&g_flash_cfg);
 #endif
     flash_set_qspi_enable(&g_flash_cfg);
@@ -715,7 +718,7 @@ int ATTR_TCM_SECTION bflb_flash_erase(uint32_t startaddr, uint32_t len)
     int stat = -1;
     uintptr_t flag = 0;
 
-#if defined(BL616) || defined(BL616CL) || defined(BL618DG)
+#if defined(BL616) || (defined(BL616CL) || defined(BL602P)) || defined(BL618DG)
     if ((startaddr + len) > (flash1_size + flash2_size)) {
         return -ENOMEM;
     }
@@ -781,7 +784,7 @@ int ATTR_TCM_SECTION bflb_flash_write(uint32_t addr, uint8_t *data, uint32_t len
     int stat = -1;
     uintptr_t flag = 0;
 
-#if defined(BL616) || defined(BL616CL) || defined(BL618DG)
+#if defined(BL616) || (defined(BL616CL) || defined(BL602P)) || defined(BL618DG)
     if ((addr + len) > (flash1_size + flash2_size)) {
         return -ENOMEM;
     }
@@ -848,7 +851,7 @@ int ATTR_TCM_SECTION bflb_flash_read(uint32_t addr, uint8_t *data, uint32_t len)
     int stat = -1;
     uintptr_t flag = 0;
 
-#if defined(BL616) || defined(BL616CL) || defined(BL618DG)
+#if defined(BL616) || (defined(BL616CL) || defined(BL602P)) || defined(BL618DG)
     if ((addr + len) > (flash1_size + flash2_size)) {
         return -ENOMEM;
     }
@@ -979,7 +982,7 @@ void ATTR_TCM_SECTION bflb_flash_aes_init(struct bflb_flash_aes_config_s *config
 {
     uint8_t hw_key_enable = 0;
 
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
     if (config->key != NULL) {
         return;
     }

@@ -82,9 +82,13 @@ static const audio_codec_bl_caps_t g_audio_codec_bl_caps =
         .max_playback_channels = 1,
         .max_capture_channels = 1,
     };
-#elif defined(BL616CL)
+#elif (defined(BL616CL) || defined(BL602P))
     {
+#if defined(BL602P)
+        .chip_name = "bl602p",
+#else
         .chip_name = "bl616cl",
+#endif
         .playback_supported = true,
         .capture_supported = true,
         .analog_capture_supported = false,

@@ -150,6 +150,9 @@ int audio_codec_get_channel_masks(audio_codec_dev_t *dev, uint16_t *capture_mask
 /* Rate changes retain per-channel volume, gain and native mute settings.
  * Drivers that reset converters must restore their cached controls on success. */
 int audio_codec_set_sample_rate(audio_codec_dev_t *dev, uint32_t sample_rate_hz);
+/* Reapply cached playback controls once the serial audio clock is running.
+ * Drivers without clock-dependent controls return success without work. */
+int audio_codec_sync_playback_controls(audio_codec_dev_t *dev);
 /* Direction gating retains shared converter clocks; CODEC selects both. */
 int audio_codec_set_enable(audio_codec_dev_t *dev, audio_codec_work_mode_t mode, bool enable);
 /* Register addresses/values use the driver's native encoding and width. */

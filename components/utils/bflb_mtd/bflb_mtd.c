@@ -62,7 +62,7 @@ int bflb_sys_isxipaddr(uint32_t addr)
     }
     return 0;
 }
-#elif defined(BL616) || defined(BL616CL) || defined(BL618DG)
+#elif defined(BL616) || (defined(BL616CL) || defined(BL602P)) || defined(BL618DG)
 static int bflb_sys_isxipaddr(uint32_t addr)
 {
     return (addr >= FLASH_XIP_BASE) && (addr < (FLASH_XIP_BASE + (64UL * 1024UL * 1024UL)));

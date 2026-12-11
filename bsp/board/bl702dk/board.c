@@ -11,6 +11,7 @@
 #include "bl702_glb.h"
 #include "ef_data_reg.h"
 #include "board.h"
+#include "bflb_build_info.h"
 #include "sysinit.h"
 
 #include "mm.h"
@@ -271,7 +272,7 @@ void bl_show_log(void)
     printf(" | |_) | (_) | |_| | | | || (_| | | (_) | | (_| | |_) |\r\n");
     printf(" |____/ \\___/ \\__,_|_| |_| \\__,_|_|\\___/|_|\\__,_|_.__/ \r\n");
     printf("\r\n");
-    printf("Build:%s,%s\r\n", __TIME__, __DATE__);
+    printf("Build:%s,%s\r\n", BFLB_BUILD_TIME, BFLB_BUILD_DATE);
     printf("Copyright (c) 2022 Bouffalolab team\r\n");
 }
 

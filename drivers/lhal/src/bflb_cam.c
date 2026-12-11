@@ -5,7 +5,7 @@
 #include "bflb_clock.h"
 #endif
 
-#if defined(BL616) || defined(BL616CL)
+#if defined(BL616) || (defined(BL616CL) || defined(BL602P))
 #define CAM_FRONT_BASE 0x20050000
 #endif
 #if defined(BL618DG)
@@ -89,7 +89,7 @@ void bflb_cam_init(struct bflb_device_s *dev, const struct bflb_cam_config_s *co
         resolution_y = (regval & 0xffff) - (regval >> 16 & 0xffff);
     }
 
-#if defined(BL616) || defined(BL616CL)
+#if defined(BL616) || (defined(BL616CL) || defined(BL602P))
     putreg32(0, CAM_FRONT_BASE + CAM_FRONT_DVP2BUS_SRC_SEL_1_OFFSET);
 #elif defined(BL618DG)
     regval = getreg32(CAM_FRONT_BASE + CAM_FRONT_DVP_MUX_SEL_REG_OFFSET);
@@ -257,7 +257,7 @@ void bflb_cam_init(struct bflb_device_s *dev, const struct bflb_cam_config_s *co
 #endif
                 data_mode = 4;
                 frame_size = resolution_x * resolution_y / 2;
-#if defined(BL616) || defined(BL616CL)
+#if defined(BL616) || (defined(BL616CL) || defined(BL602P))
                 putreg32(1, CAM_FRONT_BASE + CAM_FRONT_DVP2BUS_SRC_SEL_1_OFFSET);
 #elif defined(BL618DG)
                 tmpval = getreg32(CAM_FRONT_BASE + CAM_FRONT_DVP_MUX_SEL_REG_OFFSET);
@@ -368,7 +368,7 @@ void bflb_cam_init(struct bflb_device_s *dev, const struct bflb_cam_config_s *co
 #endif
                 data_mode = 4;
                 frame_size = resolution_x * resolution_y / 2;
-#if defined(BL616) || defined(BL616CL)
+#if defined(BL616) || (defined(BL616CL) || defined(BL602P))
                 putreg32(1, CAM_FRONT_BASE + CAM_FRONT_DVP2BUS_SRC_SEL_1_OFFSET);
 #elif defined(BL618DG)
                 tmpval = getreg32(CAM_FRONT_BASE + CAM_FRONT_DVP_MUX_SEL_REG_OFFSET);

@@ -45,6 +45,8 @@
 #include "lwip/stats.h"
 #include "lwip/apps/fs.h"
 #include "lwip/def.h"
+#include "lwip/sys.h"
+#include "lwip/tcpip.h"
 
 #include "lwip/altcp.h"
 #include "lwip/altcp_tcp.h"
@@ -57,6 +59,8 @@
 #if LWIP_HTTPD_TIMING
 #include "lwip/sys.h"
 #endif /* LWIP_HTTPD_TIMING */
+
+#include <openthread_br.h>
 
 #include "openthread_rest.h"
 #include "openthread_httpd.h"
@@ -96,6 +100,7 @@ struct http_state {
 
   struct altcp_pcb *pcb;
   struct pbuf *req;
+  struct http_rest_job *job; /* request pending on the OpenThread task */
 
   u32_t left;       /* Number of unsent bytes in buf. */
   u8_t retries;
@@ -105,6 +110,19 @@ struct http_state {
 #if LWIP_HTTPD_TIMING
   u32_t time_started;
 #endif /* LWIP_HTTPD_TIMING */
+};
+
+/* A parsed request handed to the OpenThread task. Freed when both references are
+ * dropped: the connection's (hs->job) and the in-flight request's. */
+struct http_rest_job {
+  struct http_state *hs;  /* tcpip thread only; NULL once the connection is gone */
+  char *req;              /* request copy; uri and body point into it */
+  char *uri;
+  char *body;
+  char *resp;             /* response text built on the OpenThread task */
+  http_method_type_t method;
+  http_accept_type_t accept_type;
+  u8_t refs;
 };
 
 #if HTTPD_USE_MEM_POOL
@@ -357,6 +375,37 @@ http_state_eof(struct http_state *hs)
   }
 }
 
+/* Called from both the tcpip thread and the OpenThread task. */
+static void
+http_rest_job_unref(struct http_rest_job *job)
+{
+  u8_t refs;
+  SYS_ARCH_DECL_PROTECT(lev);
+
+  SYS_ARCH_PROTECT(lev);
+  refs = --job->refs;
+  SYS_ARCH_UNPROTECT(lev);
+
+  if (refs == 0) {
+    free(job->req);
+    free(job->resp);
+    free(job);
+  }
+}
+
+/* tcpip thread: unlink the pending request so its completion sees the connection gone. */
+static void
+http_rest_job_detach(struct http_state *hs)
+{
+  struct http_rest_job *job = hs->job;
+
+  if (job != NULL) {
+    hs->job = NULL;
+    job->hs = NULL;
+    http_rest_job_unref(job);
+  }
+}
+
 /** Free a struct http_state.
  * Also frees the file data if dynamic.
  */
@@ -364,7 +413,17 @@ static void
 http_state_free(struct http_state *hs)
 {
   if (hs != NULL) {
+    http_rest_job_detach(hs);
     http_state_eof(hs);
+    /* A connection can close before its response is sent or its request is complete. */
+    if (hs->file_handle.data) {
+      free((void *)hs->file_handle.data);
+      hs->file_handle.data = NULL;
+    }
+    if (hs->req) {
+      pbuf_free(hs->req);
+      hs->req = NULL;
+    }
     http_remove_connection(hs);
     HTTP_FREE_HTTP_STATE(hs);
   }
@@ -496,6 +555,7 @@ http_eof(struct altcp_pcb *pcb, struct http_state *hs)
 
   /* HTTP/1.1 persistent connection? (Not supported for SSI) */
   if (hs->keepalive) {
+    LWIP_ASSERT("no request pending", hs->job == NULL);
     http_remove_connection(hs);
 
     http_state_eof(hs);
@@ -638,6 +698,74 @@ http_continue(void *connection)
 }
 #endif /* LWIP_HTTPD_FS_ASYNC_READ */
 
+/* Make a complete response text (status line + headers + body) the file to send. */
+static void
+http_set_resp(struct http_state *hs, char *resp)
+{
+  hs->file_handle.data = resp;
+  hs->file_handle.len = strlen(resp) ;
+  hs->file_handle.index = strlen(resp);
+  hs->file_handle.pextension = NULL;
+  hs->file_handle.flags = FS_FILE_FLAGS_HEADER_INCLUDED | FS_FILE_FLAGS_HEADER_PERSISTENT;
+}
+
+/* tcpip thread: send the response built on the OpenThread task, if the connection is still open. */
+static void
+http_rest_job_done(void *arg)
+{
+  struct http_rest_job *job = (struct http_rest_job *)arg;
+  struct http_state *hs = job->hs;
+
+  if (hs != NULL) {
+    struct altcp_pcb *pcb = hs->pcb;
+    err_t err;
+
+    LWIP_ASSERT("hs->job == job", hs->job == job);
+    http_rest_job_detach(hs);
+
+    if (job->resp != NULL) {
+      http_set_resp(hs, job->resp);
+      job->resp = NULL;
+      err = http_init_file(hs, &hs->file_handle, 0, NULL);
+    } else {
+      hs->keepalive = 0;
+      err = http_init_error_file(hs, http_resp_state_internal_server_error);
+    }
+
+    if (err != ERR_OK) {
+      http_close_conn(pcb, hs);
+    } else {
+      u8_t keepalive = hs->keepalive;
+
+      /* http_send() also returns 0 once a keep-alive response is fully queued; that pcb
+       * is still open and needs flushing. A closed one was flushed by altcp_close(). */
+      if (http_send(pcb, hs) || keepalive) {
+        altcp_output(pcb);
+      }
+    }
+  }
+
+  http_rest_job_unref(job);
+}
+
+/* OpenThread task (otrLock held): run the URI handler, then hand the response back to
+ * the tcpip thread. Only the job is touched here, never the connection. */
+static void
+http_rest_job_run(uint32_t arg)
+{
+  struct http_rest_job *job = (struct http_rest_job *)(uintptr_t)arg;
+
+  job->resp = openthread_rest_request(job->method, job->accept_type, job->uri, job->body);
+
+  /* Not blocking: this runs with otrLock held. */
+  if (tcpip_try_callback(http_rest_job_done, job) != ERR_OK) {
+    /* no response; the connection is closed by http_poll() */
+    free(job->resp);
+    job->resp = NULL;
+    http_rest_job_unref(job);
+  }
+}
+
 /**
  * When data has been received in the correct state, try to parse it
  * as a HTTP request.
@@ -645,7 +773,8 @@ http_continue(void *connection)
  * @param inp the received pbuf
  * @param hs the connection state
  * @param pcb the altcp_pcb which received this packet
- * @return ERR_OK if request was OK and hs has been initialized correctly
+ * @return ERR_OK if an error response has been set up in hs
+ *         ERR_WOULDBLOCK if the request was queued to the OpenThread task
  *         ERR_INPROGRESS if request was OK so far but not fully received
  *         another err_t otherwise
  */
@@ -655,6 +784,7 @@ http_parse_request(struct pbuf *inp, struct http_state *hs, struct altcp_pcb *pc
   char *data = NULL, * body = NULL;
   u32_t data_len, body_len = 0, header_len;
   struct pbuf *p = inp;
+  struct http_rest_job *job = NULL;
   char *uri = NULL;
   char *ver = NULL;
   char *sp1, *sp2, *http_header_end = NULL, *ptr = NULL;
@@ -814,10 +944,27 @@ http_parse_request(struct pbuf *inp, struct http_state *hs, struct altcp_pcb *pc
     }
 
 #ifdef LWIP_DEBUG
-    lwip_debug_str = "Failed to construct response";
+    lwip_debug_str = "Failed to queue request\n";
 #endif
-    VerifyOrExit(openthread_rest_request(hs, method_type, accept_type, uri, body, http_continue),
-                  error_state = http_resp_state_internal_server_error);
+    /* The handlers take otrLock: they run on the OT task; see otbr_netif_request_action(). */
+    job = (struct http_rest_job *)malloc(sizeof(struct http_rest_job));
+    VerifyOrExit(job != NULL, error_state = http_resp_state_internal_server_error);
+    job->hs = hs;
+    job->req = data;
+    job->uri = uri;
+    job->body = body;
+    job->resp = NULL;
+    job->method = method_type;
+    job->accept_type = accept_type;
+    job->refs = 2;
+    if (!otbr_netif_request_action(http_rest_job_run, (uint32_t)(uintptr_t)job)) {
+      free(job);
+      error_state = http_resp_state_internal_server_error;
+      goto exit;
+    }
+    hs->job = job;
+    hs->retries = 0; /* give the OpenThread task the full http_poll() timeout */
+    data = NULL;     /* owned by the job now */
 
     error_state = http_resp_state_ok;
   }
@@ -851,7 +998,8 @@ exit:
       hs->req = NULL;
     }
 
-    return http_init_file(hs, &hs->file_handle, 0, NULL);
+    /* queued; http_rest_job_done() sends the response */
+    return ERR_WOULDBLOCK;
   }
   else if (error_state == http_resp_state_none) {
     return ERR_INPROGRESS;
@@ -948,7 +1096,10 @@ http_sent(void *arg, struct altcp_pcb *pcb, u16_t len)
 
   hs->retries = 0;
 
-  http_send(pcb, hs);
+  /* An ACK of the previous response; nothing to send while the next request is pending. */
+  if (hs->job == NULL) {
+    http_send(pcb, hs);
+  }
 
   return ERR_OK;
 }
@@ -1033,10 +1184,11 @@ http_recv(void *arg, struct altcp_pcb *pcb, struct pbuf *p, err_t err)
   /* Inform TCP that we have taken the data. */
   altcp_recved(pcb, p->tot_len);
 
-  if (hs->handle == NULL) {
+  if (hs->handle == NULL && hs->job == NULL) {
     err_t parsed = http_parse_request(p, hs, pcb);
     LWIP_ASSERT("http_parse_request: unexpected return value", parsed == ERR_OK
-                || parsed == ERR_INPROGRESS || parsed == ERR_ARG || parsed == ERR_USE);
+                || parsed == ERR_INPROGRESS || parsed == ERR_ARG || parsed == ERR_USE
+                || parsed == ERR_WOULDBLOCK);
     
     pbuf_free(p);
     if (parsed == ERR_OK) {
@@ -1047,6 +1199,7 @@ http_recv(void *arg, struct altcp_pcb *pcb, struct pbuf *p, err_t err)
       http_close_conn(pcb, hs);
     }
   } else {
+    /* sending a response or waiting for one: drop the data, close after this response */
     LWIP_DEBUGF(HTTPD_DEBUG, ("http_recv: already sending data\n"));
     hs->keepalive = 0;
     pbuf_free(p);
@@ -1128,11 +1281,7 @@ err_t http_setup_file(void * connection, http_accept_type_t accept_type, http_re
     return ERR_VAL;
   }
 
-  hs->file_handle.data = resp;
-  hs->file_handle.len = strlen(resp) ;
-  hs->file_handle.index = strlen(resp);
-  hs->file_handle.pextension = NULL;
-  hs->file_handle.flags = FS_FILE_FLAGS_HEADER_INCLUDED | FS_FILE_FLAGS_HEADER_PERSISTENT;
+  http_set_resp(hs, resp);
 
   return ERR_OK;
 }

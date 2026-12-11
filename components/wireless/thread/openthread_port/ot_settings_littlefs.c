@@ -1,5 +1,7 @@
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <assert.h>
 
@@ -66,29 +68,118 @@ void otPlatSettingsInit(otInstance *aInstance, const uint16_t *aSensitiveKeys, u
     assert(ret == LFS_ERR_OK);
 }
 
+/* A key may hold several values (child info, on-link prefixes). The first one is stored in
+ * "ot-<key>", the others in "ot-<key>-<slot>"; the index OpenThread passes counts the slots in use. */
+#define OT_SETTINGS_MAX_SLOTS       64
+
+static void settingsPath(char *aPath, otInstance *aInstance, uint16_t aKey, int aSlot)
+{
+    int len = snprintf(aPath, OT_MAX_KEY_LEN, aInstance ? "%s/ot-%04x" : "%s/_nl%04x", OPENTHREAD_LFS_NAMESPACE, aKey);
+
+    if (aSlot > 0) {
+        snprintf(aPath + len, OT_MAX_KEY_LEN - len, "-%d", aSlot);
+    }
+}
+
+/* Bitmap of the slots in use for a key. Call with the file system lock held. */
+static uint64_t settingsSlots(otInstance *aInstance, uint16_t aKey)
+{
+    static struct lfs_info info; /* too large for the stack of the callers */
+    char            name[OT_MAX_KEY_LEN];
+    lfs_dir_t       dir = {};
+    uint64_t        slots = 0;
+    size_t          len;
+
+    len = snprintf(name, sizeof(name), aInstance ? "ot-%04x" : "_nl%04x", aKey);
+
+    if (lfs_dir_open(lfs, &dir, OPENTHREAD_LFS_NAMESPACE) < LFS_ERR_OK) {
+        return 0;
+    }
+
+    while (lfs_dir_read(lfs, &dir, &info) > LFS_ERR_OK) {
+        char          *end;
+        unsigned long  slot;
+
+        if (info.type != LFS_TYPE_REG || strncmp(info.name, name, len) != 0) {
+            continue;
+        }
+
+        if (info.name[len] == '\0') {
+            slots |= 1;
+        }
+        else if (info.name[len] == '-') {
+            slot = strtoul(info.name + len + 1, &end, 10);
+            if (end != info.name + len + 1 && *end == '\0' && slot > 0 && slot < OT_SETTINGS_MAX_SLOTS) {
+                slots |= (uint64_t)1 << slot;
+            }
+        }
+    }
+
+    lfs_dir_close(lfs, &dir);
+
+    return slots;
+}
+
+/* Slot of the value at aIndex, -1 when there is none. */
+static int settingsSlotAt(uint64_t aSlots, int aIndex)
+{
+    for (int slot = 0; aIndex >= 0 && slot < OT_SETTINGS_MAX_SLOTS; slot++) {
+        if (((aSlots >> slot) & 1) && aIndex-- == 0) {
+            return slot;
+        }
+    }
+
+    return -1;
+}
+
+static int settingsWrite(const char *aPath, const uint8_t *aValue, uint16_t aValueLength)
+{
+    lfs_file_t file;
+    int        ret;
+
+    ret = lfs_file_open(lfs, &file, aPath, LFS_O_CREAT | LFS_O_RDWR | LFS_O_TRUNC);
+    if (ret != LFS_ERR_OK) {
+        return ret;
+    }
+
+    if (aValue && aValueLength) {
+        ret = lfs_file_write(lfs, &file, aValue, aValueLength);
+    }
+    lfs_file_close(lfs, &file);
+
+    return ret;
+}
+
+static void settingsRemoveSlots(otInstance *aInstance, uint16_t aKey, uint64_t aSlots)
+{
+    char key[OT_MAX_KEY_LEN];
+
+    for (int slot = 0; slot < OT_SETTINGS_MAX_SLOTS; slot++) {
+        if ((aSlots >> slot) & 1) {
+            settingsPath(key, aInstance, aKey, slot);
+            lfs_remove(lfs, key);
+        }
+    }
+}
+
 otError otPlatSettingsGet(otInstance *aInstance, uint16_t aKey, int aIndex, uint8_t *aValue, uint16_t *aValueLength)
 {
     char            key[OT_MAX_KEY_LEN];
     lfs_file_t      file;
-    int             ret = LFS_ERR_OK;
-
-    OT_UNUSED_VARIABLE(aInstance);
-    if (0 != aIndex) {
-        return OT_ERROR_NOT_FOUND;
-    }
+    int             ret = LFS_ERR_NOENT;
+    int             slot;
 
     assert(lfs != NULL);
-
-    if (aInstance) {
-        snprintf(key, OT_MAX_KEY_LEN, "%s/ot-%04x", OPENTHREAD_LFS_NAMESPACE, aKey);
-    }
-    else {
-        snprintf(key, OT_MAX_KEY_LEN, "%s/_nl%04x", OPENTHREAD_LFS_NAMESPACE, aKey);
-    }
 
     lfs->cfg->lock(lfs->cfg);
 
     do {
+        slot = settingsSlotAt(settingsSlots(aInstance, aKey), aIndex);
+        if (slot < 0) {
+            break;
+        }
+
+        settingsPath(key, aInstance, aKey, slot);
         ret = lfs_file_open(lfs, &file, key, LFS_O_RDONLY);
         if (ret != LFS_ERR_OK) {
             break;
@@ -109,33 +200,17 @@ otError otPlatSettingsGet(otInstance *aInstance, uint16_t aKey, int aIndex, uint
 otError otPlatSettingsSet(otInstance *aInstance, uint16_t aKey, const uint8_t *aValue, uint16_t aValueLength)
 {
     char         key[OT_MAX_KEY_LEN];
-    lfs_file_t   file;
-    int          ret = LFS_ERR_OK;
-
-    OT_UNUSED_VARIABLE(aInstance);
+    int          ret;
 
     assert(lfs != NULL);
 
-    if (aInstance) {
-        snprintf(key, OT_MAX_KEY_LEN, "%s/ot-%04x", OPENTHREAD_LFS_NAMESPACE, aKey);
-    }
-    else {
-        snprintf(key, OT_MAX_KEY_LEN, "%s/_nl%04x", OPENTHREAD_LFS_NAMESPACE, aKey);
-    }
-
     lfs->cfg->lock(lfs->cfg);
 
-    do {
-        ret = lfs_file_open(lfs, &file, key, LFS_O_CREAT | LFS_O_RDWR | LFS_O_TRUNC);
-        if (ret != LFS_ERR_OK) {
-            break;
-        }
-
-        if (aValue && aValueLength) {
-            ret = lfs_file_write(lfs, &file, aValue, aValueLength);
-        }
-        lfs_file_close(lfs, &file);
-    } while(0);
+    settingsPath(key, aInstance, aKey, 0);
+    ret = settingsWrite(key, aValue, aValueLength);
+    if (ret >= LFS_ERR_OK) {
+        settingsRemoveSlots(aInstance, aKey, settingsSlots(aInstance, aKey) & ~(uint64_t)1);
+    }
 
     lfs->cfg->unlock(lfs->cfg);
 
@@ -144,26 +219,57 @@ otError otPlatSettingsSet(otInstance *aInstance, uint16_t aKey, const uint8_t *a
 
 otError otPlatSettingsAdd(otInstance *aInstance, uint16_t aKey, const uint8_t *aValue, uint16_t aValueLength)
 {
-    return otPlatSettingsSet(aInstance, aKey, aValue, aValueLength);
+    char         key[OT_MAX_KEY_LEN];
+    otError      error = OT_ERROR_NO_BUFS;
+    uint64_t     slots;
+
+    assert(lfs != NULL);
+
+    lfs->cfg->lock(lfs->cfg);
+
+    slots = settingsSlots(aInstance, aKey);
+
+    for (int slot = 0; slot < OT_SETTINGS_MAX_SLOTS; slot++) {
+        if (!((slots >> slot) & 1)) {
+            settingsPath(key, aInstance, aKey, slot);
+            error = settingsWrite(key, aValue, aValueLength) >= LFS_ERR_OK ? OT_ERROR_NONE : OT_ERROR_FAILED;
+            break;
+        }
+    }
+
+    lfs->cfg->unlock(lfs->cfg);
+
+    return error;
 }
 
 otError otPlatSettingsDelete(otInstance *aInstance, uint16_t aKey, int aIndex)
 {
-    char         key[OT_MAX_KEY_LEN];
-    int          ret;
+    otError      error = OT_ERROR_NONE;
+    uint64_t     slots;
+    int          slot;
 
-    OT_UNUSED_VARIABLE(aInstance);
-    OT_UNUSED_VARIABLE(aIndex);
+    assert(lfs != NULL);
 
-    if (aInstance) {
-        snprintf(key, OT_MAX_KEY_LEN, "%s/ot-%04x", OPENTHREAD_LFS_NAMESPACE, aKey);
+    lfs->cfg->lock(lfs->cfg);
+
+    slots = settingsSlots(aInstance, aKey);
+
+    if (aIndex < 0) {
+        settingsRemoveSlots(aInstance, aKey, slots);
     }
     else {
-        snprintf(key, OT_MAX_KEY_LEN, "%s/_nl%04x", OPENTHREAD_LFS_NAMESPACE, aKey);
+        slot = settingsSlotAt(slots, aIndex);
+        if (slot >= 0) {
+            settingsRemoveSlots(aInstance, aKey, (uint64_t)1 << slot);
+        }
+        else {
+            error = OT_ERROR_NOT_FOUND;
+        }
     }
-    
-    ret = lfs_remove(lfs, key);
-    return (ret >= LFS_ERR_OK || ret == LFS_ERR_NOENT) ? OT_ERROR_NONE: OT_ERROR_FAILED;
+
+    lfs->cfg->unlock(lfs->cfg);
+
+    return error;
 }
 
 void otPlatSettingsWipe(otInstance *aInstance)

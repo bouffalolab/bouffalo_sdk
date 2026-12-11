@@ -133,7 +133,7 @@ typedef struct wifi_mgmr_sta_connect_ind_stat_info {
     uint16_t status_code;
     /*mgmr recv ind event from fw when connect or disconnect  */
     uint8_t type_ind;
-    char ssid[32];
+    char ssid[32 + 1];
     char passphr[65];
     char psk[64];
     uint8_t bssid[6];

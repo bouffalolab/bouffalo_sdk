@@ -253,6 +253,16 @@ int audio_codec_set_sample_rate(audio_codec_dev_t *dev, uint32_t sample_rate_hz)
     return drv->set_sample_rate(dev, sample_rate_hz);
 }
 
+int audio_codec_sync_playback_controls(audio_codec_dev_t *dev)
+{
+    if (dev == NULL || dev->drv == NULL) {
+        return -1;
+    }
+
+    const audio_codec_driver_t *drv = dev->drv;
+    return drv->sync_playback_controls ? drv->sync_playback_controls(dev) : 0;
+}
+
 int audio_codec_set_enable(audio_codec_dev_t *dev, audio_codec_work_mode_t mode, bool enable)
 {
     if (dev == NULL || mode > AUDIO_CODEC_WORK_MODE_PLAYBACK) {

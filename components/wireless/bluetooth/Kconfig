@@ -243,6 +243,15 @@ config BT_L2CAP_DYNAMIC_CHANNEL
       has always received; disable it only if your controller library was
       built without BR/EDR L2CAP dynamic channel support.
 
+config BT_L2CAP_RX_FLUSH_TO
+    hex "Minimum BR/EDR L2CAP receive flush timeout in milliseconds" if BT_BREDR
+    range 0x0000 0xFFFF
+    default 0x0000
+    help
+      Minimum Flush Timeout accepted in a peer's configuration request.
+      Zero selects the minimum at runtime: 0x0001 while the local A2DP
+      Sink role is registered, or 0xFFFF otherwise.
+
 # Controller features
 #
 # These symbols describe capabilities baked into the prebuilt Bluetooth

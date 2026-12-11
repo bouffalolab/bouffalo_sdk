@@ -544,8 +544,19 @@ void net_iperf_tcp_close(struct fhost_iperf_stream *stream)
     struct net_iperf_tcp_info *info = stream->arg;
     struct iperf_report *report = &(stream->report);
 
-    if (info == NULL)
+    if (info == NULL) {
+        /* A stopped client may still be waiting for its connect callback. */
+        if (stream->client_pcb != NULL) {
+            tcp_arg(stream->client_pcb, NULL);
+            tcp_sent(stream->client_pcb, NULL);
+            tcp_recv(stream->client_pcb, NULL);
+            tcp_poll(stream->client_pcb, NULL, 0);
+            tcp_err(stream->client_pcb, NULL);
+            tcp_abort(stream->client_pcb);
+            stream->client_pcb = NULL;
+        }
         goto end;
+    }
 
     if (info->pcb != NULL)
     {
@@ -565,6 +576,7 @@ void net_iperf_tcp_close(struct fhost_iperf_stream *stream)
     //Delete tcp info
     rtos_free(info);
     stream->arg = NULL;
+    stream->client_pcb = NULL;
 
   end:
     if (!stream->iperf_settings.flags.is_server || !stream->active)
@@ -590,6 +602,8 @@ static void net_iperf_tcp_err(void *arg, err_t err)
     fhost_printf("Abort TCP (error %d)\n", err);
     if (info != NULL)
         info->pcb = NULL;
+    /* lwIP already freed the PCB before invoking the error callback. */
+    stream->client_pcb = NULL;
     net_iperf_tcp_close(stream);
 }
 
@@ -979,6 +993,12 @@ static err_t net_iperf_tcp_server_accept(void * arg, struct tcp_pcb *newpcb, err
     struct net_iperf_tcp_info *info;
     struct fhost_iperf_stream *stream = (struct fhost_iperf_stream *) arg;
     err_t ret = ERR_OK;
+
+    if (stream == NULL || !stream->active) {
+        if (newpcb != NULL)
+            tcp_abort(newpcb);
+        return ERR_ABRT;
+    }
 
     rtos_mutex_lock(stream->iperf_mutex);
     // Check if previous connection has been cleared (via net_iperf_tcp_poll)
@@ -1602,6 +1622,8 @@ static void* net_iperf_init(struct fhost_iperf_stream* stream)
 
  create_pcb:
     LOCK_TCPIP_CORE();
+    if (!stream->active)
+        goto unlock;
     if (stream->iperf_settings.flags.is_udp)
     {
         // Create UDP Protocol Control Block
@@ -1622,6 +1644,8 @@ static void* net_iperf_init(struct fhost_iperf_stream* stream)
             TRACE_APP(ERR, "NET_IPERF_AL : IPERF INIT ERR tcp_new failed");
             goto unlock;
         }
+        if (!stream->iperf_settings.flags.is_server)
+            stream->client_pcb = pcb;
     }
 
     // Configure pcb
@@ -1632,8 +1656,15 @@ static void* net_iperf_init(struct fhost_iperf_stream* stream)
             udp_remove(pcb);
             stream->arg = NULL;
         }
-        else
-            tcp_close(pcb);
+        else {
+            tcp_arg(pcb, NULL);
+            tcp_sent(pcb, NULL);
+            tcp_recv(pcb, NULL);
+            tcp_poll(pcb, NULL, 0);
+            tcp_err(pcb, NULL);
+            tcp_abort(pcb);
+            stream->client_pcb = NULL;
+        }
         pcb = NULL;
     }
 
@@ -2075,6 +2106,9 @@ int net_iperf_tcp_server_run(struct fhost_iperf_stream* stream)
  ****************************************************************************************
  */
 static rtos_task_handle iperf_handle = NULL;
+/* TCP/IP core lock protects slot ownership, handle publication and stop.
+ * active can become false in a callback before the worker releases resources. */
+static bool iperf_stream_owned[FHOST_IPERF_MAX_STREAMS];
 
 /// Unit of measurement of data
 enum data_type{
@@ -2138,7 +2172,6 @@ static RTOS_TASK_FCT(fhost_iperf_main)
 {
     struct fhost_iperf_stream *iperf_stream = env;
     struct fhost_iperf_settings *iperf_settings = &(iperf_stream->iperf_settings);
-    iperf_stream->active = true;
 
     int rssi = 0;
     wifi_mgmr_sta_rssi_get(&rssi);
@@ -2189,6 +2222,7 @@ static RTOS_TASK_FCT(fhost_iperf_main)
 
 
 end:
+    LOCK_TCPIP_CORE();
     // Delete objects
     rtos_semaphore_delete(iperf_stream->to_semaphore);
     rtos_semaphore_delete(iperf_stream->iperf_task_semaphore);
@@ -2198,8 +2232,11 @@ end:
     rtos_mutex_delete(iperf_stream->iperf_tcp_send_mutex);
     #endif
     iperf_stream->active = false;
-    iperf_handle = NULL;
+    if (iperf_handle == iperf_stream->iperf_handle)
+        iperf_handle = NULL;
     iperf_stream->iperf_handle = NULL;
+    iperf_stream_owned[iperf_stream->id] = false;
+    UNLOCK_TCPIP_CORE();
     rtos_task_delete(NULL);
 }
 
@@ -2217,7 +2254,7 @@ static int fhost_iperf_find_free_stream_id(void)
     int stream_id;
     for (stream_id = 0; stream_id < FHOST_IPERF_MAX_STREAMS; stream_id++)
     {
-        if (streams[stream_id].active == false)
+        if (!iperf_stream_owned[stream_id])
         {
             return stream_id;
         }
@@ -2352,11 +2389,16 @@ rtos_task_handle fhost_iperf_start(void *args)
 {
     struct fhost_iperf_stream *iperf_stream = NULL;
     struct fhost_iperf_settings *iperf_settings = (struct fhost_iperf_settings *) args;
-    int stream_id = fhost_iperf_find_free_stream_id();
+    rtos_task_handle handle;
+    int stream_id;
+
+    LOCK_TCPIP_CORE();
+    stream_id = fhost_iperf_find_free_stream_id();
 
     if (stream_id == -1)
     {
         fhost_printf("Couldn't find free stream");
+        UNLOCK_TCPIP_CORE();
         return RTOS_TASK_NULL;
     }
     iperf_stream = &streams[stream_id];
@@ -2365,6 +2407,8 @@ rtos_task_handle fhost_iperf_start(void *args)
 
     iperf_stream->id = stream_id;
     iperf_stream->iperf_settings = *iperf_settings;
+    iperf_stream_owned[stream_id] = true;
+    iperf_stream->active = true;
 
     if (rtos_semaphore_create(&iperf_stream->iperf_task_semaphore, 1, 0))
         goto end;
@@ -2388,7 +2432,9 @@ rtos_task_handle fhost_iperf_start(void *args)
         goto err_task_create;
 
     iperf_handle = iperf_stream->iperf_handle;
-    return iperf_stream->iperf_handle;
+    handle = iperf_stream->iperf_handle;
+    UNLOCK_TCPIP_CORE();
+    return handle;
 
     err_task_create:
     #ifdef CFG_LPM
@@ -2403,6 +2449,9 @@ rtos_task_handle fhost_iperf_start(void *args)
     err_sem_net:
     rtos_semaphore_delete(iperf_stream->iperf_task_semaphore);
     end:
+    iperf_stream->active = false;
+    iperf_stream_owned[stream_id] = false;
+    UNLOCK_TCPIP_CORE();
     return RTOS_TASK_NULL;
 }
 
@@ -2527,19 +2576,34 @@ void fhost_iperf_print_stats(const struct fhost_iperf_stream *stream,
     }
 }
 
-extern void lock_net_tcpip_core(void);
-extern void unlock_net_tcpip_core(void);
+/* Called with the TCP/IP core lock, excluding worker teardown and callbacks. */
+static void fhost_iperf_stop_locked(struct fhost_iperf_stream *stream)
+{
+    if (!stream->active)
+        return;
+
+    stream->active = false;
+    if (stream->iperf_settings.flags.is_udp)
+        rtos_semaphore_signal(stream->iperf_task_semaphore, false);
+    else
+        net_iperf_tcp_close(stream);
+
+    fhost_printf("Close Iperf Success %d\n", (int)stream->id);
+}
 
 int fhost_iperf_sigkill_handler(rtos_task_handle iperf_handle)
 {
     int stream_id;
     struct fhost_iperf_stream *iperf_stream = NULL;
-    const struct fhost_iperf_settings *iperf_settings;
 
+    if (iperf_handle == RTOS_TASK_NULL)
+        return 1;
+
+    LOCK_TCPIP_CORE();
     // Search iperf stream
     for (stream_id = 0; stream_id < FHOST_IPERF_MAX_STREAMS; stream_id++)
     {
-        if (streams[stream_id].iperf_handle == iperf_handle)
+        if (iperf_stream_owned[stream_id] && streams[stream_id].iperf_handle == iperf_handle)
         {
             iperf_stream = &streams[stream_id];
             break;
@@ -2549,33 +2613,49 @@ int fhost_iperf_sigkill_handler(rtos_task_handle iperf_handle)
     if (stream_id == FHOST_IPERF_MAX_STREAMS)
     {
         fhost_printf("Stream id %d not valid\n", stream_id);
+        UNLOCK_TCPIP_CORE();
         return 1;
     }
 
-    iperf_settings = &iperf_stream->iperf_settings;
-    iperf_stream->active = false;
-    if (iperf_settings->flags.is_udp) {
-        rtos_semaphore_signal(iperf_stream->iperf_task_semaphore, false);
-    } else {
-        lock_net_tcpip_core();
-        net_iperf_tcp_close(iperf_stream);
-        unlock_net_tcpip_core();
-    }
-
-    fhost_printf("Close Iperf Success %d\n", stream_id);
+    fhost_iperf_stop_locked(iperf_stream);
+    UNLOCK_TCPIP_CORE();
     return 0;
 }
 
 rtos_task_handle fhost_iperf_msg_handle_get(void)
 {
-    return iperf_handle;
+    rtos_task_handle handle = RTOS_TASK_NULL;
+    int stream_id;
+
+    LOCK_TCPIP_CORE();
+    /* Only expose the handle of an owned stream that is still active. */
+    if (iperf_handle != RTOS_TASK_NULL) {
+        for (stream_id = 0; stream_id < FHOST_IPERF_MAX_STREAMS; stream_id++) {
+            if (iperf_stream_owned[stream_id] &&
+                streams[stream_id].iperf_handle == iperf_handle)
+            {
+                if (streams[stream_id].active)
+                    handle = iperf_handle;
+                break;
+            }
+        }
+    }
+    UNLOCK_TCPIP_CORE();
+    return handle;
 }
 
 enum wifi_iperf_status wifi_iperf_status_get(void)
 {
-    rtos_task_handle task = iperf_handle;
+    rtos_task_handle task;
+
+    /* Read under the TCP/IP core lock: this is where fhost_iperf_start
+     * publishes the handle and fhost_iperf_main clears it. */
+    LOCK_TCPIP_CORE();
+    task = iperf_handle;
+    UNLOCK_TCPIP_CORE();
 
     if (!task)
         return WIFI_IPERF_IDLE;
+    /* Own handle of the calling task, stable without the lock. */
     return task == rtos_get_task_handle() ? WIFI_IPERF_CURRENT_TASK : WIFI_IPERF_RUNNING;
 }

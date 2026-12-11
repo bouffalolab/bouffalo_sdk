@@ -2,6 +2,8 @@
 
 #if defined(BL616)
 #include "bl616.h"
+#elif defined(BL618DG)
+#include "bl618dg_glb.h"
 #elif defined(BL702L)
 #include "bl702l.h"
 #endif
@@ -10,7 +12,11 @@
 #include <bflb_uart.h>
 #include <bflb_wdg.h>
 #include <bflb_emac.h>
+#if defined(BL616)
 #include <bl616_glb.h>
+#elif defined(BL618DG)
+#include <bl618dg_glb.h>
+#endif
 
 #include <rfparam_adapter.h>
 #include <bl_sys.h>

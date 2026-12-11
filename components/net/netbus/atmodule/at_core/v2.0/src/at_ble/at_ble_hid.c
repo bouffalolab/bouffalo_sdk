@@ -11,6 +11,7 @@
 #include "at_ble_config.h"
 #include "at_ble_main.h"
 #include "at_ble_hid.h"
+#include "at_bt_conn.h"
 #if defined(CONFIG_ATMODULE_BLUFI)
 #include "at_ble_blufi.h"
 #endif
@@ -18,7 +19,6 @@
 #include "at_ble_ota.h"
 #endif
 
-#define AT_BLE_HID_HOST_TIMEOUT_MS        5000
 #define AT_BLE_HID_DISCONNECT_TIMEOUT_MS  3000
 
 enum at_ble_hid_state {
@@ -41,7 +41,7 @@ bool at_ble_hid_active(void)
 struct bt_conn *at_ble_hid_peer_get(void)
 {
     taskENTER_CRITICAL();
-    struct bt_conn *peer = hid_state == HID_RUNNING && hid_peer ? bt_conn_ref(hid_peer) : NULL;
+    struct bt_conn *peer = hid_state == HID_RUNNING ? at_bt_conn_acquire(hid_peer) : NULL;
     taskEXIT_CRITICAL();
     return peer;
 }
@@ -52,7 +52,7 @@ bool at_ble_hid_connected(struct bt_conn *conn)
     bool active = hid_state != HID_DISABLED;
     bool accept = hid_state == HID_RUNNING && !hid_peer;
     if (accept) {
-        hid_peer = bt_conn_ref(conn);
+        hid_peer = at_bt_conn_acquire(conn);
     }
     taskEXIT_CRITICAL();
 
@@ -71,14 +71,14 @@ bool at_ble_hid_disconnected(struct bt_conn *conn)
 {
     taskENTER_CRITICAL();
     bool active = hid_state != HID_DISABLED;
-    bool release = conn == hid_peer;
-    if (release) {
+    AT_BT_CONN_REF(peer, hid_peer == conn ? hid_peer : NULL);
+    if (peer) {
         hid_peer = NULL;
     }
     taskEXIT_CRITICAL();
 
-    if (release) {
-        bt_conn_unref(conn);
+    if (peer) {
+        at_bt_conn_release(&peer);
         at_report_string("+BLEHIDDISCONN\r\n");
     }
     return active;
@@ -123,12 +123,9 @@ int at_ble_hid_start(void)
     if (err) {
         return err;
     }
-    uint64_t start = at_current_ms_get();
-    while (!at_ble_host_ready()) {
-        if (at_current_ms_get() - start >= AT_BLE_HID_HOST_TIMEOUT_MS) {
-            return -ETIMEDOUT;
-        }
-        vTaskDelay(1);
+    err = at_ble_host_wait_ready();
+    if (err) {
+        return err;
     }
     if (at_ble_adv_is_active() || bt_conn_get_remote_dev_info(NULL, BT_CONN_TYPE_LE) > 0) {
         return -EBUSY;
@@ -164,11 +161,11 @@ int at_ble_hid_stop(void)
 
     taskENTER_CRITICAL();
     hid_state = HID_STOPPING;
-    struct bt_conn *peer = hid_peer ? bt_conn_ref(hid_peer) : NULL;
+    AT_BT_CONN_REF(peer, at_bt_conn_acquire(hid_peer));
     taskEXIT_CRITICAL();
     if (peer) {
         err = bt_conn_disconnect(peer, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
-        bt_conn_unref(peer);
+        at_bt_conn_release(&peer);
         if (err && err != -ENOTCONN) {
             return err;
         }

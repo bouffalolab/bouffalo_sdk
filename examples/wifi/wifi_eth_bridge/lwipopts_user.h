@@ -44,8 +44,8 @@
    ------------------------------------
 */
 #define LWIP_TCPIP_CORE_LOCKING_INPUT   1
-/* tcpip_inpkt() invokes bridge input in the RX caller while holding the core
- * lock. tcpip_thread does not process each forwarded frame via its mailbox. */
+/* tcpip_inpkt() runs bridge input in the RX caller under the TCP/IP core lock, bypassing the mailbox.
+ * Input, aging and FDB management share this lock, so entries stay stable while a snapshot is copied. */
 #define BRIDGEIF_PORT_NETIFS_OUTPUT_DIRECT 0
 
 /*

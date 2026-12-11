@@ -3,6 +3,8 @@
 #include "hardware/timer_reg.h"
 #if defined(BL616CL)
 #include "bl616cl_glb.h"
+#elif defined(BL602P)
+#include "bl602p_glb.h"
 #elif defined(BL616)
 #include "bl616_glb.h"
 #elif defined(BL618DG)
@@ -270,7 +272,7 @@ int bflb_timer_feature_control(struct bflb_device_s *dev, int cmd, size_t arg)
     return romapi_bflb_timer_feature_control(dev, cmd, arg);
 #else
     int ret = 0;
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
     uint32_t reg_base;
     uint32_t regval;
 
@@ -278,7 +280,7 @@ int bflb_timer_feature_control(struct bflb_device_s *dev, int cmd, size_t arg)
 #endif
 
     switch (cmd) {
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
         /* Select compare id to send dma request, arg use @ref TIMER_DMA_COMP_ID */
         case TIMER_CMD_DMA_REQUEST_SET_COMPARE_ID:
             regval = getreg32(reg_base + TIMER_TIER0_OFFSET + 4 * dev->idx);
@@ -418,7 +420,7 @@ int bflb_timer_feature_control(struct bflb_device_s *dev, int cmd, size_t arg)
 #endif
 }
 
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
 void bflb_timer_capture_init(struct bflb_device_s *dev, const struct bflb_timer_capture_config_s *config)
 {
 #ifdef romapi_bflb_timer_capture_init

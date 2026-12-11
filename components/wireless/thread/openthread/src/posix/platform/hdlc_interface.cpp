@@ -615,6 +615,25 @@ int HdlcInterface::OpenFile(const Url::Url &aRadioUrl)
             VerifyOrExit(ioctl(fd, TIOCMBIC, &flags) != -1, perror("tiocmbic"));
 #endif
         }
+        else if (aRadioUrl.HasParam("uart-dtr-assert"))
+        {
+            // Keep the host adapter DTR asserted and RTS deasserted, required by
+            // some RCP boards whose download circuit gates reset/power on DTR
+            // (e.g. bl618dgdk). Matches the typical picocom "--raise-dtr
+            // --lower-rts" console configuration.
+#ifndef __APPLE__
+            int flags;
+#endif
+
+            tios.c_cflag &= ~(CRTSCTS);
+
+#ifndef __APPLE__
+            flags = TIOCM_RTS;
+            VerifyOrExit(ioctl(fd, TIOCMBIC, &flags) != -1, perror("tiocmbic rts"));
+            flags = TIOCM_DTR;
+            VerifyOrExit(ioctl(fd, TIOCMBIS, &flags) != -1, perror("tiocmbis dtr"));
+#endif
+        }
 
         VerifyOrExit((rval = cfsetspeed(&tios, static_cast<speed_t>(speed))) == 0, perror("cfsetspeed"));
         rval = tcsetattr(fd, TCSANOW, &tios);

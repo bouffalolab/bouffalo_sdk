@@ -50,12 +50,19 @@ static void display_scanout_event(display_scanout_t *scanout, const display_even
     }
 }
 
-/**
- * @brief Check that a display is wired and initialized.
- */
-static bool display_ready(const display_t *display)
+/** @brief Check that the display can be queried or released, including after a cleanup error. */
+static bool display_initialized(const display_t *display)
 {
     return display && display->panel && display->state != DISPLAY_STATE_UNINIT;
+}
+
+/** @brief Check that the display can accept operations that use the panel or scanout. */
+static int display_check_ready(const display_t *display)
+{
+    if (!display_initialized(display)) {
+        return -EINVAL;
+    }
+    return display->state == DISPLAY_STATE_READY ? 0 : -EPIPE;
 }
 
 /**
@@ -188,24 +195,18 @@ int display_deinit(display_t *display)
     if (!display) {
         return -EINVAL;
     }
-    if (!display_ready(display)) {
+    if (!display_initialized(display)) {
         return 0;
     }
     display_panel_set_backlight(display->panel, 0);
-    if (display->scanout) {
-        ret = display_scanout_deinit(display->scanout);
-        if (ret) {
-            display->state = DISPLAY_STATE_ERROR; /* output/DSI HS may still run: no LP or power off */
-            return ret;
-        }
+    /* Stop scanout before the panel sends LP commands or powers off. */
+    ret = display->scanout ? display_scanout_deinit(display->scanout) : 0;
+    if (!ret) {
+        ret = display_panel_deinit(display->panel);
     }
-    ret = display_panel_unprepare(display->panel); /* display off, sleep in, power off */
     if (ret) {
-        return ret; /* keep resources and owner for retry */
-    }
-    ret = display_panel_deinit(display->panel);
-    if (ret) {
-        return ret;
+        display->state = DISPLAY_STATE_ERROR;
+        return ret; /* Keep the remaining resources and owner for retry. */
     }
     if (display->scanout) {
         display_scanout_set_callback(display->scanout, NULL, NULL);
@@ -221,7 +222,7 @@ int display_set_callback(display_t *display, display_event_cb_t cb, void *ctx)
     uintptr_t flags;
     int ret;
 
-    if (!display_ready(display)) {
+    if (!display_initialized(display)) {
         return -EINVAL;
     }
 
@@ -247,21 +248,24 @@ int display_set_callback(display_t *display, display_event_cb_t cb, void *ctx)
 
 int display_set_backlight(display_t *display, uint16_t level)
 {
-    if (!display_ready(display)) {
-        return -EINVAL;
-    }
-    return display_panel_set_backlight(display->panel, level);
+    int ret = display_check_ready(display);
+
+    return ret ? ret : display_panel_set_backlight(display->panel, level);
 }
 
 int display_get_info(display_t *display, display_info_t *info)
 {
     display_panel_info_t panel_info;
     display_io_info_t io = { 0 };
+    int ret;
 
-    if (!display_ready(display) || !info) {
+    if (!display_initialized(display) || !info) {
         return -EINVAL;
     }
-    display_panel_get_info(display->panel, &panel_info);
+    ret = display_panel_get_info(display->panel, &panel_info);
+    if (ret) {
+        return ret;
+    }
 
     *info = (display_info_t){ 0 };
     info->kind = display->scanout ? DISPLAY_KIND_FB : DISPLAY_KIND_GRAM;
@@ -277,19 +281,26 @@ int display_get_info(display_t *display, display_info_t *info)
         info->wire = io.wire;
         info->dma = (io.caps.flags & DISPLAY_IO_CAP_DMA) != 0;
         info->max_draw_bytes = io.caps.max_color_bytes;
+        info->max_strided_row_bytes = io.caps.max_strided_row_bytes;
+        info->max_strided_rows = io.caps.max_strided_rows;
+        info->strided_row_align = io.caps.strided_row_align;
         info->buf_align = io.caps.color_align > 1 ? io.caps.color_align : 1;
     } else {
-        display_scanout_get_caps(display->scanout, &info->scanout);
+        if (display->scanout->initialized) {
+            display_scanout_get_caps(display->scanout, &info->scanout);
+        }
         info->format = display->scanout->cfg.format;
         info->buf_align = 1; /* frames follow info.scanout.addr_align */
     }
     return 0;
 }
 
-int display_draw(display_t *display, const display_area_t *area, const void *pixels, size_t len)
+int display_draw(display_t *display, const display_draw_area_t *area, const void *pixels, size_t len)
 {
-    if (!display_ready(display)) {
-        return -EINVAL;
+    int ret = display_check_ready(display);
+
+    if (ret) {
+        return ret;
     }
     if (display->scanout) {
         return -ENOTSUP;
@@ -297,10 +308,12 @@ int display_draw(display_t *display, const display_area_t *area, const void *pix
     return display_panel_draw(display->panel, area, pixels, len);
 }
 
-int display_draw_async(display_t *display, const display_area_t *area, const void *pixels, size_t len)
+int display_draw_async(display_t *display, const display_draw_area_t *area, const void *pixels, size_t len)
 {
-    if (!display_ready(display)) {
-        return -EINVAL;
+    int ret = display_check_ready(display);
+
+    if (ret) {
+        return ret;
     }
     if (display->scanout) {
         return -ENOTSUP;
@@ -310,24 +323,22 @@ int display_draw_async(display_t *display, const display_area_t *area, const voi
 
 int display_flip(display_t *display, const display_fb_t *fb)
 {
-    if (!display_ready(display)) {
-        return -EINVAL;
+    int ret = display_check_ready(display);
+
+    if (ret) {
+        return ret;
     }
     if (!display->scanout) {
         return -ENOTSUP;
-    }
-    if (display->state != DISPLAY_STATE_READY) {
-        return -EPIPE;
     }
     return display_scanout_flip(display->scanout, fb);
 }
 
 int display_set_rotation(display_t *display, display_rotation_t rotation)
 {
-    if (!display_ready(display)) {
-        return -EINVAL;
-    }
-    return display_panel_set_rotation(display->panel, rotation);
+    int ret = display_check_ready(display);
+
+    return ret ? ret : display_panel_set_rotation(display->panel, rotation);
 }
 
 display_panel_t *display_get_panel(display_t *display)

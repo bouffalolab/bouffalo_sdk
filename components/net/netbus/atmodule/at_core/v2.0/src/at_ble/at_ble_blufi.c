@@ -15,6 +15,7 @@
 #include "at_ble_config.h"
 #include "at_ble_main.h"
 #include "at_ble_blufi.h"
+#include "at_bt_conn.h"
 #include "at_wifi_mgmr.h"
 #include "at_wifi_main.h"
 #if defined(CONFIG_ATMODULE_BLE_OTA)
@@ -181,14 +182,8 @@ int at_ble_blufi_start(int minimum_auth, const char *name)
         return -1;
     }
 #endif
-    if (at_ble_host_start()) {
+    if (at_ble_host_start() || at_ble_host_wait_ready()) {
         return -1;
-    }
-    for (unsigned int i = 0; !at_ble_host_ready(); i++) {
-        if (i == 500) {
-            return -1;
-        }
-        vTaskDelay(pdMS_TO_TICKS(10) ? pdMS_TO_TICKS(10) : 1);
     }
     if (at_ble_adv_is_active()) {
         return -1;
@@ -220,12 +215,12 @@ int at_ble_blufi_stop(void)
     taskENTER_CRITICAL();
     provisioning.stop_flag = 1;
     at_wifi_sta_provision_cancel();
-    struct bt_conn *peer = bflb_blesync_conn ? bt_conn_ref(bflb_blesync_conn) : NULL;
+    AT_BT_CONN_REF(peer, at_bt_conn_acquire(bflb_blesync_conn));
     taskEXIT_CRITICAL();
     xSemaphoreGive(scan_complete);
     if (peer) {
         bt_conn_disconnect(peer, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
-        bt_conn_unref(peer);
+        at_bt_conn_release(&peer);
     }
     int result = bl_ble_sync_stop(&provisioning);
     if (result == 0) {

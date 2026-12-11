@@ -8,8 +8,11 @@
 
 #include <FreeRTOS.h>
 #include <task.h>
+#include <http/parser.h>
 
+#include "at_bredr_a2dp_http.h"
 #include "at_bredr_internal.h"
+#include "at_bt_conn.h"
 #include "at_fs.h"
 #include "at_main.h"
 #include "at_net_main.h"
@@ -17,9 +20,6 @@
 #include "l2cap.h"
 #include "a2dp.h"
 #include "avrcp.h"
-#undef K_FOREVER
-#undef K_MSEC
-#include "https_client.h"
 #include "pvmp3dec/pvmp3decoder_api.h"
 #include "speex/speex_resampler.h"
 
@@ -342,8 +342,7 @@ static int a2dp_decode_input(struct a2dp_playback *playback)
 
 static struct a2dp_playback *a2dp_http_playback(struct http_parser *parser)
 {
-    struct http_request *request = CONTAINER_OF(parser, struct http_request, internal.parser);
-    return request->internal.user_data;
+    return at_bredr_a2dp_http_user_data(parser);
 }
 
 static int a2dp_http_header(struct http_parser *parser, const char *data, size_t length)
@@ -439,31 +438,28 @@ static int a2dp_http_cancel(void *user_data)
            a2dp_playback_state() == PLAYBACK_STOPPED;
 }
 
-static void a2dp_http_response(struct http_response *response, enum http_final_call final, void *user_data)
+static void a2dp_http_response(unsigned int status, void *user_data)
 {
-    (void)response;
-    (void)final;
-    (void)user_data;
+    const struct a2dp_playback *playback = user_data;
+
+    printf("A2DP HTTP response %u, received %" PRIu64 " bytes\r\n", status,
+           playback->http_received - playback->http_offset);
 }
 
 static int a2dp_read_http(struct a2dp_playback *playback)
 {
-    static const struct http_parser_settings callbacks = {
+    static const struct http_parser_settings parser_settings = {
         .on_header_field = a2dp_http_header,
         .on_header_value = a2dp_http_value,
         .on_headers_complete = a2dp_http_headers_done,
         .on_body = a2dp_http_body,
     };
-    char range[48];
-    const char *headers[] = { range, NULL };
-    struct https_client_request request = {
-        .method = HTTP_GET,
-        .protocol = "HTTP/1.1",
-        .url = playback->url,
-        .http_cb = &callbacks,
-        .response = a2dp_http_response,
+    static const struct at_bredr_a2dp_http_callbacks callbacks = {
+        .parser_settings = &parser_settings,
         .cancel = a2dp_http_cancel,
+        .complete = a2dp_http_response,
     };
+    char range[48];
     int err;
     do {
         err = a2dp_wait_playing(playback, false);
@@ -481,8 +477,8 @@ static int a2dp_read_http(struct a2dp_playback *playback)
         playback->content_range[0] = '\0';
         snprintf(range, sizeof(range), "Range: bytes=%" PRIu64 "-\r\n",
                  playback->http_offset);
-        request.optional_headers = playback->http_offset ? headers : NULL;
-        err = https_client_request(&request, A2DP_HTTP_TIMEOUT_MS, playback);
+        err = at_bredr_a2dp_http_get(playback->url, playback->http_offset ? range : NULL, A2DP_HTTP_TIMEOUT_MS,
+                                     &callbacks, playback);
         if (playback->http_error) {
             return playback->http_error;
         }
@@ -577,7 +573,7 @@ static void a2dp_play_source(struct a2dp_playback *playback)
         bt_stream_suspend(playback->conn);
     }
     avrcp_set_playback_status(PLAY_STATUS_STOPPED);
-    bt_conn_unref(playback->conn);
+    at_bt_conn_release(&playback->conn);
     taskENTER_CRITICAL();
     playback_state = PLAYBACK_STOPPED;
     active_playback = NULL;
@@ -624,7 +620,7 @@ int at_bredr_a2dp_source_control(struct bt_conn *conn, int control, const char *
     if (!playback) {
         return -ENOMEM;
     }
-    playback->conn = bt_conn_ref(conn);
+    playback->conn = at_bt_conn_acquire(conn);
     strcpy(playback->url, url);
     taskENTER_CRITICAL();
     playback_state = PLAYBACK_PLAYING;

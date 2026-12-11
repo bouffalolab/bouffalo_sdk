@@ -125,6 +125,11 @@ int is_netif_in_bridge_port(struct netif *bridgeif, struct netif *netif)
 
 struct netif *netifd_bridge_create(const char* bridge_name)
 {
+    return netifd_bridge_create_with_fdb_capacity(bridge_name, 64);
+}
+
+struct netif *netifd_bridge_create_with_fdb_capacity(const char *bridge_name, uint16_t dynamic_capacity)
+{
     struct netif *storage;
     struct netif *netif;
     uint8_t mac[6] = {0x18,0xB9,0x05,0x44,0x55};
@@ -157,8 +162,8 @@ struct netif *netifd_bridge_create(const char* bridge_name)
      * ethaddr: MAC address of the bridge (cannot use the netif's addresses)
      */
 
-    // TODO: control dynamic_entries and static_entries according to actual situation
-    bridgeif_initdata_t bridge_initdata = BRIDGEIF_INITDATA1(NETIFD_BRIDGE_MAX_PORTS, 64, 8,
+    /* Allocate the caller's requested number of dynamic slots once for all bridge ports. */
+    bridgeif_initdata_t bridge_initdata = BRIDGEIF_INITDATA1(NETIFD_BRIDGE_MAX_PORTS, dynamic_capacity, 8,
                         ETH_ADDR(mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]));
 
     netif = netif_add_noaddr(storage, &bridge_initdata, bridgeif_init, netif_input);

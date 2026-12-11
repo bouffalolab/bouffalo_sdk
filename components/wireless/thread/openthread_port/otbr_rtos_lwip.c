@@ -4,6 +4,11 @@
 #include <semphr.h>
 #include <task.h>
 
+/* otbr_lwip_core_lock_acquire() checks the core lock's owner. */
+#if !INCLUDE_xSemaphoreGetMutexHolder
+#error "OTBR needs INCLUDE_xSemaphoreGetMutexHolder 1 in FreeRTOSConfig.h"
+#endif
+
 #include <lwip/tcpip.h>
 #include <lwip/mld6.h>
 #include <lwip/ethip6.h>
@@ -250,9 +255,9 @@ bool otbr_lwip_core_lock_acquire(char * file, int line)
         return false;
     }
 
-    if (sys_mutex_is_locked(&lock_tcpip_core)) {
-        /** the lwip core lock is already held, the same condition
-         *  otbr_lwip_assert_core_locked() accepts; run inline as before */
+    if (xSemaphoreGetMutexHolder(lock_tcpip_core) == xTaskGetCurrentTaskHandle()) {
+        /** this task already holds the core lock (e.g. a callback on the tcpip thread): run
+         *  inline. Checked by owner, since "held by anybody" would let other tasks skip it. */
         return false;
     }
 
@@ -389,18 +394,27 @@ otbr_rtos_void_type_t otbr_rtos_task_handle_get(void)
 {
     return xTaskGetCurrentTaskHandle();
 }
+/* Leaves the notification value as it is: on the OpenThread task it holds the pending events
+ * (ot_freertos.c), so the task is notified again while any are left for its main loop. */
 bool otbr_rtos_task_event_wait(uint32_t clearEventOnEntry, uint32_t clearEventOnExit, uint32_t *pWaitEvent, uint32_t timeout)
 {
-    if (timeout == -1) {
-        return xTaskNotifyWait(0, 0, NULL, portMAX_DELAY) == pdPASS;
+    uint32_t   pending = 0;
+    BaseType_t woken;
+
+    (void)clearEventOnEntry;
+    (void)clearEventOnExit;
+    (void)pWaitEvent;
+    woken = xTaskNotifyWait(0, 0, &pending, (timeout == (uint32_t)-1) ? portMAX_DELAY : pdMS_TO_TICKS(timeout));
+    if (pending != 0) {
+        (void)xTaskNotify(xTaskGetCurrentTaskHandle(), 0, eNoAction);
     }
-    else {
-        return xTaskNotifyWait(0, 0, NULL, pdMS_TO_TICKS(timeout)) == pdPASS;
-    }
+    return woken == pdPASS;
 }
+/* Wakes the task without changing its notification value; xTaskNotifyGive() would count up the
+ * OpenThread task's event bits and lose its tasklet and alarm events. */
 bool otbr_rtos_task_event_give(otbr_rtos_void_type_t taskHandle) 
 {
-    return xTaskNotifyGive(taskHandle);
+    return xTaskNotify(taskHandle, 0, eNoAction) == pdPASS;
 }
 
 otbr_rtos_void_type_t otbr_rtos_task_create(char * taskName, uint32_t taskDepth, uint32_t taskPriority, void * taskFunc)

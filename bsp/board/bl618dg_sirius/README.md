@@ -1,91 +1,123 @@
 # BL618DG Sirius board support
 
-Build with `BOARD=bl618dg_sirius CHIP=bl618dg`. Use the same board selection
-when building the AP and NP images.
+[简体中文](README_CN.md)
 
-This directory provides the board GPIO overlay. Other startup and platform
-support is inherited from the shared BL618DG DK board.
+Build with `CHIP=bl618dg BOARD=bl618dg_sirius`. Set `CPU_ID=ap` for the AP
+image or `CPU_ID=np` for the NP image. Use the same `BOARD` for both images.
+The Sirius BSP provides board-specific GPIO configuration and inherits startup
+and platform support from BL618DG DK.
 
-The reference hardware reports `WB_16MB`. `PSRAM_LENGTH` defaults to
-`0x1000000` bytes as the linker region, which applications can override.
-Applications select PSRAM use and their AP/NP budget with `PSRAM_FOR_AP_SIZE`.
+The main controller is BL618DG (U39).
 
-The board provides a DVP JPEG capture default through `Kconfig.defconfig`.
+The default PSRAM size is 16 MiB.
+
+- [Sirius V1.2 board schematic (drawing revision V1.2, 8 pages)](BL618DG_sirius_v1.2_2026_11_29.pdf)
 
 ## GPIO mapping
 
+The table lists BL618DG GPIO numbers for the board wiring.
+
 | Function | GPIO assignment |
 | --- | --- |
-| UART0 console | TX 11, RX 42 |
+| AP UART0 console | TX 11, RX 42 |
 | I2C0 | SDA 12, SCL 13 |
 | CAN1 | RX 14, TX 15 |
-| RF switch | 16; reserved for the application's RF configuration |
-| ADC keys | 18, ADC0_CH3; `board_adc_gpio_init()` |
-| Touch interrupt | 19; `board_touch_int_gpio_init()` |
-| AuPWM | P 18, N 19; `board_audac_gpio_init()` |
-| DSI backlight enable | 20, active high; controlled by the default DSI display |
-| DSI, two data lanes | DN0 23, DP0 24, DN1 25, DP1 26, CLKN 27, CLKP 28 |
+| DVP data and synchronization | D0–D3 0–3, D4–D7 7–10, HSYNC 4, VSYNC 5, PCLK 6 |
+| LCD and touch | Active-high backlight 20, DSI data 23–26, DSI clock 27/28, touch interrupt 19 |
 | I2S | FS 29, DI 30, DO 31, BCLK 32 |
-| WS2812 / optional touch reset / BOOT | 33 |
-| USB | DP 40, DM 41 |
-| UART1 RS485 | RX 43, TX 44 |
-| I2C2 alternate function | SDA 43, SCL 44; shared with RS485 |
+| Shared camera and codec MCLK | 48, CLKOUT0 |
+| ADC keys and AuPWM | ADC0_CH3 18, AuPWM P 18 and N 19 |
+| BOOT, WS2812 and optional reset | 33 |
+| Native USB | DP 40, DM 41 |
+| UART1 RS485 / I2C2 | RX or SDA 43, TX or SCL 44 |
 | SD card, 1-bit | CMD 45, CLK 46, DAT0 47 |
-| Camera / codec MCLK | 48, chip clock output 0 |
-| DVP data | D0-D3 0-3, D4-D7 7-10 |
-| DVP synchronization | HSYNC 4, VSYNC 5, PCLK 6 |
 
-GPIO34-39 are available to the Flash interface; the overlay leaves them
-untouched and does not force dual-line Flash mode.
+### Pinmux by GPIO number
 
-## Shared connections
+| GPIO | Schematic signal | Board use |
+| --- | --- | --- |
+| 0 | `CAM0_DATA0/WAKEUP_KEY` | DVP D0 |
+| 1 | `CAM0_DATA1` | DVP D1 |
+| 2 | `CAM0_DATA2` | DVP D2 |
+| 3 | `CAM0_DATA3` | DVP D3 |
+| 4 | `CAM0_HSYNC` | DVP horizontal sync |
+| 5 | `CAM0_VSYNC` | DVP vertical sync |
+| 6 | `CAM0_CLK` | DVP pixel clock |
+| 7 | `CAM0_DATA4` | DVP D4 |
+| 8 | `CAM0_DATA5` | DVP D5 |
+| 9 | `CAM0_DATA6` | DVP D6 |
+| 10 | `CAM0_DATA7` | DVP D7 |
+| 11 | `UART0_TXD` | AP console TX |
+| 12 | `I2C0_SDA` | Shared I2C0 data |
+| 13 | `I2C0_SCL` | Shared I2C0 clock |
+| 14 | `CAN1_RX` | CAN1 receive |
+| 15 | `CAN1_TX` | CAN1 transmit |
+| 16 | — | Connected through R39 to the U39 `RF_SWITCH` pin |
+| 17 | `TYPEB_DBI_WRn` | Type-B DBI write strobe |
+| 18 | `ADC_Key/AUPWM_P` | ADC0_CH3 buttons SW3–SW6 / AuPWM positive |
+| 19 | `TOUCH_INT/AUPWM_N` | Touch interrupt / AuPWM negative |
+| 20 | `TYPEB_DBI_DCn_BL` | Type-B DBI D/C / active-high DSI backlight |
+| 21 | `TYPEB_DBI_DB0` | Type-B DBI D0 |
+| 22 | `TYPEB_DBI_DB1` | Type-B DBI D1 |
+| 23 | `DN0` | MIPI DSI DN0 |
+| 24 | `DP0` | MIPI DSI DP0 |
+| 25 | `DN1` | MIPI DSI DN1 |
+| 26 | `DP1` | MIPI DSI DP1 |
+| 27 | `CLKN` | MIPI DSI CLKN |
+| 28 | `CLKP` | MIPI DSI CLKP |
+| 29 | `I2S_FS` | I2S frame sync |
+| 30 | `I2S_DI/I2S_RCLK_O` | I2S data into BL618DG in codec mode |
+| 31 | `I2S_DO/I2S_RCLK_O` | I2S data out of BL618DG in codec mode |
+| 32 | `I2S_BCLK` | I2S bit clock |
+| 33 | `WS2812_DBI_TOUCH_RST` | BOOT at reset / WS2812 / optional reset through R132 |
+| 34–39 | — | Unconnected on the board schematic |
+| 40 | `USB_DP` | Native USB D+ |
+| 41 | `USB_DM` | Native USB D− |
+| 42 | `UART0_RXD` | AP console RX |
+| 43 | `RS485_RX` | UART1 RX / I2C2 SDA alternate function |
+| 44 | `RS485_TX` | UART1 TX / I2C2 SCL alternate function |
+| 45 | `SDH_CMD/SDIO_CMD` | Card command |
+| 46 | `SDH_CLK/SDIO_CLK` | Card clock |
+| 47 | `SDH_DATA0/SDIO_DATA0` | Card data D0 (1-bit bus) |
+| 48 | `I2S_CAM_MCLK0` | Shared camera and codec MCLK (CLKOUT0) |
 
-- GPIO48 is shared by the GC2145 and JY6316. `board_dvp_gpio_init()` and
-  `board_i2s_codec_gpio_init()` select the I2S reference clock for MCLK:
-  nominally 24.576 MHz for the 48 kHz audio family and 22.5792 MHz for the
-  44.1 kHz family. DVP initialization configures the 48 kHz family and must
-  not run while audio is active: it resets the PLL and overrides any 44.1 kHz
-  family configuration. PLL reconfiguration interrupts the shared clock even
-  when selecting the same rate; stop and reinitialize capture when changing
-  rates.
-  Both initializers route the GC2145 data and synchronization pins to DVP
-  before enabling MCLK. Audio-only applications also need this: leaving the
-  camera pins at their reset mux while the shared clock starts the sensor
-  causes unstable PSRAM code reads on the reference hardware.
-  `board_i2s_gpio_init()` configures only GPIO29-32 and preserves MCLK.
-- DVP uses BCLK / 2 for its internal clock. `Kconfig.defconfig` supplies
-  capture defaults of 1280x720. The GC2145 sensor configuration selects a
-  DVP line-output FIFO threshold of 256 for this resolution.
-- GPIO16 is connected to the RF switch. The GPIO helpers leave it untouched;
-  the application must select the RF mode appropriate for the fitted module.
-- The console connector GPIO11/42 belongs to AP UART0.
-  `board_np_console_gpio_init()` leaves the pin mux untouched.
-  UART1 is the RS485 peripheral on GPIO43/44; applications select the RS485
-  pins explicitly.
-- RS485 and I2C2 use the same GPIO43/44. The I2C2 helper only selects the
-  alternate function; it does not disconnect the fitted RS485 circuitry.
-- The SD helpers configure only CMD, CLK and DAT0. The SD-card stack defaults
-  to `CONFIG_SDH_BUS_WIDTH_1LINE=y` when SD/SDIO host support is enabled.
-  A separate host/device implementation must also select 1-bit operation.
-  GPIO43/44 and GPIO48 are not SD data pins
-  on this revision and are left untouched by SD initialization/deinitialization.
-- GPIO33 is sampled as BOOT during reset and drives the WS2812 chain after
-  startup. R132 is normally unpopulated; `board_touch_reset_gpio_init()` can
-  control screen reset only when R132 is fitted, sharing it with WS2812 and
-  BOOT. The default display does not drive a reset GPIO; check the fitted reset
-  circuit and panel power-on reset requirements.
-- The default DSI display controls GPIO20 as an active-high backlight. It shares
-  Type-B DBI D/C, so the GPIO backlight is not selected by default for other
-  display interfaces. `board_lcd_backlight_gpio_init()` remains available for
-  applications that do not use the display framework.
-- Legacy LCD applications include `board_lcd_config.h` for the reset and
-  backlight wiring. Panel selection and framebuffer mode remain application
-  choices; including the header does not initialize the display.
-- GPIO18/19 are shared by AuPWM, ADC keys and touch interrupt. Choose the
-  matching resistor population and initialize only the function being used.
-- I2C0 is shared by the camera, touch controller, ICM-42688-P, BMM150 and audio
-  codecs. IMU and magnetometer acquisition uses polling; no interrupt GPIOs
-  are assigned. Serialize transfers when several tasks share the bus.
-- `AUDIO_CODEC_JY6316_ENABLE` names the SDK composite driver for the JY6311
-  DAC and JY6166 ADC pair. Capture slot roles depend on the application's
-  codec configuration; set the microphone/reference masks for that mode.
+## Peripheral hardware
+
+| Peripheral | Board hardware or interface |
+| --- | --- |
+| Camera | 8-bit DVP, I2C0 and shared MCLK. The BSP includes capture settings for GC2145. |
+| LCD and touch | Two-lane MIPI DSI with GPIO backlight control. The default Display profile is EK79007 1024×600. Touch uses I2C0 and GPIO19. |
+| Audio | JY6311 DAC and JY6166 ADC on I2S and I2C0. The board also provides an AuPWM route, subject to resistor population. |
+| Motion sensors | ICM-42688-P and BMM150 on I2C0. The SDK uses polling for these devices. |
+| Debug USB | CH343P USB-to-UART bridge connected to AP UART0. |
+| SD card | One-bit SDH/SDIO wiring with CMD, CLK and DAT0. |
+
+For a replacement camera or display, check connector pinout, supply and signal levels, and SDK driver support for the specific module.
+
+## Application configuration
+
+Enable the options you need in the application's `defconfig`.
+
+| Feature | Options |
+| --- | --- |
+| DVP camera | `CONFIG_BSP_IMAGE_SENSOR=y` |
+| Display framework | `CONFIG_BSP_DISPLAY=y`, `CONFIG_DISPLAY_DEFAULT=y` |
+| Audio codec | `CONFIG_BSP_AUDIO_CODEC=y` |
+| Audio player | `CONFIG_FREERTOS=y`, `CONFIG_BSP_AUDIO_CODEC=y`, `CONFIG_MULTIMEDIA=y`, `CONFIG_BSP_AUDIO_PLAYER=y` |
+| SD card | `CONFIG_BSP_SDH_SD=y` |
+| FatFs on SD card | `CONFIG_BSP_SDH_SD=y`, `CONFIG_FATFS=y`, `CONFIG_FATFS_SDH_SDCARD=y` |
+| PSRAM | `CONFIG_PSRAM=y` |
+
+## Pin multiplexing
+
+- GPIO18/19 are shared by the ADC keys, touch interrupt, and AuPWM according to resistor population.
+- GPIO48 provides the shared camera and audio MCLK. Use the board initialization functions to configure the DVP pins before outputting MCLK, including in audio-only applications. Stop audio and capture before reconfiguring the shared clock, then reinitialize capture.
+- GPIO20 is shared by DSI backlight and DBI D/C. GPIO33 is sampled as BOOT at reset and can drive WS2812 at runtime.
+- GPIO43/44 are shared by UART1 RS485 and I2C2. Selecting I2C2 leaves the RS485 circuitry connected.
+- The camera, touch controller, motion sensors, and audio codec share I2C0.
+
+## Usage notes
+
+- With power off, set H2 for the camera core supply. Short pins 1–2 for 1.2 V or pins 2–3 for 1.8 V.
+- If R132 is fitted, the display reset line shares GPIO33 with BOOT and WS2812.
+- The SD card socket is wired for 1-bit operation. If using SDIO, ensure the driver stays in 1-bit mode.

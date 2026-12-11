@@ -27,13 +27,13 @@
 #define BFLB_GLB_CGEN0_BASE (0x40000000 + 0x20)
 #define BFLB_GLB_CGEN1_BASE (0x40000000 + 0x24)
 #define BFLB_GLB_CGEN2_BASE (0x40000000 + 0x28)
-#elif defined(BL616) || defined(BL616CL) || defined(BL618DG)   
+#elif defined(BL616) || (defined(BL616CL) || defined(BL602P)) || defined(BL618DG)   
 #define BFLB_GLB_CGEN0_BASE (0x20000000 + 0x580)
 #define BFLB_GLB_CGEN1_BASE (0x20000000 + 0x584)
 #define BFLB_GLB_CGEN2_BASE (0x20000000 + 0x588)
 #endif
 
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
 #define PERIPHERAL_CLOCK_ADC_DAC_ENABLE()                         \
     do {                                                          \
         volatile uint32_t regval = getreg32(BFLB_GLB_CGEN1_BASE); \
@@ -88,7 +88,7 @@
 #define PERIPHERAL_CLOCK_UART2_ENABLE()
 #endif
 
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
 #define PERIPHERAL_CLOCK_UART3_ENABLE()                           \
     do {                                                          \
         volatile uint32_t regval = getreg32(BFLB_GLB_CGEN1_BASE); \
@@ -147,7 +147,7 @@
         putreg32(regval, BFLB_GLB_CGEN1_BASE);                    \
     } while (0)
 
-#if  defined(BL616) || defined(BL616CL) || defined(BL618DG) 
+#if  defined(BL616) || (defined(BL616CL) || defined(BL602P)) || defined(BL618DG) 
 #define PERIPHERAL_CLOCK_I2C1_ENABLE()                            \
     do {                                                          \
         volatile uint32_t regval = getreg32(BFLB_GLB_CGEN1_BASE); \
@@ -192,7 +192,7 @@
         regval |= (1 << 26);                                      \
         putreg32(regval, BFLB_GLB_CGEN1_BASE);                    \
     } while (0)
-#elif defined(BL616) || defined(BL616CL) || defined(BL618DG) 
+#elif defined(BL616) || (defined(BL616CL) || defined(BL602P)) || defined(BL618DG) 
 #define PERIPHERAL_CLOCK_CAN_ENABLE()                             \
     do {                                                          \
         volatile uint32_t regval = getreg32(BFLB_GLB_CGEN1_BASE); \
@@ -215,7 +215,7 @@
         regval |= (1 << 13);                                      \
         putreg32(regval, BFLB_GLB_CGEN1_BASE);                    \
     } while (0)
-#elif defined(BL616CL)
+#elif (defined(BL616CL) || defined(BL602P))
 #define PERIPHERAL_CLOCK_USB_ENABLE()                             \
     do {                                                          \
         volatile uint32_t regval = getreg32(BFLB_GLB_CGEN1_BASE); \
@@ -239,7 +239,7 @@
         regval |= (1 << 26);                                      \
         putreg32(regval, BFLB_GLB_CGEN1_BASE);                    \
     } while (0)
-#elif defined(BL616) || defined(BL616CL) || defined(BL618DG)    
+#elif defined(BL616) || (defined(BL616CL) || defined(BL602P)) || defined(BL618DG)    
 #define PERIPHERAL_CLOCK_I2S_ENABLE()                             \
     do {                                                          \
         volatile uint32_t regval = getreg32(BFLB_GLB_CGEN1_BASE); \
@@ -248,7 +248,7 @@
     } while (0)
 #endif
 
-#if defined(BL616) || defined(BL616CL) || defined(BL618DG)   
+#if defined(BL616) || (defined(BL616CL) || defined(BL602P)) || defined(BL618DG)   
 #define PERIPHERAL_CLOCK_SDH_ENABLE()                             \
     do {                                                          \
         volatile uint32_t regval = getreg32(BFLB_GLB_CGEN2_BASE); \
@@ -264,7 +264,7 @@
         regval |= (1 << 13);                                      \
         putreg32(regval, BFLB_GLB_CGEN1_BASE);                    \
     } while (0)
-#elif defined(BL616) || defined(BL616CL) || defined(BL618DG)  
+#elif defined(BL616) || (defined(BL616CL) || defined(BL602P)) || defined(BL618DG)  
 #define PERIPHERAL_CLOCK_EMAC_ENABLE()                            \
     do {                                                          \
         volatile uint32_t regval = getreg32(BFLB_GLB_CGEN2_BASE); \
@@ -273,7 +273,7 @@
     } while (0)
 #endif
 
-#if defined(BL616) || defined(BL616CL)
+#if defined(BL616) || (defined(BL616CL) || defined(BL602P))
 #define PERIPHERAL_CLOCK_AUDIO_ENABLE()                           \
     do {                                                          \
         volatile uint32_t regval = getreg32(BFLB_GLB_CGEN2_BASE); \
@@ -282,7 +282,7 @@
     } while (0)
 #endif
 
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
 #define PERIPHERAL_CLOCK_SDU_ENABLE()                             \
     do {                                                          \
         volatile uint32_t regval = getreg32(BFLB_GLB_CGEN1_BASE); \
@@ -291,7 +291,7 @@
     } while (0)
 #endif
 
-#if defined(BL616) || defined(BL616CL)
+#if defined(BL616) || (defined(BL616CL) || defined(BL602P))
 #define PERIPHERAL_CLOCK_DBI_ENABLE()                             \
     do {                                                          \
         volatile uint32_t regval = getreg32(BFLB_GLB_CGEN1_BASE); \

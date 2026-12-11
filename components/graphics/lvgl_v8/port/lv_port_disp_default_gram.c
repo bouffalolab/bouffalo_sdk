@@ -90,7 +90,7 @@ static void disp_event_cb(display_t *display, const display_event_t *event, void
 /* Flush the rendered area: asynchronous, lv_disp_flush_ready() follows in disp_wait_cb() */
 static void disp_flush(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *color_p)
 {
-    display_area_t a = {
+    display_draw_area_t a = {
         .x = (uint16_t)area->x1,
         .y = (uint16_t)area->y1,
         .w = (uint16_t)lv_area_get_width(area),
@@ -154,7 +154,7 @@ static int clear_screen(const display_info_t *info)
     memset(draw_buf_1, 0, (size_t)info->width * lines * BYTE_PER_PIXEL);
     for (uint16_t y = 0; y < info->height && !ret; y = (uint16_t)(y + lines)) {
         uint16_t n = (uint16_t)((info->height - y) < lines ? (info->height - y) : lines);
-        display_area_t area = { .x = 0, .y = y, .w = info->width, .h = n };
+        display_draw_area_t area = { .x = 0, .y = y, .w = info->width, .h = n };
 
         ret = display_draw(lcd, &area, draw_buf_1, (size_t)info->width * n * BYTE_PER_PIXEL);
     }

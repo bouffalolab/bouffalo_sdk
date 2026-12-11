@@ -2,6 +2,7 @@
  *  @brief wifiprov  Service
  */
 #include "bflb_blesync.h"
+#include "at_bt_conn.h"
 
 #include <stdbool.h>
 #include <zephyr/types.h>
@@ -329,7 +330,7 @@ static void blesync_task (void *p_arg)
             }
             taskENTER_CRITICAL();
             bool current = bflb_blesync_conn && recv_buf.session == index->session;
-            struct bt_conn *peer = current ? bt_conn_ref(bflb_blesync_conn) : NULL;
+            AT_BT_CONN_REF(peer, current ? at_bt_conn_acquire(bflb_blesync_conn) : NULL);
             bool new_session = current && index->worker_session != recv_buf.session;
             if (new_session) {
                 index->worker_session = recv_buf.session;
@@ -343,7 +344,7 @@ static void blesync_task (void *p_arg)
                 pro_trans_reset(index->pro_handle);
             }
             protocol_mtu = bt_gatt_get_mtu(peer) - 3;
-            bt_conn_unref(peer);
+            at_bt_conn_release(&peer);
             if (bl_ble_sync_session_active() &&
                 pro_trans_read(index->pro_handle, recv_buf.buf,
                                recv_buf.len, protocol_mtu) != PRO_OK) {

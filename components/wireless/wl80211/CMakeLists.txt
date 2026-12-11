@@ -43,5 +43,8 @@ else()
     if(IS_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/src)
         project(wl80211)
         add_subdirectory(src)
+    else()
+        # The SDK links the prebuilt library in public checkouts.
+        project(wl80211 LANGUAGES NONE)
     endif()
 endif()

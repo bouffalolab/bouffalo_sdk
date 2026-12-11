@@ -10,7 +10,7 @@ extern "C" {
 
 #define VERSION_OT_SRC_MAJOR 1
 #define VERSION_OT_SRC_MINOR 8
-#define VERSION_OT_SRC_PATCH 1
+#define VERSION_OT_SRC_PATCH 3
 
 // #define VERSION_OT_SRC_EXTRA_INFO "customer-1"
 
@@ -133,6 +133,7 @@ void otbr_netif_process(otInstance *aInstance);
  *
 *******************************************************************************/
 void ot_alarmInit(void);
+uint64_t ot_alarm_ticks64_of(uint32_t tick);
 
 /****************************************************************************//**
  * @brief  Handle alarm timer task.

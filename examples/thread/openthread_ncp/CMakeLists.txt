@@ -19,9 +19,10 @@ foreach(item ${SDK_INTF_LIB_LINK_OPTIONS})
     sdk_add_link_options(${item})
 endforeach()
 
-sdk_add_include_directories(.)
+add_link_options(-Wl,--wrap,printf)
+add_link_options(-Wl,--wrap,puts)
 
-target_sources(app PRIVATE board_${lower_case_chip}.c)
+sdk_add_include_directories(.)
 
 sdk_set_main_file(main.c)
 

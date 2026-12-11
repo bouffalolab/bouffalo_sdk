@@ -81,8 +81,11 @@ typedef struct {
     int (*unprepare)(display_panel_t *panel);
     /** @brief Update width/height/rotation in info; send the rotation command unless the state is OFF. */
     int (*set_rotation)(display_panel_t *panel, display_rotation_t rotation);
-    /** @brief GRAM panels only. A NULL `cb` means synchronous. Arguments are already validated. */
-    int (*draw)(display_panel_t *panel, const display_area_t *area, const void *pixels, size_t len,
+    /**
+     * @brief GRAM panels only. A NULL callback selects synchronous drawing.
+     * @param payload_bytes Number of visible pixel bytes.
+     */
+    int (*draw)(display_panel_t *panel, const display_draw_area_t *area, const void *pixels, uint32_t payload_bytes,
                 display_done_cb_t cb, void *ctx);
 } display_panel_ops_t;
 
@@ -205,16 +208,16 @@ int display_panel_set_rotation(display_panel_t *panel, display_rotation_t rotati
  * @brief Draw an area into GRAM, synchronously.
  *
  * @param [in] panel  prepared or enabled GRAM panel
- * @param [in] area   area in the current rotation, aligned to x_align/y_align
- * @param [in] pixels contiguous pixels in the endpoint format
- * @param [in] len    bytes, must equal w * h * bytes per pixel
+ * @param [in] area   destination area aligned to x_align/y_align and source stride
+ * @param [in] pixels first pixel of the source rectangle in the endpoint format, valid until return
+ * @param [in] len    visible bytes for zero stride, otherwise readable bytes covering all visible rows
  * @retval 0 success
- * @retval -EINVAL invalid argument, area or length
- * @retval -ENOTSUP not a GRAM panel
+ * @retval -EINVAL invalid area, stride, length or alignment
+ * @retval -ENOTSUP panel or bus does not support the draw
  * @retval -EPIPE panel off
  * @retval <0 see display_io_xfer()
  */
-int display_panel_draw(display_panel_t *panel, const display_area_t *area, const void *pixels, size_t len);
+int display_panel_draw(display_panel_t *panel, const display_draw_area_t *area, const void *pixels, size_t len);
 
 /**
  * @brief Draw an area into GRAM, asynchronously. @p cb is called exactly once when 0 is returned.
@@ -222,16 +225,16 @@ int display_panel_draw(display_panel_t *panel, const display_area_t *area, const
  * @note @p cb may run in interrupt or DMA completion context; keep it short and do not block.
  *
  * @param [in] panel  prepared or enabled GRAM panel
- * @param [in] area   area in the current rotation, aligned to x_align/y_align
- * @param [in] pixels contiguous pixels in the endpoint format, valid until @p cb
- * @param [in] len    bytes, must equal w * h * bytes per pixel
+ * @param [in] area   destination area and source stride, as in display_panel_draw()
+ * @param [in] pixels first pixel of the source rectangle, valid until @p cb
+ * @param [in] len    source buffer length, as in display_panel_draw()
  * @param [in] cb     completion callback
  * @param [in] ctx    callback context
  * @retval 0 success; @p cb will be called
  * @retval -EINVAL @p cb is NULL, or see display_panel_draw()
  * @retval <0 see display_panel_draw(); @p cb is not called
  */
-int display_panel_draw_async(display_panel_t *panel, const display_area_t *area, const void *pixels, size_t len,
+int display_panel_draw_async(display_panel_t *panel, const display_draw_area_t *area, const void *pixels, size_t len,
                              display_done_cb_t cb, void *ctx);
 
 /**

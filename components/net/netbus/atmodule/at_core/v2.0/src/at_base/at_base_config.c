@@ -23,6 +23,7 @@
 #include "at_config.h"
 #include "at_base_config.h"
 #include "at_base_sysmsgfilter.h"
+#include "at_kv.h"
 #include "at_pal.h"
 #include "at_port.h"
 #ifdef CONFIG_ATMODULE_NETWORK
@@ -58,6 +59,11 @@ void at_base_time_set_ms(int64_t utc_ms)
 
 int at_base_config_init(void)
 {
+    int64_t sys_store = 1;
+
+    at_kv_get_number("factory_param", "sys_store", AT_KV_U8, &sys_store);
+    at->store = (sys_store != 0);
+
     if (at_base_sysmsgfilter_init() != 0) {
         return -1;
     }

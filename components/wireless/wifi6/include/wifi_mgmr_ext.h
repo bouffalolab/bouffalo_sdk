@@ -2790,7 +2790,16 @@ int wifi_mgmr_wds_status_get(uint8_t vif, wifi_wds_status_t *status);
 int wifi_mgmr_wds_fdb_get(uint8_t vif, uint16_t start,
                           wifi_wds_fdb_entry_t *entries,
                           uint16_t capacity, uint16_t *count);
+/* Configure the WDS VIF host table. capacity is 1 to 256 entries and age_s is 1 to 65535 seconds. */
+int wifi_mgmr_wds_fdb_set(uint8_t vif, uint16_t capacity, uint32_t age_s);
 int wifi_mgmr_wds_fdb_flush(uint8_t vif);
+
+/* Read or update the active WDS VIF's forwarding mask. Bit n maps to 01:80:c2:00:00:0n.
+ * The default 0x4000 forwards LLDP. Writes with any bit in 0x000f return INVALID_ARGUMENT.
+ * Calls for a VIF without WDS return NOT_READY. Reassociation keeps the current mask.
+ * Reconfiguring the VIF restores the default. */
+int wifi_mgmr_wds_group_fwd_mask_set(uint8_t vif, uint16_t mask);
+int wifi_mgmr_wds_group_fwd_mask_get(uint8_t vif, uint16_t *mask);
 
 #else
 
@@ -2827,9 +2836,33 @@ static inline int wifi_mgmr_wds_fdb_get(uint8_t vif, uint16_t start,
     return WIFI_WDS_ERR_UNSUPPORTED;
 }
 
+/* Builds without FHOST return the standard WDS management unsupported error. */
+static inline int wifi_mgmr_wds_fdb_set(uint8_t vif, uint16_t capacity, uint32_t age_s)
+{
+    (void)vif;
+    (void)capacity;
+    (void)age_s;
+    return WIFI_WDS_ERR_UNSUPPORTED;
+}
+
 static inline int wifi_mgmr_wds_fdb_flush(uint8_t vif)
 {
     (void)vif;
+    return WIFI_WDS_ERR_UNSUPPORTED;
+}
+
+/* Report that the feature is unavailable in builds without WDS. */
+static inline int wifi_mgmr_wds_group_fwd_mask_set(uint8_t vif, uint16_t mask)
+{
+    (void)vif;
+    (void)mask;
+    return WIFI_WDS_ERR_UNSUPPORTED;
+}
+
+static inline int wifi_mgmr_wds_group_fwd_mask_get(uint8_t vif, uint16_t *mask)
+{
+    (void)vif;
+    (void)mask;
     return WIFI_WDS_ERR_UNSUPPORTED;
 }
 

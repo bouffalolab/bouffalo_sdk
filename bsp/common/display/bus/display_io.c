@@ -99,43 +99,79 @@ display_cmd_mode_t display_io_get_cmd_mode(const display_io_t *io)
     return io->link ? io->link->cmd_mode : DISPLAY_CMD_8;
 }
 
-/**
- * @brief Validate one message against the endpoint capabilities.
- */
+/** @brief Check row geometry and source address range for a pixel message with stride. */
+static int msg_check_strided(const display_io_caps_t *caps, const display_io_msg_t *msg, size_t pixel_bytes)
+{
+    uint32_t row_bytes = msg->row_bytes;
+    uint32_t stride = msg->stride;
+    uint8_t row_align = caps->strided_row_align;
+
+    if (!row_bytes || stride < row_bytes || row_bytes % pixel_bytes || msg->len % row_bytes || msg->delay_ms) {
+        return -EINVAL;
+    }
+    if (!(caps->flags & DISPLAY_IO_CAP_DMA) || !caps->max_strided_rows || !caps->max_strided_row_bytes || !row_align ||
+        msg->cmd == DISPLAY_IO_NO_CMD) {
+        return -ENOTSUP;
+    }
+    if (row_bytes % row_align || stride % row_align) {
+        return -EINVAL;
+    }
+    uint32_t rows = msg->len / row_bytes;
+    if (rows > caps->max_strided_rows || row_bytes > caps->max_strided_row_bytes) {
+        return -E2BIG;
+    }
+    if (rows - 1 > (SIZE_MAX - row_bytes) / stride) {
+        return -EINVAL;
+    }
+    size_t span = (size_t)(rows - 1) * stride + row_bytes;
+    return span > UINTPTR_MAX - (uintptr_t)msg->tx ? -EINVAL : 0;
+}
+
+/** @brief Validate one message against the endpoint capabilities. */
 static int msg_check(const display_io_t *io, const display_io_msg_t *msg, bool last)
 {
     bool color = (msg->flags & DISPLAY_IO_MSG_COLOR) != 0;
     bool read = (msg->flags & DISPLAY_IO_MSG_READ) != 0;
 
-    if (color && (read || !last || !msg->len || !msg->tx)) {
-        return -EINVAL; /* pixels: last message only, with data */
-    }
-    if (read) {
-        if (!(io->caps.flags & DISPLAY_IO_CAP_READ) || display_io_get_cmd_mode(io) != DISPLAY_CMD_8) {
-            return -ENOTSUP;
-        }
-        if (!msg->rx || !msg->len) {
+    if (!color) {
+        if (read) {
+            if (!(io->caps.flags & DISPLAY_IO_CAP_READ) || display_io_get_cmd_mode(io) != DISPLAY_CMD_8) {
+                return -ENOTSUP;
+            }
+            if (!msg->rx || !msg->len) {
+                return -EINVAL;
+            }
+        } else if (msg->len && !msg->tx) {
             return -EINVAL;
         }
-    } else if (msg->len && !msg->tx) {
-        return -EINVAL;
+        if (msg->stride || msg->row_bytes) {
+            return -EINVAL;
+        }
+        return msg->len > io->caps.max_param_bytes ? -E2BIG : 0;
     }
 
-    if (color) {
-        if (!(io->caps.format_mask & DISPLAY_FMT_BIT(io->cfg.format))) {
-            return -ENOTSUP; /* command-only endpoint */
+    size_t pixel_bytes = display_format_bytes(io->cfg.format);
+    if (read || !last || !msg->len || !msg->tx || !pixel_bytes) {
+        return -EINVAL; /* pixels: last message only, with data */
+    }
+    if (msg->stride || msg->row_bytes) {
+        int ret = msg_check_strided(&io->caps, msg, pixel_bytes);
+
+        if (ret) {
+            return ret;
         }
-        if (msg->len % display_format_bytes(io->cfg.format)) {
-            return -EINVAL;
-        }
-        if (msg->len > io->caps.max_color_bytes) {
-            return -E2BIG;
-        }
-        if (io->caps.color_align > 1 && ((uintptr_t)msg->tx % io->caps.color_align)) {
-            return -EINVAL;
-        }
-    } else if (msg->len > io->caps.max_param_bytes) {
+    }
+    if (!(io->caps.format_mask & DISPLAY_FMT_BIT(io->cfg.format))) {
+        return -ENOTSUP; /* command-only endpoint */
+    }
+    if (msg->len % pixel_bytes) {
+        return -EINVAL;
+    }
+    if (msg->len > io->caps.max_color_bytes) {
         return -E2BIG;
+    }
+    if (io->caps.color_align > 1 && (uintptr_t)msg->tx % io->caps.color_align) {
+        return -EINVAL;
     }
     return 0;
 }

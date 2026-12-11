@@ -35,11 +35,7 @@ xcodec_board_handle_t xcodec_dev_board_init(void)
     xcodec_dev_sample_info_t format = XCODEC_DEV_SAMPLE_INFO_DEFAULT_CONFIG();
     audio_codec_cfg_t codec_cfg = {
         .sample_rate_hz = format.sample_rate,
-#ifdef CONFIG_AUDIO_CODEC_JY6416_ENABLE
-        .channels = 6,
-#else
-        .channels = 4,
-#endif
+        .channels = BOARD_AUDIO_CHANNELS,
         .i2s_fmt = AUDIO_CODEC_I2S_FMT_DSP,
         .bits = format.bits_per_sample,
         .enable_adc = true,

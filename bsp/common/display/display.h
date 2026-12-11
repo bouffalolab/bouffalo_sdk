@@ -70,7 +70,7 @@ typedef enum {
 typedef enum {
     DISPLAY_STATE_UNINIT = 0, /**< Not initialized */
     DISPLAY_STATE_READY,      /**< Powered and initialized; video layer may have no frame */
-    DISPLAY_STATE_ERROR       /**< The scanout could not be stopped; frames still owned by the hardware */
+    DISPLAY_STATE_ERROR       /**< Cleanup failed. Retry display_deinit() to release remaining resources. */
 } display_state_t;
 
 /**
@@ -87,7 +87,10 @@ typedef struct {
     uint8_t x_align;                /**< Draw area alignment in x, pixels */
     uint8_t y_align;                /**< Draw area alignment in y, pixels */
     bool dma;                       /**< GRAM: pixels are sent by DMA (draws do not occupy the CPU) */
-    uint32_t max_draw_bytes;        /**< GRAM: maximum bytes of one draw */
+    uint32_t max_draw_bytes;        /**< GRAM: maximum pixel payload bytes of one draw */
+    uint32_t max_strided_row_bytes; /**< GRAM: maximum visible bytes per row in a strided draw, 0 when unsupported */
+    uint16_t max_strided_rows;      /**< GRAM: maximum rows in one strided draw, 0 when unsupported */
+    uint8_t strided_row_align;      /**< GRAM: row size and source stride alignment in bytes, 0 when unsupported */
     uint8_t buf_align;              /**< GRAM: required alignment in bytes of the pixel buffer address; a buffer
                                          that does not meet it is rejected with -EINVAL */
     display_scanout_caps_t scanout; /**< FB: frame buffer requirements */
@@ -131,6 +134,7 @@ struct display {
  * @retval 0 success, or already initialized
  * @retval -EBUSY the panel or the scanout belongs to another display, or is not idle
  * @retval -EINVAL invalid argument or composition (video panel without scanout, or the opposite)
+ * @retval -EPIPE the display is in the ERROR state
  * @retval <0 see display_panel_init(), display_panel_prepare(), display_panel_enable(), display_scanout_init()
  *         and display_scanout_config()
  */
@@ -140,11 +144,14 @@ int display_init(display_t *display);
  * @brief Switch a display off and release it: backlight off, stop scanning (video panel), display off,
  *        sleep in, power off.
  *
+ * A cleanup error leaves the display in ERROR and retains the remaining resources for a retry.
+ * If scanout fails to stop, the panel stays powered and any frames still in use must remain valid.
+ * If scanout has already been released, a retry continues with the remaining panel cleanup.
+ *
  * @param [in,out] display display
  * @retval 0 success, or not initialized
  * @retval -EINVAL invalid argument
- * @retval <0 the scanout could not be stopped (the display stays in the ERROR state) or the panel could
- *         not be released; the display is kept so that the call can be repeated
+ * @retval <0 error from stopping scanout or releasing the panel
  */
 int display_deinit(display_t *display);
 
@@ -172,6 +179,7 @@ int display_set_callback(display_t *display, display_event_cb_t cb, void *ctx);
  * @param [in] level   0 .. DISPLAY_BACKLIGHT_MAX; a GPIO backlight is on for any level above 0
  * @retval 0 success
  * @retval -EINVAL display not initialized, or @p level is out of range
+ * @retval -EPIPE the display is in the ERROR state
  * @retval -ENOTSUP the board has no backlight
  * @retval <0 error from the board callback
  */
@@ -179,6 +187,9 @@ int display_set_backlight(display_t *display, uint16_t level);
 
 /**
  * @brief Get display information.
+ *
+ * Available in the ERROR state. For a video display whose scanout has already been released,
+ * the scanout capabilities are zero.
  *
  * @param [in]  display initialized display
  * @param [out] info    information
@@ -191,31 +202,48 @@ int display_get_info(display_t *display, display_info_t *info);
  * @brief Draw an area and wait until it is sent. GRAM displays.
  *
  * Uses DMA when the bus has it (the calling task sleeps meanwhile); no DRAW_DONE event is emitted.
+ * A zero source stride selects a packed transfer. A nonzero source stride selects strided DMA on DBI
+ * or SPI, including for a single row or when the stride equals the visible row size. Each row contains
+ * whole pixels in the endpoint format, and the stride must be at least the visible row size. The first
+ * pixel address, row bytes and stride require two-byte alignment for SPI RGB565 and four-byte alignment
+ * for DBI and SPI XRGB8888. A strided draw uses one DMA chain with one LLI per row.
+ * Use max_strided_rows and max_draw_bytes from display_get_info() to split taller areas at the caller.
+ * Check the visible row size against max_strided_row_bytes and align it and the stride to strided_row_align.
+ * Packed DBI draws read whole 32-bit words. The last word must be readable even if partly unused.
  *
  * @param [in] display display
- * @param [in] area    area in the current rotation
- * @param [in] pixels  contiguous pixels in the endpoint format
- * @param [in] len     bytes, w * h * bytes per pixel
+ * @param [in] area    destination area and source stride (0 for tightly packed rows)
+ * @param [in] pixels  first pixel of the source rectangle, in the endpoint format
+ * @param [in] len     bytes, exactly w * h * bytes per pixel for zero stride, otherwise at least
+ *                     (h - 1) * src_stride_bytes + w * bytes per pixel
  * @retval 0 success
  * @retval -EINVAL display not initialized, or invalid argument
- * @retval -ENOTSUP not a GRAM display
+ * @retval -EPIPE the display is in the ERROR state
+ * @retval -ENOTSUP display or bus does not support the draw
+ * @retval -E2BIG draw exceeds a transfer limit
  * @retval <0 see display_panel_draw()
  */
-int display_draw(display_t *display, const display_area_t *area, const void *pixels, size_t len);
+int display_draw(display_t *display, const display_draw_area_t *area, const void *pixels, size_t len);
 
 /**
  * @brief Draw an area asynchronously; @ref DISPLAY_EVT_DRAW_DONE carries @p pixels when it can be reused.
  *
+ * This call may wait for the bus and sends the window commands before returning. With DMA, the completion
+ * callback runs from the interrupt. Without DMA, the transfer and callback run in the calling task.
+ * The callback may run before this function returns. A submission error produces no completion event.
+ *
  * @param [in] display display
- * @param [in] area    area in the current rotation
- * @param [in] pixels  contiguous pixels, valid until DRAW_DONE
- * @param [in] len     bytes, w * h * bytes per pixel
- * @retval 0 success, the request is queued
+ * @param [in] area    destination area and source stride, as in display_draw()
+ * @param [in] pixels  first pixel of the source rectangle, valid until DRAW_DONE
+ * @param [in] len     source buffer length, as in display_draw()
+ * @retval 0 success, the transfer was started or has already completed
  * @retval -EINVAL display not initialized, or invalid argument
- * @retval -ENOTSUP not a GRAM display
+ * @retval -EPIPE the display is in the ERROR state
+ * @retval -ENOTSUP display or bus does not support the draw
+ * @retval -E2BIG draw exceeds a transfer limit
  * @retval <0 see display_panel_draw_async()
  */
-int display_draw_async(display_t *display, const display_area_t *area, const void *pixels, size_t len);
+int display_draw_async(display_t *display, const display_draw_area_t *area, const void *pixels, size_t len);
 
 /**
  * @brief Task/ISR video submission: non-NULL enables/replaces, NULL disables the layer.
@@ -240,6 +268,7 @@ int display_flip(display_t *display, const display_fb_t *fb);
  * @param [in]     rotation rotation
  * @retval 0 success
  * @retval -EINVAL display not initialized
+ * @retval -EPIPE the display is in the ERROR state
  * @retval <0 see display_panel_set_rotation()
  */
 int display_set_rotation(display_t *display, display_rotation_t rotation);

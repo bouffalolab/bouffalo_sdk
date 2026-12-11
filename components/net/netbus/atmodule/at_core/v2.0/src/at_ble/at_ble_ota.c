@@ -16,6 +16,7 @@
 #include "oad_main.h"
 #include "oad_service.h"
 #include "at_ble_ota.h"
+#include "at_bt_conn.h"
 #if defined(CONFIG_ATMODULE_BLUFI)
 #include "at_ble_blufi.h"
 #endif
@@ -164,7 +165,7 @@ bool at_ble_ota_connected(struct bt_conn *conn)
     bool is_ota = oad_state != OAD_DISABLED;
     bool attach = oad_state == OAD_ENABLED && !oad_peer && !upgrade_committed;
     if (attach) {
-        oad_peer = bt_conn_ref(conn);
+        oad_peer = at_bt_conn_acquire(conn);
         receiving_image = false;
     }
     taskEXIT_CRITICAL();
@@ -190,9 +191,11 @@ bool at_ble_ota_disconnected(struct bt_conn *conn, uint8_t reason)
     receiving_image = false;
 
     taskENTER_CRITICAL();
-    oad_peer = NULL;
+    AT_BT_CONN_REF(peer, oad_peer == conn ? oad_peer : NULL);
+    if (peer) {
+        oad_peer = NULL;
+    }
     taskEXIT_CRITICAL();
-    bt_conn_unref(conn);
     return true;
 }
 
@@ -295,13 +298,13 @@ int at_ble_ota_stop(void)
         return committed ? -1 : 0;
     }
     oad_state = OAD_STOPPING;
-    struct bt_conn *peer = oad_peer ? bt_conn_ref(oad_peer) : NULL;
+    AT_BT_CONN_REF(peer, at_bt_conn_acquire(oad_peer));
     taskEXIT_CRITICAL();
 
     int result = bt_le_adv_stop();
     if (peer) {
         bt_conn_disconnect(peer, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
-        bt_conn_unref(peer);
+        at_bt_conn_release(&peer);
     }
     if (result != 0) {
         return -1;

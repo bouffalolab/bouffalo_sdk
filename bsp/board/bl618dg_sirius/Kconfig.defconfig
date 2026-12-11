@@ -24,6 +24,9 @@ endif
 
 if BSP_AUDIO_PLAYER
 
+config WAVE_PLAYER_REC_DEFAULT_MIC_GAIN_DB
+    default 24 if AUDIO_CODEC_JY6316_ENABLE
+
 # JY6166 microphones occupy slots 2/3; JY6311 provides the slot-0 DAC reference.
 config BOARD_AUDIO_CAPTURE_MIC_MASK
     default 0x0c if AUDIO_CODEC_JY6316_ENABLE

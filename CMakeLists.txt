@@ -47,7 +47,7 @@ if((NOT "${CHIP}" IN_LIST SYS_DRV_EXCLUDED_CHIPS) AND (NOT "${CPU_ID}" STREQUAL 
     add_subdirectory(drivers/sys)
 endif()
 
-set(RFPARAM_SUPPORT_CHIPS bl616 bl618dg bl616cl bl602)
+set(RFPARAM_SUPPORT_CHIPS bl602p bl616 bl618dg bl616cl bl602)
 if("${CHIP}" IN_LIST RFPARAM_SUPPORT_CHIPS)
     sdk_add_subdirectory_ifdef(CONFIG_RF drivers/rfparam)
 endif()

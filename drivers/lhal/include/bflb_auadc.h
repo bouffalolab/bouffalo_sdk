@@ -14,7 +14,7 @@
 #if defined(BL616) || defined(BL618DG) || defined(BL702L)
 #define AUADC_ANALOG_ADC_SUPPORT  1
 
-#elif defined(BL616CL)
+#elif (defined(BL616CL) || defined(BL602P))
 #define AUADC_ANALOG_ADC_SUPPORT  0
 
 #else

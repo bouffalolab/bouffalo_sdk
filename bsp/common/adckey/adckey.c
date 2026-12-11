@@ -38,7 +38,7 @@
 #include <task.h>
 #endif
 
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
 #include "bflb_adc_v2.h"
 #elif defined(BL618DG)
 #include "bflb_adc_v3.h"
@@ -101,7 +101,7 @@ static bool g_adckey_adc_common_inited;
 
 static const char *adckey_get_default_adc_name(void)
 {
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
     return BFLB_NAME_ADC_V2_0;
 #elif defined(BL618DG)
     return BFLB_NAME_ADC_V3_0;
@@ -222,7 +222,7 @@ static void adckey_adc_fill_default_config(struct bflb_adc_config_s *adc_cfg, bo
         return;
     }
 
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
     adc_cfg->scan_conv_mode = use_scan;
     adc_cfg->continuous_conv_mode = use_scan ? false : true;
     adc_cfg->differential_mode = false;
@@ -246,7 +246,7 @@ static void adckey_adc_fill_default_config(struct bflb_adc_config_s *adc_cfg, bo
 
 static void adckey_adc_clear_fifo(struct bflb_device_s *adc_dev)
 {
-#if defined(BL616CL) || defined(BL618DG)
+#if (defined(BL616CL) || defined(BL602P)) || defined(BL618DG)
     bflb_adc_clear_fifo(adc_dev);
 #else
     (void)bflb_adc_feature_control(adc_dev, ADC_CMD_CLR_FIFO, 0);
@@ -272,7 +272,7 @@ static void adckey_adc_common_init(void)
 
 static bool adckey_item_uses_internal_channel(const adckey_item_config_t *item)
 {
-#if defined(BL616CL) || defined(BL618DG)
+#if (defined(BL616CL) || defined(BL602P)) || defined(BL618DG)
     if ((item != NULL) && (item->gpio_pin == ADCKEY_GPIO_UNUSED)) {
         return true;
     }
@@ -300,7 +300,7 @@ static bool adckey_can_use_scan(const adckey_config_t *config)
         return false;
     }
 
-#if defined(BL616CL) || defined(BL618DG)
+#if (defined(BL616CL) || defined(BL602P)) || defined(BL618DG)
     for (index = 0u; index < config->item_num; index++) {
         if (adckey_item_uses_internal_channel(&config->items[index])) {
             return false;
@@ -319,7 +319,7 @@ static bool adckey_item_requires_vbat_enable(const adckey_item_config_t *item)
         return false;
     }
 
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
     return item->adc_channel == ADC_INTERNAL_CHANNEL_VBAT_HALF;
 #elif defined(BL618DG)
     return item->adc_channel == ADC0_INTERNAL_CHANNEL_VBAT_HALF;
@@ -354,14 +354,14 @@ static int adckey_adc_configure_scan_channels(adckey_handle_t handle)
 
     for (index = 0u; index < handle->config.item_num; index++) {
         handle->scan_channels[index].pos_chan = handle->config.items[index].adc_channel;
-#if defined(BL616CL) || defined(BL618DG)
+#if (defined(BL616CL) || defined(BL602P)) || defined(BL618DG)
         handle->scan_channels[index].neg_chan = ADC_EXTERNAL_CHANNEL_NULL;
 #else
         handle->scan_channels[index].neg_chan = ADC_CHANNEL_GND;
 #endif
     }
 
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
     return bflb_adc_channel_config_external(handle->adc_dev, handle->scan_channels, handle->scan_channel_num);
 #elif defined(BL618DG)
     return bflb_adc_channel_config_external(handle->adc_dev, handle->scan_channels, handle->scan_channel_num);
@@ -389,7 +389,7 @@ static int adckey_adc_select_channel(adckey_handle_t handle, const adckey_item_c
 
     memset(&channel_cfg, 0, sizeof(channel_cfg));
     channel_cfg.pos_chan = item->adc_channel;
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
     channel_cfg.neg_chan = use_internal ? ADC_INTERNAL_CHANNEL_NULL : ADC_EXTERNAL_CHANNEL_NULL;
     if (use_internal) {
         if (bflb_adc_channel_config_internal(handle->adc_dev, &channel_cfg, 1u) != 0) {

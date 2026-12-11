@@ -641,9 +641,12 @@ typedef enum {
     ((int32_t (*)(uint8_t version)) \
     ROM_APITABLE[BFLB_LHAL_ROMAPI_INDEX_bflb_set_boot2_version_to_efuse])
 
+/* The ROM implementation does not recognize the 0x0616D003 chip ID. */
+#if 0
 #define romapi_bflb_get_chip_type \
     ((int32_t (*)(uint8_t *chip_type, uint8_t *chip_version)) \
     ROM_APITABLE[BFLB_LHAL_ROMAPI_INDEX_bflb_get_chip_type])
+#endif
 
 #if 0
 #define romapi_bflb_dac_init \

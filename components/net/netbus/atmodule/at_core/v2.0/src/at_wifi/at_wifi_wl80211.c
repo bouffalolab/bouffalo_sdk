@@ -158,6 +158,27 @@ int at_wifi_mgmr_set_country(const char *code, uint8_t start_channel, uint8_t ch
     return -1;
 }
 
+int at_wifi_mgmr_check_country_code(const char *code, uint8_t start_channel, uint8_t channel_count)
+{
+    const char *country_codes[] = AT_WIFI_COUNTRY_CODE;
+
+    (void)start_channel;
+    if (channel_count == 0) {
+        return -1;
+    }
+    for (int i = 0; i < WIFI_COUNTRY_CODE_MAX; i++) {
+        if (strcmp(code, country_codes[i]) == 0) {
+            return 0;
+        }
+    }
+    return -1;
+}
+
+void at_wifi_mgmr_ieee80211d_enable(bool enable)
+{
+    (void)enable;
+}
+
 int at_wifi_mgmr_state_get(void)
 {
     return -1;

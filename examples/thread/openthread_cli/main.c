@@ -5,6 +5,9 @@
 #if defined (BL616)
 #include <rfparam_adapter.h>
 #include "bl616.h"
+#elif defined (BL618DG)
+#include <rfparam_adapter.h>
+#include "bl618dg_glb.h"
 #elif defined (BL702L)
 #include "bl702l.h"
 #elif defined (BL702)

@@ -4,6 +4,9 @@
 #if defined(BL616) || defined(BL616CL)
 #include <rfparam_adapter.h>
 #include "bl616.h"
+#elif defined(BL618DG)
+#include <rfparam_adapter.h>
+#include "bl618dg_glb.h"
 #elif defined(BL702L)
 #include "bl702l.h"
 #endif
@@ -53,6 +56,7 @@
  ****************************************************************************/
 #define OT_APP_NOTIFY_WIFI_INIT_EVENT   0x01000000
 #define OT_APP_NOTIFY_WIFI_IP_EVENT     0x02000000
+#define OT_APP_NOTIFY_WIFI_DISCONNECT_EVENT 0x03000000
 
 /****************************************************************************
  * Private Data
@@ -136,7 +140,7 @@ static void wifi_event_handler(async_input_event_t ev, void *priv)
         } break;
         case CODE_WIFI_ON_DISCONNECT: {
             LOG_I("[APP] [EVT] %s, CODE_WIFI_ON_DISCONNECT\r\n", __func__);
-            (void)wifi_mgmr_coex_stop();
+            OT_APP_NOTIFY(OT_APP_NOTIFY_WIFI_DISCONNECT_EVENT);
         } break;
         case CODE_WIFI_ON_AP_STARTED: {
             LOG_I("[APP] [EVT] %s, CODE_WIFI_ON_AP_STARTED\r\n", __func__);
@@ -207,6 +211,14 @@ void otrAppProcess(ot_system_event_t sevent)
         if (false == otIp6IsEnabled(otrGetInstance())) {
             otIp6SetEnabled(otrGetInstance(), true);
             otThreadSetEnabled(otrGetInstance(), true);
+        }
+    }
+
+    if (OT_APP_NOTIFY_WIFI_DISCONNECT_EVENT & sevent) {
+        /* Runs in the OT task: blocking coex control is safe here. */
+        int iret = wifi_mgmr_coex_stop();
+        if (iret != WIFI_MGMR_COEX_OK) {
+            LOG_W("Coexistence stop on disconnect: %d\r\n", iret);
         }
     }
 

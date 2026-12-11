@@ -166,7 +166,7 @@
   * @}
   */
 
-#elif defined(BL616CL)
+#elif (defined(BL616CL) || defined(BL602P))
 /** @defgroup DMA_PERIPHERAL_REGBASE dma peripheral data register address definition
   * @{
   */
@@ -457,7 +457,7 @@
 
 #endif
 
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
 /** @defgroup DMA_LLI_MUTEX dma lli mutex definition
   * @{
   */
@@ -481,7 +481,7 @@
 #define DMA_CMD_GET_LLI_DSTADDR       (0x07)
 #define DMA_CMD_GET_LLI_CONTROL       (0x08)
 #define DMA_CMD_GET_LLI_COUNT         (0x09)
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
 #define DMA_CMD_SET_LLI_MUTEX        (0x0a)
 #define DMA_CMD_GET_LLI_MUTEX_STATUS (0x0b)
 #define DMA_CMD_READ_HW_VERSION      (0x0c)
@@ -674,7 +674,7 @@ int bflb_dma_channel_lli_reload(struct bflb_device_s *dev,
                                 struct bflb_dma_channel_lli_pool_s *lli_pool, uint32_t max_lli_count,
                                 struct bflb_dma_channel_lli_transfer_s *transfer, uint32_t count);
 
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
 /**
  * @brief Insert dma channel lli node.
  *

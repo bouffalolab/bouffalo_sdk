@@ -6,7 +6,7 @@ menu "Wireless"
 
 config WIFI
     bool "Wi-Fi stack"
-    depends on CHIP = "bl602" || CHIP = "bl616" || CHIP = "bl616cl" || CHIP = "bl618dg"
+    depends on CHIP = "bl602" || CHIP = "bl616" || CHIP = "bl602p" || CHIP = "bl616cl" || CHIP = "bl618dg"
     default n
     help
       Enable the default Wi-Fi stack for the selected chip.
@@ -355,6 +355,14 @@ config OTBR_REST
     bool "OpenThread Border Router REST support"
     depends on OTBR
     default n
+
+config OT_RCP_HOST
+    bool "OpenThread host of a radio co-processor"
+    depends on THREAD && !OT_NCP && !OT_RCP
+    default n
+    help
+      Run the OpenThread stack on this chip with the 802.15.4 radio on a
+      co-processor reached over spinel. The on-chip lmac154 port is not built.
 
 choice
     prompt "OpenThread co-processor mode"

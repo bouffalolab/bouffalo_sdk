@@ -19,6 +19,7 @@
 
 #include <at_main.h>
 #include "at_core.h"
+#include "at_kv.h"
 #include "bflb_gpio.h"
 
 #include <netbus_uart.h>
@@ -63,6 +64,17 @@ int at_port_uart_config_set(int port, int baudrate, int tx_pin, int rx_pin)
 
 int at_port_init(void)
 {
+    int64_t baudrate = 2000000;
+    int64_t port = -1, tx_pin = -1, rx_pin = -1;
+
+    at_kv_get_number("factory_param", "uart_baudrate", AT_KV_I32, &baudrate);
+    at_kv_get_number("factory_param", "uart_port", AT_KV_I8, &port);
+    at_kv_get_number("factory_param", "uart_tx_pin", AT_KV_I32, &tx_pin);
+    at_kv_get_number("factory_param", "uart_rx_pin", AT_KV_I32, &rx_pin);
+    if (at_port_uart_config_set(port, baudrate, tx_pin, rx_pin) != 0) {
+        return -1;
+    }
+
     netbus_uart_init(&at_uart, &uart_config, 1024, 1024);
     return 1;
 }

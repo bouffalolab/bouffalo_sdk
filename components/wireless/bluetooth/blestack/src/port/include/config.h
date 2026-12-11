@@ -866,6 +866,12 @@ then it does disconnected flow once more. This will cause hardfault issue becaus
  * so reused channel structs get fresh allocation on next connection. */
 #define BFLB_BREDR_PATCH_CLEAR_L2CAP_BR_STALE_CID
 
+/*
+ * http://jira.bouffalolab.com/browse/BS-1919
+ * Negotiate the peer's BR/EDR L2CAP Flush Timeout option.
+ */
+#define BFLB_BREDR_PATCH_L2CAP_FLUSH_TIMEOUT
+
 /* Release BR/EDR profile and FreeRTOS resources during disconnect/deinit so
  * repeated disable/enable and connect/disconnect cycles do not leak memory. */
 #define BFLB_BREDR_PATCH_DEINIT_CLEANUP

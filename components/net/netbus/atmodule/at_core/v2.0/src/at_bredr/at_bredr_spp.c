@@ -41,18 +41,20 @@ static enum spp_role spp_role;
 static enum spp_connect_state connect_state;
 static bool spp_listening;
 static bool spp_passthrough;
+static bool spp_closing;
+static struct bt_conn *disconnect_reply;
+static bool disconnect_report_pending;
 static struct bt_conn *spp_link;
 static struct bt_conn *spp_connecting;
 static bt_security_t spp_requested_security;
 static bt_addr_t spp_target;
 static StaticSemaphore_t connect_event_storage;
 static SemaphoreHandle_t connect_event;
-static bool connect_pending;
 
 bool at_bredr_spp_connect_pending(void)
 {
     taskENTER_CRITICAL();
-    bool pending = connect_pending;
+    bool pending = connect_state != SPP_CONNECT_IDLE;
     taskEXIT_CRITICAL();
     return pending;
 }
@@ -73,7 +75,9 @@ static void report_link(const char *event, struct bt_conn *conn, bool response)
     if (bt_conn_get_info(conn, &info) || info.type != BT_CONN_TYPE_BR) {
         return;
     }
-    bt_addr_to_str(info.br.dst, address, sizeof(address));
+    const uint8_t *bytes = info.br.dst->val;
+    snprintf(address, sizeof(address), "%02x:%02x:%02x:%02x:%02x:%02x", bytes[5], bytes[4], bytes[3], bytes[2],
+             bytes[1], bytes[0]);
     if (response) {
         at_response_string("%s:0,\"%s\"", event, address);
     } else {
@@ -81,35 +85,29 @@ static void report_link(const char *event, struct bt_conn *conn, bool response)
     }
 }
 
-static void update_connect_state(enum spp_connect_state previous, enum spp_connect_state next)
+static void update_connect_state(struct bt_conn *conn, enum spp_connect_state previous, enum spp_connect_state next)
 {
     taskENTER_CRITICAL();
-    bool changed = connect_state == previous;
-    if (changed) {
+    if (conn == spp_connecting && connect_state == previous) {
         connect_state = next;
-    }
-    taskEXIT_CRITICAL();
-    if (changed) {
         xSemaphoreGive(connect_event);
     }
+    taskEXIT_CRITICAL();
 }
 
 static void acl_connected(struct bt_conn *conn, uint8_t err)
 {
-    struct bt_conn_info info;
-
-    if (connect_state != SPP_CONNECT_ACL || bt_conn_get_info(conn, &info) ||
-        info.type != BT_CONN_TYPE_BR || bt_addr_cmp(info.br.dst, &spp_target)) {
-        return;
-    }
-    update_connect_state(SPP_CONNECT_ACL, err ? SPP_CONNECT_FAILED : SPP_CONNECT_SECURITY);
+    update_connect_state(conn, SPP_CONNECT_ACL, err ? SPP_CONNECT_FAILED : SPP_CONNECT_SECURITY);
 }
 
 static void acl_security_changed(struct bt_conn *conn, bt_security_t level, enum bt_security_err err)
 {
-    if (conn == spp_connecting && (err || level >= spp_requested_security)) {
-        update_connect_state(SPP_CONNECT_SECURITY, err ? SPP_CONNECT_FAILED : SPP_CONNECT_RFCOMM);
+    taskENTER_CRITICAL();
+    if (conn == spp_connecting && connect_state == SPP_CONNECT_SECURITY && (err || level >= spp_requested_security)) {
+        connect_state = err ? SPP_CONNECT_FAILED : SPP_CONNECT_RFCOMM;
+        xSemaphoreGive(connect_event);
     }
+    taskEXIT_CRITICAL();
 }
 
 static void stop_passthrough(void)
@@ -133,33 +131,37 @@ static void spp_disconnected(struct bt_conn *conn)
     bool was_passthrough = was_connected && spp_passthrough;
     if (was_connected) {
         spp_link = NULL;
+        spp_closing = false;
         if (was_passthrough) {
             stop_passthrough();
         }
     }
-    bool fail_connect = conn == spp_connecting && connect_state == SPP_CONNECT_RFCOMM;
+    bool report = was_connected;
+#if defined(CONFIG_ATMODULE_BASE)
+    report = report && (!was_passthrough || at_base_config->sysmsg_cfg.bit.link_state_msg);
+#endif
+    if (report && conn == disconnect_reply) {
+        disconnect_report_pending = true;
+        report = false;
+    }
+    if (conn == spp_connecting && connect_state == SPP_CONNECT_RFCOMM) {
+        connect_state = SPP_CONNECT_FAILED;
+        xSemaphoreGive(connect_event);
+    }
     taskEXIT_CRITICAL();
 
-    if (fail_connect) {
-        update_connect_state(SPP_CONNECT_RFCOMM, SPP_CONNECT_FAILED);
+    if (report) {
+        report_link("+BTSPPDISCONN", conn, false);
     }
     if (was_connected) {
-#if defined(CONFIG_ATMODULE_BASE)
-        if (!was_passthrough || at_base_config->sysmsg_cfg.bit.link_state_msg)
-#endif
-        {
-            report_link("+BTSPPDISCONN", conn, false);
-        }
         bt_conn_unref(conn);
     }
 }
 
 static void acl_disconnected(struct bt_conn *conn, uint8_t reason)
 {
-    if (conn == spp_connecting) {
-        update_connect_state(SPP_CONNECT_SECURITY, SPP_CONNECT_FAILED);
-        update_connect_state(SPP_CONNECT_RFCOMM, SPP_CONNECT_FAILED);
-    }
+    update_connect_state(conn, SPP_CONNECT_ACL, SPP_CONNECT_FAILED);
+    update_connect_state(conn, SPP_CONNECT_SECURITY, SPP_CONNECT_FAILED);
     spp_disconnected(conn);
 }
 
@@ -174,6 +176,7 @@ static void spp_connected(struct bt_conn *conn)
         spp_link = bt_conn_ref(conn);
         if (outgoing) {
             connect_state = SPP_CONNECT_DONE;
+            xSemaphoreGive(connect_event);
         }
     }
     taskEXIT_CRITICAL();
@@ -182,9 +185,7 @@ static void spp_connected(struct bt_conn *conn)
         bt_spp_disconnect(conn);
         return;
     }
-    if (outgoing) {
-        xSemaphoreGive(connect_event);
-    } else {
+    if (incoming) {
         report_link("+BTSPPCONN", conn, false);
     }
 }
@@ -250,15 +251,28 @@ int at_bredr_spp_set_role(int role)
     bool was_listening = spp_listening;
     spp_role = role;
     spp_listening = false;
-    struct bt_conn *conn = spp_link ? bt_conn_ref(spp_link) : NULL;
+    struct bt_conn *conn =
+        spp_link && !spp_closing && spp_link->state == BT_CONN_CONNECTED ? bt_conn_ref(spp_link) : NULL;
+    if (conn) {
+        spp_closing = true;
+    }
     taskEXIT_CRITICAL();
 
     if (conn) {
-        int err = bt_conn_disconnect(conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+        int err = bt_spp_disconnect(conn);
+        if (err) {
+            taskENTER_CRITICAL();
+            if (spp_link == conn) {
+                spp_closing = false;
+            }
+            if (err != -ENOTCONN) {
+                spp_role = previous;
+                spp_listening = was_listening;
+            }
+            taskEXIT_CRITICAL();
+        }
         bt_conn_unref(conn);
         if (err && err != -ENOTCONN) {
-            spp_role = previous;
-            spp_listening = was_listening;
             return err;
         }
     }
@@ -286,33 +300,42 @@ int at_bredr_spp_query_connection(int argc, const char **argv)
     if (conn) {
         report_link("+BTSPPCONN", conn, true);
         bt_conn_unref(conn);
+    } else {
+        at_response_string("+BTSPPCONN:-1");
     }
     return AT_RESULT_CODE_OK;
 }
 
 static bool wait_for_state(enum spp_connect_state state, uint64_t deadline)
 {
-    while (connect_state != state && connect_state != SPP_CONNECT_FAILED) {
-        uint64_t now = at_current_ms_get();
-        if (now >= deadline) {
-            break;
-        }
-        xSemaphoreTake(connect_event, pdMS_TO_TICKS(deadline - now));
+    taskENTER_CRITICAL();
+    /* Clear the previous wakeup and check for an already completed stage. */
+    xSemaphoreTake(connect_event, 0);
+    bool pending = connect_state < state;
+    taskEXIT_CRITICAL();
+
+    uint64_t now = at_current_ms_get();
+    if (pending && now < deadline) {
+        xSemaphoreTake(connect_event, (deadline - now) / portTICK_PERIOD_MS);
     }
-    return connect_state == state;
+
+    taskENTER_CRITICAL();
+    bool reached = connect_state >= state && connect_state != SPP_CONNECT_FAILED;
+    taskEXIT_CRITICAL();
+    return reached;
 }
 
 static void open_spp_client(struct bt_conn *conn, bt_security_t security, uint64_t deadline)
 {
-    if (!wait_for_state(SPP_CONNECT_SECURITY, deadline)) {
+    if (!wait_for_state(SPP_CONNECT_SECURITY, deadline) || conn->state != BT_CONN_CONNECTED) {
         return;
     }
     if (security == BT_SECURITY_L1 || bt_conn_get_security(conn) >= security) {
-        update_connect_state(SPP_CONNECT_SECURITY, SPP_CONNECT_RFCOMM);
+        update_connect_state(conn, SPP_CONNECT_SECURITY, SPP_CONNECT_RFCOMM);
     } else if (bt_conn_set_security(conn, security)) {
         return;
     }
-    if (wait_for_state(SPP_CONNECT_RFCOMM, deadline) &&
+    if (wait_for_state(SPP_CONNECT_RFCOMM, deadline) && conn->state == BT_CONN_CONNECTED &&
         bt_conn_get_security(conn) >= security && !bt_spp_connect(conn)) {
         wait_for_state(SPP_CONNECT_DONE, deadline);
     }
@@ -322,18 +345,23 @@ static void connect_spp_task(void *arg)
 {
     /* The AT task writes OK before the worker can report a pairing request. */
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-    struct bt_conn *conn = NULL;
-    xSemaphoreTake(connect_event, 0);
-    taskENTER_CRITICAL();
-    connect_state = SPP_CONNECT_ACL;
-    taskEXIT_CRITICAL();
+
     uint64_t deadline = at_current_ms_get() + SPP_CONNECT_TIMEOUT_MS;
+    struct bt_conn *conn = bt_conn_lookup_addr_br(&spp_target);
+    bool acl_requested = false;
     /* The SDK drops the Create Connection reference in its ACL callbacks. */
-    if (bt_conn_create_br(&spp_target, BT_BR_CONN_PARAM_DEFAULT)) {
+    if (!conn && bt_conn_create_br(&spp_target, BT_BR_CONN_PARAM_DEFAULT)) {
         conn = bt_conn_lookup_addr_br(&spp_target);
+        acl_requested = true;
     }
     taskENTER_CRITICAL();
     spp_connecting = conn;
+    /* The ACL can complete before the worker gets its reference. */
+    if (conn && conn->state == BT_CONN_CONNECTED) {
+        connect_state = SPP_CONNECT_SECURITY;
+    } else if (!conn || conn->state != BT_CONN_CONNECT) {
+        connect_state = SPP_CONNECT_FAILED;
+    }
     taskEXIT_CRITICAL();
     if (conn) {
         open_spp_client(conn, spp_requested_security, deadline);
@@ -342,13 +370,12 @@ static void connect_spp_task(void *arg)
     bool connected = conn && spp_link == conn;
     connect_state = SPP_CONNECT_IDLE;
     spp_connecting = NULL;
-    connect_pending = false;
     taskEXIT_CRITICAL();
 
     if (connected) {
         report_link("+BTSPPCONN", conn, false);
     } else {
-        if (conn) {
+        if (acl_requested && conn && conn->state == BT_CONN_CONNECT) {
             bt_conn_disconnect(conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
         }
         at_report_string("+BTSPPCONN:0,-1");
@@ -392,22 +419,17 @@ int at_bredr_spp_connect(int argc, const char **argv)
             return AT_RESULT_CODE_ERROR;
     }
 
-    /* The SDK returns a borrowed pointer when Create Connection reuses an ACL. */
-    struct bt_conn *conn = bt_conn_lookup_addr_br(&peer);
-    if (conn) {
-        bt_conn_unref(conn);
+    TaskHandle_t task;
+    if (xTaskCreate(connect_spp_task, "at_spp_connect", SPP_CONNECT_TASK_STACK_WORDS, NULL, SPP_CONNECT_TASK_PRIORITY,
+                    &task) != pdPASS) {
         return AT_RESULT_CODE_ERROR;
     }
 
+    taskENTER_CRITICAL();
     spp_target = peer;
     spp_requested_security = security;
-    connect_pending = true;
-    TaskHandle_t task;
-    if (xTaskCreate(connect_spp_task, "at_spp_connect", SPP_CONNECT_TASK_STACK_WORDS,
-                    NULL, SPP_CONNECT_TASK_PRIORITY, &task) != pdPASS) {
-        connect_pending = false;
-        return AT_RESULT_CODE_ERROR;
-    }
+    connect_state = SPP_CONNECT_ACL;
+    taskEXIT_CRITICAL();
     at_response_result(AT_RESULT_CODE_OK);
     xTaskNotifyGive(task);
     return AT_RESULT_CODE_IGNORE;
@@ -421,14 +443,32 @@ int at_bredr_spp_disconnect(int argc, const char **argv)
         return AT_RESULT_CODE_ERROR;
     }
 
-    struct bt_conn *conn = spp_link_ref();
-    at_response_result(AT_RESULT_CODE_OK);
-    if (!conn || bt_conn_disconnect(conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN)) {
-        at_report_string("+BTSPPDISCONN:-1");
-    }
+    taskENTER_CRITICAL();
+    struct bt_conn *conn = spp_link && !spp_closing ? bt_conn_ref(spp_link) : NULL;
     if (conn) {
-        bt_conn_unref(conn);
+        spp_closing = true;
+        disconnect_reply = conn;
     }
+    taskEXIT_CRITICAL();
+    if (!conn) {
+        return AT_RESULT_CODE_ERROR;
+    }
+
+    int err = bt_spp_disconnect(conn);
+    at_response_result(err ? AT_RESULT_CODE_ERROR : AT_RESULT_CODE_OK);
+
+    taskENTER_CRITICAL();
+    bool report = disconnect_report_pending;
+    disconnect_reply = NULL;
+    disconnect_report_pending = false;
+    if (err && spp_link == conn) {
+        spp_closing = false;
+    }
+    taskEXIT_CRITICAL();
+    if (report) {
+        report_link("+BTSPPDISCONN", conn, false);
+    }
+    bt_conn_unref(conn);
     return AT_RESULT_CODE_IGNORE;
 }
 
@@ -469,15 +509,7 @@ int at_bredr_spp_send(int argc, const char **argv)
     }
 
     AT_CMD_RESPONSE(AT_CMD_MSG_WAIT_DATA);
-    int received = 0;
-    while (received < length) {
-        int count = AT_CMD_DATA_RECV(data + received, length - received);
-        if (count <= 0) {
-            break;
-        }
-        received += count;
-    }
-    int sent = received == length ? send_spp_data(conn, data, length) : -EIO;
+    int sent = at_cmd_recv_exact(data, length) == AT_RESULT_CODE_OK ? send_spp_data(conn, data, length) : -EIO;
     at_free(data);
     bt_conn_unref(conn);
     return sent == length ? AT_RESULT_CODE_OK : AT_RESULT_CODE_ERROR;

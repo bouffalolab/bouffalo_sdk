@@ -234,7 +234,11 @@ void app_pm_exit_pds15(void)
 static void keepalive_callback(TimerHandle_t xTimer)
 {
     (void)xTimer;
+#if defined(CONFIG_WL80211)
+    /* The wl80211 stack does not implement wifi_mgmr_null_data_send(). */
+#else
     wifi_mgmr_null_data_send();
+#endif
 }
 
 int app_create_keepalive_timer(uint32_t period_seconds)
@@ -288,6 +292,16 @@ int app_delete_keepalive_timer(void)
 
 int app_pm_twt_param_set(int s, int t, int e, int n, int m)
 {
+#if defined(CONFIG_WL80211)
+    /* The wl80211 stack does not provide twt_setup_params_struct_t or
+     * wifi_mgmr_sta_twt_setup(), so TWT stays unsupported in this mode. */
+    (void)s;
+    (void)t;
+    (void)e;
+    (void)n;
+    (void)m;
+    return -1;
+#else
     twt_setup_params_struct_t param = {
         .setup_type = s,
         .flow_type = t,
@@ -298,6 +312,7 @@ int app_pm_twt_param_set(int s, int t, int e, int n, int m)
     };
 
     return wifi_mgmr_sta_twt_setup(&param);
+#endif
 }
 
 /**********************************************************

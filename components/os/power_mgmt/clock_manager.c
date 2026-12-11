@@ -16,6 +16,11 @@
 #include "bl616cl_aon.h"
 #include "bl616cl_hbn.h"
 #include "bl616cl_sys.h"
+#elif defined(BL602P)
+#include "bl602p_glb.h"
+#include "bl602p_aon.h"
+#include "bl602p_hbn.h"
+#include "bl602p_sys.h"
 #elif defined(BL618DG)
 #include "bl618dg_glb.h"
 #include "bl618dg_aon.h"
@@ -27,8 +32,8 @@
 #include "clock_manager.h"
 #include "bl_lp.h"
 
-#if (defined(BL616CL) || defined(BL618DG)) && defined(CONFIG_CLOCK_SOURCE_EF_PARAM) && CONFIG_CLOCK_SOURCE_EF_PARAM
-#error "BL616CL/BL618DG only support CONFIG_CLOCK_SOURCE_EF_PARAM=n for now."
+#if ((defined(BL616CL) || defined(BL602P)) || defined(BL618DG)) && defined(CONFIG_CLOCK_SOURCE_EF_PARAM) && CONFIG_CLOCK_SOURCE_EF_PARAM
+#error "BL602P/BL616CL/BL618DG only support CONFIG_CLOCK_SOURCE_EF_PARAM=n for now."
 #endif
 
 #define CLOCK_SOURCE_KEY "clock_src"
@@ -45,7 +50,7 @@ static bool clock_source_xtal_supported(void)
 }
 #endif //  #if !defined(CONFIG_CLOCK_SOURCE_EF_PARAM) || !CONFIG_CLOCK_SOURCE_EF_PARAM
 
-#if defined(BL616CL) || defined(BL618DG)
+#if (defined(BL616CL) || defined(BL602P)) || defined(BL618DG)
 #define RC32K_PPM_THRESHOLD              (200)
 #define RC32K_ADJUST_TRIGGER_PPM         (500)
 #define RC32K_SETTLE_DELAY_MS            (10)
@@ -91,7 +96,7 @@ static bool rc32k_check_accuracy(int32_t actual_ppm, int32_t threshold_ppm)
 
 static void rc32k_get_trim_code(uint32_t *c_code, uint32_t *r_code)
 {
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
     uint32_t tmp_val;
 
     tmp_val = BL_RD_REG(HBN_BASE, HBN_RC32K_0);
@@ -120,7 +125,7 @@ static void rc32k_print_efuse_trim(void)
 
     rc32k_get_trim_code(&c_code_before, &r_code_before);
 
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
     bflb_ef_ctrl_read_common_trim(NULL, "rc32k_cap", &trim, 1);
 #elif defined(BL618DG)
     bflb_ef_ctrl_read_common_trim(NULL, "rc32k", &trim, 1);
@@ -191,7 +196,7 @@ static uint32_t rc32k_coarse_calibration(uint32_t cali_val)
     printf("c_code=%d,r_code=%d\r\n", c_code, r_code);
 
     HBN_32K_Sel(HBN_32K_RC);
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
     HBN_Set_RTC_CLK_Sel(HBN_RTC_CLK_F32K);
 #endif
 
@@ -491,7 +496,7 @@ static int xtal32k_check(int crystal_flag)
 #if defined(BL618DG)
     AON_Power_On_Xtal_32K();
     (void)crystal_flag;
-#elif defined(BL616CL)
+#elif (defined(BL616CL) || defined(BL602P))
     HBN_Power_On_Xtal_32K();
     (void)crystal_flag;
 #else

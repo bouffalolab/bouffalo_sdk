@@ -28,6 +28,23 @@ static struct {
 } wifi_mgmr_glb = { 0 };
 static uint16_t wifi_mgmr_listen_itv = 0;
 
+/* 802.11d country adaptation (mirrors fhost's wifiMgmr.ieee80211d_enable):
+ * on by default, see wifi_mgmr_set_ieee80211d_enable(). */
+static uint8_t wifi_mgmr_ieee80211d_enable = 1;
+
+#if !defined(__NuttX__)
+/* Country code to restore on STA disconnect */
+static char wifi_mgmr_old_country_code[3];
+/* Next country to switch to, staged for the one-shot update task */
+static char wifi_mgmr_pending_country_code[3];
+#endif
+
+int wifi_mgmr_set_ieee80211d_enable(bool enable)
+{
+    wifi_mgmr_ieee80211d_enable = enable ? 1 : 0;
+    return 0;
+}
+
 static void auth_cipher_convert(struct wl80211_scan_result_item *result, uint8_t *auth, uint8_t *cipher);
 
 void mm_sec_keydump(void);
@@ -234,8 +251,12 @@ static void connected_tsk(void)
     }
 }
 
+static void wifi_mgmr_dot11d_country_code_restore(void);
+
 static void disconnect_tsk(void)
 {
+    wifi_mgmr_dot11d_country_code_restore();
+
     if (dhcp_ip_timeout) {
         timeout_stop(dhcp_ip_timeout);
         free(dhcp_ip_timeout);
@@ -329,12 +350,83 @@ _RET:
 }
 
 #if !defined(__NuttX__)
+static void wifi_mgmr_dot11d_country_code_update(const char cc[3])
+{
+    char cur[3] = { 0 };
+    const char *cur_full;
+
+    if (!wifi_mgmr_ieee80211d_enable) {
+        return;
+    }
+
+    if (wl80211_country_code_supported(cc) != 0) {
+        wl80211_printf("802.11d: country %s not supported, keep current\r\n", cc);
+        return;
+    }
+
+    cur_full = wl80211_get_country_code();
+    if (cur_full == NULL) {
+        return;
+    }
+    memcpy(cur, cur_full, 2);
+    cur[2] = '\0';
+
+    if (strcmp(cur, cc) == 0) {
+        return;
+    }
+
+    memcpy(wifi_mgmr_old_country_code, cur, sizeof(wifi_mgmr_old_country_code));
+    wl80211_printf("802.11d: switch country %s -> %s\r\n", cur, cc);
+    wifi_mgmr_set_country_code((char *)cc);
+}
+
+static void wifi_mgmr_dot11d_country_code_restore(void)
+{
+    char cur[3] = { 0 };
+    const char *cur_full;
+
+    if (!wifi_mgmr_ieee80211d_enable || wifi_mgmr_old_country_code[0] == '\0') {
+        return;
+    }
+
+    if (wl80211_country_code_supported(wifi_mgmr_old_country_code) != 0) {
+        memset(wifi_mgmr_old_country_code, 0, sizeof(wifi_mgmr_old_country_code));
+        return;
+    }
+
+    cur_full = wl80211_get_country_code();
+    if (cur_full != NULL) {
+        memcpy(cur, cur_full, 2);
+        cur[2] = '\0';
+    }
+
+    if (strcmp(cur, wifi_mgmr_old_country_code) != 0) {
+        wl80211_printf("802.11d: restore country %s\r\n", wifi_mgmr_old_country_code);
+        wifi_mgmr_set_country_code(wifi_mgmr_old_country_code);
+    }
+    memset(wifi_mgmr_old_country_code, 0, sizeof(wifi_mgmr_old_country_code));
+}
+
+static void wifi_mgmr_dot11d_country_update_tsk(void)
+{
+    char cc[3];
+
+    memcpy(cc, wifi_mgmr_pending_country_code, sizeof(cc));
+    wifi_mgmr_dot11d_country_code_update(cc);
+}
+
 static void wl80211_event_handler(async_input_event_t ev, void *priv)
 {
     void (*handler)(void) = NULL;
 
     switch (ev->code) {
         case WL80211_EVT_STA_CONNECTED:
+            /*
+             * ctrl_port_cfm() installs last_connect_params and connect_ind()
+             * sets associated before this event is posted. Assert the
+             * invariant instead of carrying a runtime compatibility fallback.
+             */
+            assert(wl80211_glb.associated && wl80211_glb.last_connect_params != NULL);
             connect_ind_dump(0, 0);
             async_post_event(EV_WIFI, CODE_WIFI_ON_CONNECTED, 0);
             handler = connected_tsk;
@@ -384,6 +476,15 @@ static void wl80211_event_handler(async_input_event_t ev, void *priv)
         case WL80211_EVT_AP_STA_DEL: {
             const uint8_t *mac = ((async_input_event_mac_t)ev)->mac;
             async_post_event_with_mac(EV_WIFI, CODE_WIFI_ON_AP_STA_DEL, ev->value, mac);
+            }
+            break;
+
+        case WL80211_EVT_COUNTRY_CODE: {
+            wifi_mgmr_pending_country_code[0] = (char)((ev->value >> 8) & 0xFF);
+            wifi_mgmr_pending_country_code[1] = (char)(ev->value & 0xFF);
+            wifi_mgmr_pending_country_code[2] = '\0';
+
+            handler = wifi_mgmr_dot11d_country_update_tsk;
             }
             break;
     }
@@ -606,7 +707,7 @@ int wifi_mgmr_sta_mac_get(uint8_t mac[6])
 
 int wifi_mgmr_sta_rssi_get(int *rssi)
 {
-    if (wl80211_glb.link_up == 0) {
+    if (!wl80211_sta_is_connected()) {
         return -1;
     }
     assert(rssi != NULL);
@@ -655,12 +756,15 @@ void wifi_mgmr_sta_info_dump(wifi_mgmr_connect_ind_stat_info_t *connection_info)
 int wifi_mgmr_sta_connect_ind_stat_get(wifi_mgmr_connect_ind_stat_info_t *wifi_mgmr_ind_stat)
 {
     if (wifi_mgmr_sta_state_get()) {
-        char ssid[33];
-        char password[65];
-        uint8_t bssid[6];
-        wl80211_sta_get_ssid(ssid);
-        wl80211_sta_get_password(password);
-        wl80211_sta_get_bssid(bssid);
+        char ssid[33] = { 0 };
+        char password[65] = { 0 };
+        uint8_t bssid[6] = { 0 };
+
+        if (wl80211_sta_get_ssid(ssid) < 0 || wl80211_sta_get_password(password) < 0 ||
+            wl80211_sta_get_bssid(bssid) < 0) {
+            wl80211_printf("STA link is not ready\r\n");
+            return -1;
+        }
 
         int ssid_len = strlen(ssid);
         if (ssid_len > 0) {
@@ -678,7 +782,9 @@ int wifi_mgmr_sta_connect_ind_stat_get(wifi_mgmr_connect_ind_stat_info_t *wifi_m
         wifi_mgmr_ind_stat->aid = wl80211_sta_get_aid();
         wifi_mgmr_ind_stat->channel = wl80211_sta_get_channel();
         wifi_mgmr_ind_stat->chan_band = wl80211_channel_check(wifi_mgmr_ind_stat->channel);
-        assert(wifi_mgmr_ind_stat->chan_band != (uint8_t)-1);
+        if (wifi_mgmr_ind_stat->chan_band == (uint8_t)-1) {
+            return -1;
+        }
         wifi_mgmr_ind_stat->security = wl80211_glb.security; // FIXME
 
         wifi_mgmr_sta_info_dump(wifi_mgmr_ind_stat);
@@ -1060,7 +1166,7 @@ int wifi_mgmr_state_get(int *state)
     if (wl80211_glb.monitor_en) {
         *state = WIFI_STATE_SNIFFER;
     } else if (wl80211_glb.ap_en) {
-        if (wl80211_glb.link_up) {
+        if (wl80211_sta_is_connected()) {
             *state = WIFI_STATE_WITH_AP_CONNECTED_IP_GETTING;
         } else if (wl80211_glb.connecting || wl80211_glb.associated) {
             *state = WIFI_STATE_WITH_AP_CONNECTING;
@@ -1069,7 +1175,7 @@ int wifi_mgmr_state_get(int *state)
         } else {
             *state = WIFI_STATE_WITH_AP_IDLE;
         }
-    } else if (wl80211_glb.link_up) {
+    } else if (wl80211_sta_is_connected()) {
         *state = WIFI_STATE_CONNECTED_IP_GETTING;
     } else if (wl80211_glb.connecting || wl80211_glb.associated) {
         *state = WIFI_STATE_CONNECTING;
@@ -1422,6 +1528,25 @@ int wifi_mgmr_ap_sta_delete(uint8_t sta_idx)
     return wl80211_ap_deauth_sta(sta_idx, 5 /* WLAN_REASON_DISASSOC_AP_BUSY */);
 }
 
+int wifi_mgmr_ap_sta_info_get(struct wifi_sta_basic_info *sta_info, uint8_t idx)
+{
+    const int sta_num = sizeof(wl80211_glb.aid_list) / sizeof(wl80211_glb.aid_list[0]);
+
+    if (!sta_info || idx >= sta_num) {
+        return -1;
+    }
+
+    rtos_lock();
+    sta_info->sta_idx = wl80211_glb.aid_list[idx].sta_idx;
+    sta_info->is_used = wl80211_glb.aid_list[idx].used;
+    memcpy(sta_info->sta_mac, wl80211_glb.aid_list[idx].mac, sizeof(sta_info->sta_mac));
+    /* AID equals slot index + 1, in sync with the association response (ap.c) */
+    sta_info->aid = idx + 1;
+    rtos_unlock();
+
+    return 0;
+}
+
 void wifi_mgmr_ap_set_max_idle_time(uint16_t idle_time)
 {
     wl80211_ap_set_max_idle_time(idle_time);
@@ -1492,7 +1617,7 @@ int wifi_mgmr_rate_config(const struct wifi_mgmr_rate_config *cfg)
         return -1;
     }
 
-    if (!wl80211_glb.link_up && !wl80211_glb.ap_en) {
+    if (!wl80211_sta_is_connected() && !wl80211_glb.ap_en) {
         return -1;
     }
 
@@ -1512,11 +1637,10 @@ int wifi_mgmr_rate_config(const struct wifi_mgmr_rate_config *cfg)
     }
 
     /* STA mode: apply rate config to the connected AP peer */
-    if (wl80211_glb.link_up) {
+    if (wl80211_sta_is_connected()) {
         struct mac_addr bssid_addr;
         int vif_idx = wl80211_mac_vif[WL80211_VIF_STA];
 
-        assert(wl80211_glb.last_connect_params != NULL);
         memcpy(bssid_addr.array, wl80211_glb.last_connect_params->bssid, sizeof(bssid_addr.array));
         rate_cfg.sta_idx = _macsw_get_staid(vif_idx, &bssid_addr, false);
 

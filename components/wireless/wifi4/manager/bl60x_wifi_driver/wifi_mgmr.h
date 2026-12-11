@@ -241,7 +241,7 @@ typedef struct wifi_mgmr_connect_ind_stat_info {
     /*mgmr recv ind event from fw when connect or disconnect  */
 #define WIFI_MGMR_CONNECT_IND_STAT_INFO_TYPE_IND_CONNECTION (1)
 #define WIFI_MGMR_CONNECT_IND_STAT_INFO_TYPE_IND_DISCONNECTION (2)
-    char ssid[32];
+    char ssid[32 + 1];
     char passphr[65];
     uint8_t bssid[6];
     uint8_t type_ind;

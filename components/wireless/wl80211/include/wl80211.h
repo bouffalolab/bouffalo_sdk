@@ -368,6 +368,8 @@ enum {
     WL80211_EVT_AP_STOPPED,
     WL80211_EVT_AP_STA_ADDED,
     WL80211_EVT_AP_STA_DEL,
+
+    WL80211_EVT_COUNTRY_CODE,
 };
 
 // post wifi event in async
@@ -542,7 +544,13 @@ static inline int wl80211_freq_to_channel(int freq)
 
 static inline int wl80211_sta_is_connected(void)
 {
-    return wl80211_glb.link_up;
+    /*
+     * link_up alone is not enough: it is set by the control port
+     * confirmation, while associated/last_connect_params are maintained by
+     * the connect/disconnect path. Requiring all three keeps a mis-routed or
+     * late control port confirmation from being reported as connected.
+     */
+    return wl80211_glb.link_up && wl80211_glb.associated && wl80211_glb.last_connect_params != NULL;
 }
 
 /**
@@ -567,7 +575,6 @@ static inline int wl80211_sta_get_bssid(uint8_t bssid[6])
     if (!wl80211_sta_is_connected()) {
         return -1;
     }
-    assert(wl80211_glb.last_connect_params != NULL);
     memcpy(bssid, wl80211_glb.last_connect_params->bssid, 6);
 
     return 0;
@@ -585,7 +592,6 @@ static inline int wl80211_sta_get_channel(void)
     if (!wl80211_sta_is_connected()) {
         return -1;
     }
-    assert(wl80211_glb.last_connect_params != NULL);
 
     return wl80211_glb.last_connect_params->channel;
 }
@@ -618,7 +624,6 @@ static inline int wl80211_sta_get_ssid(char ssid[33])
     if (!wl80211_sta_is_connected()) {
         return -1;
     }
-    assert(wl80211_glb.last_connect_params != NULL);
 
     memcpy(ssid, wl80211_glb.last_connect_params->ssid, 33);
     return 0;
@@ -636,7 +641,6 @@ static inline int wl80211_sta_get_password(char password[65])
     if (!wl80211_sta_is_connected()) {
         return -1;
     }
-    assert(wl80211_glb.last_connect_params != NULL);
 
     memcpy(password, wl80211_glb.last_connect_params->password, 65);
     return 0;
@@ -664,6 +668,13 @@ static inline const struct ieee80211_dot_d *wl80211_get_country(void)
  * Return value: 0 on success, negative value on error
  */
 int wl80211_set_country_code(const char *country_code);
+
+/**
+ * Check whether a country code is present in the supported country list
+ *
+ * Return value: 0 if supported, negative value otherwise
+ */
+int wl80211_country_code_supported(const char *country_code);
 
 /**
  * Get WiFi country code
@@ -804,7 +815,7 @@ static inline int wl80211_monitor_status(void)
  */
 struct wl80211_inject_frame_params {
     void *frame;   /**< Complete 802.11 frame buffer */
-    uint16_t len;  /**< Frame length in bytes */
+    uint16_t len;  /**< Frame length in bytes; must fit in one MACSW TX frame buffer */
     uint16_t freq; /**< Channel frequency in MHz */
 #if defined(CONFIG_WL80211_P2P)
     uint32_t duration_ms;                  /**< Optional off-channel dwell time */
@@ -963,12 +974,14 @@ struct wl80211_rate_config {
  * Prerequisites:
  * - WL80211_VIF_STA must exist (created automatically if needed)
  * - Frequency must be valid (2.4GHz: 2412-2484 MHz, 5GHz: 5005-5885 MHz)
+ * - Frame length must not exceed the MACSW single-frame TX buffer capacity
+ *   (MACSW_TXFRAME_LEN, 256 bytes with the default MACSW configuration)
  * - Frame buffer is copied to WRAM internally for hardware compatibility
  *
  * @param params Frame injection parameters
  *
  * @return 0 on success, negative value on error:
- *         -1 : Invalid parameters or VIF creation failed
+ *         -1 : Invalid parameters (including oversized frame) or VIF creation failed
  *         -2 : Monitor mode active (frame injection not allowed)
  *         -4 : Invalid frequency
  *         -7 : Memory allocation failed

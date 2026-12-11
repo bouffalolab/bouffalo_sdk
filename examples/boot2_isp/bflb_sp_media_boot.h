@@ -74,7 +74,7 @@ extern uint32_t g_anti_rollback_flag[3];
 #ifdef CHIP_BL808
 #define BFLB_SP_APP_VERSION_MAX                  (128)
 #endif
-#ifdef CHIP_BL616CL
+#if (defined(CHIP_BL616CL) || defined(CHIP_BL602P))
 #define BFLB_SP_APP_VERSION_MAX                  (32)
 #endif
 #ifdef CHIP_BL618DG

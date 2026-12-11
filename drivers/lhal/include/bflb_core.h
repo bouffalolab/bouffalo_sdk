@@ -32,7 +32,7 @@
   */
 
 #if !defined(BL602) && !defined(BL702) && !defined(BL702L) &&  \
-    !defined(BL616) && !defined(BL616CL) && !defined(BL618DG) && \
+    !defined(BL616) && !(defined(BL616CL) || defined(BL602P)) && !defined(BL618DG) && \
     !0 && !0 && !0
 #error please define a supported chip
 #endif
@@ -53,7 +53,7 @@
 #define BFLB_PSRAM_BASE 0x50000000
 #elif 0
 #define BFLB_PSRAM_BASE 0x54000000
-#elif (defined(BL618DG) && defined(CPU_MODEL_A0)) || defined(BL616CL)
+#elif (defined(BL618DG) && defined(CPU_MODEL_A0)) || (defined(BL616CL) || defined(BL602P))
 #define BFLB_PSRAM_BASE 0x88000000
 #elif defined(BL618DG) && !defined(CPU_MODEL_A0)
 #define BFLB_PSRAM_BASE 0xB8000000

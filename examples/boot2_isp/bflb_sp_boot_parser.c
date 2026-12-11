@@ -70,7 +70,7 @@ static uint32_t bflb_sp_boot_parse_is_pkhash_valid(uint8_t pk_src, uint8_t *pkha
         return 0;
     }
 
-#if defined(CHIP_BL616CL)
+#if (defined(CHIP_BL616CL) || defined(CHIP_BL602P))
     if ((sign_type == HAL_BOOT_SIGN_TYPE_ECC_SHA256) &&
         (g_efuse_cfg.pkhash_sel == HAL_APP_SIGN_PKHASH_FROM_EFUSE) &&
         (g_efuse_cfg.pkhash_len == 0)) {

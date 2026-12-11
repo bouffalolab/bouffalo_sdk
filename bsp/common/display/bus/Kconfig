@@ -15,7 +15,7 @@ config DISPLAY_SPI_MODE
 
 config DISPLAY_BUS_DBI
     bool "DBI peripheral bus backend (Type-B / Type-C 4-wire / Type-C 3-wire / QSPI)"
-    default y if CHIP = "bl616" || CHIP = "bl616cl" || CHIP = "bl618dg"
+    default y if CHIP = "bl616" || CHIP = "bl616cl" || CHIP = "bl602p" || CHIP = "bl618dg"
     help
       The interfaces of a DBI bus, and the board functions that mux their pins, are listed in the
       static definition of the bus (DISPLAY_DBI_IFACES), not here.

@@ -1,7 +1,11 @@
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
 #include <assert.h>
 #include "bflb_core.h"
+#if defined(BL602P)
+#include "bl602p_hbn.h"
+#else
 #include "bl616cl_hbn.h"
+#endif
 
 /* BL616CL specific definitions */
 #define RC32K_CAP_SEL_REG       HBN_BASE
@@ -19,7 +23,7 @@
 
 #endif
 
-#if defined(BL616CL) || defined(BL618DG)
+#if (defined(BL616CL) || defined(BL602P)) || defined(BL618DG)
 
 int32_t rc32k_accuracy_ppm_calculate(uint32_t expect_time, uint32_t rc32k_actual_time)
 {
@@ -60,7 +64,7 @@ uint8_t rc32k_step_adjust_cal_code(bool direction)
     uint32_t tmpVal __attribute__((unused));
     uint32_t r_code = 0;
 
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
     /* fine calibration code for R */
     tmpVal = BL_RD_REG(HBN_BASE, HBN_RC32K_0);
     r_code = BL_GET_REG_BITS_VAL(tmpVal, HBN_RC32K_CODE_FR_CAL_AON);
@@ -99,7 +103,7 @@ void rc32k_get_trim_code(uint32_t* c_code, uint32_t* r_code)
 {
     uint32_t tmpVal;
 
-#if defined(BL616CL)
+#if (defined(BL616CL) || defined(BL602P))
     /* coarse calibration code for C */
     tmpVal = BL_RD_REG(HBN_BASE, HBN_RC32K_0);
     *c_code = BL_GET_REG_BITS_VAL(tmpVal, HBN_RC32K_CAP_SEL_AON);

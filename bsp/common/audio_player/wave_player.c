@@ -1153,7 +1153,7 @@ static void audio_io_pause(void)
     }
 }
 
-static void audio_io_resume(void)
+static int audio_io_resume(bool sync_controls)
 {
     bool enable_tx = (g_audio.playback_backend == WAVE_PLAYER_BACKEND_I2S_CODEC);
     bool enable_rx = false;
@@ -1163,6 +1163,12 @@ static void audio_io_resume(void)
 #endif
     if (enable_tx || enable_rx) {
         audio_i2s_update_data_enable(enable_tx, enable_rx);
+        if (sync_controls && enable_tx && g_audio.play_codec.drv != NULL &&
+            audio_codec_sync_playback_controls(&g_audio.play_codec) != 0) {
+            audio_i2s_update_data_enable(false, enable_rx);
+            printf("wave_player: playback codec control sync failed\r\n");
+            return -EIO;
+        }
     }
 
     if (g_audio.playback_backend == WAVE_PLAYER_BACKEND_BL_CODEC && g_audio.audac_dev != NULL) {
@@ -1170,6 +1176,7 @@ static void audio_io_resume(void)
         WAVE_PLAYER_DIAG_SET_HW_FAULT_LAST(
             ((uint32_t)bflb_audac_get_intstatus(g_audio.audac_dev)) & (AUDAC_INTSTS_FIFO_UNDER | AUDAC_INTSTS_FIFO_OVER));
     }
+    return 0;
 }
 
 static void audio_io_stop(void)
@@ -1585,6 +1592,15 @@ static int wave_player_config_internal(uint32_t samplerate_hz, uint32_t tx_block
 
     if (i2s_tx_enable || i2s_rx_enable) {
         audio_i2s_update_data_enable(i2s_tx_enable, i2s_rx_enable);
+        /* JY6311 clocks its DAC from BCLK. A volume write can read back
+         * correctly while BCLK is stopped without updating the DAC gain.
+         * Reapply the cached hardware controls while TX still sends zeros. */
+        if (i2s_tx_enable && g_audio.play_codec.drv != NULL &&
+            audio_codec_sync_playback_controls(&g_audio.play_codec) != 0) {
+            printf("wave_player: playback codec control sync failed\r\n");
+            audio_io_stop();
+            return -EIO;
+        }
     }
     if (g_audio.playback_backend == WAVE_PLAYER_BACKEND_BL_CODEC && g_audio.audac_dev != NULL) {
         (void)bflb_audac_link_rxdma(g_audio.audac_dev, true);
@@ -2642,6 +2658,13 @@ int wave_player_init(const wave_player_hw_cfg_t *hw_cfg)
         .speaker_mask = hw_cfg->speaker_mask,
 #if WAVE_PLAYER_ENABLE_REC
         .mic_mask = (uint16_t)hw_cfg->capture_layout.mic_mask,
+        .ref_mask = (uint16_t)hw_cfg->capture_layout.ref_mask,
+#if defined(BL616CL) && !WAVE_PLAYER_I2S_DSP_MODE
+        /* With 16-bit LR merge the first DMA halfword is the right ADC.
+         * ES8388 ADC controls address the left channel first. */
+        .capture_lr_swapped =
+            need_ext_cap && g_audio.cap_channels == 2U && g_audio.cap_codec.type == AUDIO_CODEC_TYPE_ES8388,
+#endif
 #endif
         .tx_slots = g_audio.tx_slot_count,
         .tx_slot_bytes = g_audio.tx_slot_word_bytes,
@@ -2855,8 +2878,11 @@ static int wave_player_start_internal(void)
     if (g_audio.wave_task != NULL) {
         printf("wave_player already started\r\n");
         if (g_audio.paused) {
+            int result = audio_io_resume(true);
+            if (result != 0) {
+                return result;
+            }
             g_audio.paused = false;
-            audio_io_resume();
         }
         return 0;
     }
@@ -3008,10 +3034,11 @@ static int wave_player_resume_internal(void)
     if (g_audio.wave_task == NULL || !g_audio.paused) {
         return 0;
     }
-    audio_io_resume();
-    g_audio.paused = false;
-
-    return 0;
+    int result = audio_io_resume(true);
+    if (result == 0) {
+        g_audio.paused = false;
+    }
+    return result;
 }
 
 int wave_player_resume(void)
@@ -3035,7 +3062,7 @@ static int wave_player_stop_timeout_internal(uint32_t timeout_ms)
     }
     /* enable audio output to wakeup player thead to exit */
     if (g_audio.paused) {
-        audio_io_resume();
+        (void)audio_io_resume(false);
     }
     taskENTER_CRITICAL();
     g_audio.stop = true;
@@ -3958,8 +3985,12 @@ int wave_player_pcm_engine_resume_tx(void)
     bflb_dma_channel_lli_link_head(g_audio.dma_ch_tx, g_audio.tx_llipool, g_audio.tx_lli_count);
     bflb_dma_channel_tcint_clear(g_audio.dma_ch_tx);
     bflb_dma_channel_start(g_audio.dma_ch_tx);
-    audio_io_resume();
-    return 0;
+    int result = audio_io_resume(true);
+    if (result != 0) {
+        bflb_dma_channel_stop(g_audio.dma_ch_tx);
+        g_audio.stop = true;
+    }
+    return result;
 }
 
 int wave_player_pcm_engine_stop(uint32_t timeout_ms)
