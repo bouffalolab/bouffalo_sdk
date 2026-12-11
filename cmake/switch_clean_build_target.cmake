@@ -1,0 +1,5 @@
+file(GLOB metadata "${BUILD_DIR}/CMakeFiles/*")
+list(FILTER metadata EXCLUDE REGEX "[.]dir$")
+if(metadata)
+    file(REMOVE_RECURSE ${metadata})
+endif()

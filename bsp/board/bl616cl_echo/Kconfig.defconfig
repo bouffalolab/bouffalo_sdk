@@ -1,0 +1,32 @@
+# JY6316 capture defaults for the BL616CL Echo board.
+if BSP_AUDIO_CODEC
+
+config AUDIO_CODEC_JY6316_ENABLE
+    default y
+
+endif
+
+if BSP_AUDIO_PLAYER
+
+config BOARD_AUDIO_CAPTURE_MIC_MASK
+    default 0x08 if AUDIO_CODEC_JY6316_ENABLE
+
+config BOARD_AUDIO_CAPTURE_REF_MASK
+    default 0x01 if AUDIO_CODEC_JY6316_ENABLE
+
+endif
+
+if BSP_DISPLAY && DISPLAY_DEFAULT
+
+choice DISPLAY_DEFAULT_IFACE
+    default DISPLAY_DEFAULT_IF_DBI_B8
+endchoice
+
+choice DISPLAY_DEFAULT_MODULE
+    default DISPLAY_DEFAULT_MODULE_ST7796_320X480
+endchoice
+
+config DISPLAY_DEFAULT_CS_PIN
+    default 0
+
+endif
