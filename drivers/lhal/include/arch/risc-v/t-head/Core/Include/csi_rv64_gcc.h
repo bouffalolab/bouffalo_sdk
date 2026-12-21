@@ -121,7 +121,8 @@ __ALWAYS_STATIC_INLINE void __set_MSTATUS(uint64_t mstatus)
 {
     __ASM volatile("csrw mstatus, %0"
                    :
-                   : "r"(mstatus));
+                   : "r"(mstatus)
+                   : "memory");
 }
 
 /**
