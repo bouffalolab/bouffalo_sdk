@@ -142,7 +142,7 @@ uint32_t bl_lp_set_acomp_pin(uint32_t acomp_chan)
 void bl_lp_io_wakeup_init(bl_lp_io_cfg_t *io_wakeup_cfg)
 {
     uint32_t tmpVal;
-    uint64_t io_unmask = io_wakeup_cfg->io_wakeup_unmask;
+    uint64_t io_unmask;
     uint8_t res_mode, pu, pd, ie;
     uint32_t sf_pin_select = 0;
     uint8_t sf0_pin = 0xFF;
@@ -154,6 +154,8 @@ void bl_lp_io_wakeup_init(bl_lp_io_cfg_t *io_wakeup_cfg)
     if (io_wakeup_cfg == NULL) {
         return;
     }
+
+    io_unmask = io_wakeup_cfg->io_wakeup_unmask;
 
     tmpVal = BL_RD_REG(EF_DATA_BASE, EF_DATA_EF_SW_USAGE_0);
     sf_pin_select = (tmpVal >> 14) & 0x3f;
