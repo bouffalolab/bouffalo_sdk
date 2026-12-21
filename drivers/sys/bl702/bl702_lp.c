@@ -267,13 +267,15 @@ __WEAK void bl_lp_io_init(uint64_t value)
 
 static void bl_lp_io_wakeup_init(bl_lp_io_cfg_t *io_wakeup_cfg)
 {
-    uint64_t io_unmask = io_wakeup_cfg->io_wakeup_unmask;
+    uint64_t io_unmask;
     uint64_t ie;
 
 
     if (io_wakeup_cfg == NULL) {
         return;
     }
+
+    io_unmask = io_wakeup_cfg->io_wakeup_unmask;
 
     HBN_Hw_Pu_Pd_Cfg(DISABLE);
 
