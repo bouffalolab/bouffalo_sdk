@@ -549,7 +549,7 @@ BL_Err_Type HBN_Clear_RTC_INT(void);
 BL_Err_Type HBN_GPIO_INT_Enable(uint8_t gpioIntTrigType);
 BL_Err_Type HBN_GPIO_INT_Disable(void);
 BL_Sts_Type HBN_Get_INT_State(uint8_t irqType);
-uint32_t HBN_Get_All_INT_State();
+uint32_t HBN_Get_All_INT_State(void);
 uint8_t HBN_Get_Pin_Wakeup_Mode(void);
 BL_Err_Type HBN_Clear_IRQ(uint8_t irqType);
 BL_Err_Type HBN_Hw_Pu_Pd_Cfg(uint8_t enable);
