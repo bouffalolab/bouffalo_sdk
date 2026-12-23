@@ -155,7 +155,7 @@ __UNUSED static void bflb_i2c_set_frequence(struct bflb_device_s *dev, uint32_t 
     phase0 = (phase0 >= 256) ? 256 : phase0;
     phase1 = (phase1 >= 256) ? 256 : phase1;
     phase2 = (phase2 >= 256) ? 256 : phase2;
-    phase3 = (phase0 >= 256) ? 256 : phase3;
+    phase3 = (phase3 >= 256) ? 256 : phase3;
 
     /* calculate data phase */
     regval = (phase0 - 1) << I2C_CR_I2C_PRD_D_PH_0_SHIFT;
