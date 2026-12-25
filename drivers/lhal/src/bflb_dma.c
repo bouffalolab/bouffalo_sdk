@@ -185,6 +185,53 @@ void bflb_dma_channel_deinit(struct bflb_device_s *dev)
 #endif
 }
 
+__UNUSED static int bflb_dma_lli_calc_transfer(union bflb_dma_lli_control_s dma_ctrl_cfg,
+                                               uint32_t nbytes,
+                                               uint32_t *lli_count,
+                                               uint32_t *last_transfer_len)
+{
+    uint32_t actual_transfer_len;
+
+    switch (dma_ctrl_cfg.bits.SWidth) {
+        case DMA_DATA_WIDTH_8BIT:
+            actual_transfer_len = nbytes;
+            break;
+        case DMA_DATA_WIDTH_16BIT:
+            if (nbytes % 2) {
+                return -1;
+            }
+            actual_transfer_len = nbytes >> 1;
+            break;
+        case DMA_DATA_WIDTH_32BIT:
+            if (nbytes % 4) {
+                return -1;
+            }
+            actual_transfer_len = nbytes >> 2;
+            break;
+#if defined(BL618DG)
+        case DMA_DATA_WIDTH_64BIT:
+            if (nbytes % 8) {
+                return -1;
+            }
+            actual_transfer_len = nbytes >> 3;
+            break;
+#endif
+        default:
+            return -1;
+    }
+
+    *lli_count = actual_transfer_len / 4064 + 1;
+    *last_transfer_len = actual_transfer_len % 4064;
+
+    /* The maximum transfer capacity of the last node is 4095 */
+    if (*lli_count > 1 && *last_transfer_len < (4095 - 4064)) {
+        (*lli_count)--;
+        *last_transfer_len += 4064;
+    }
+
+    return 0;
+}
+
 __UNUSED static void bflb_dma_lli_config(struct bflb_device_s *dev,
                          struct bflb_dma_channel_lli_pool_s *lli_pool,
                          uint32_t lli_count,
@@ -247,7 +294,6 @@ int bflb_dma_channel_lli_reload(struct bflb_device_s *dev, struct bflb_dma_chann
 #else
     uint32_t channel_base;
     uint32_t actual_transfer_offset = 0;
-    uint32_t actual_transfer_len = 0;
     uint32_t last_transfer_len = 0;
     uint32_t current_lli_count = 0;
     uint32_t lli_count_used_offset = 0;
@@ -277,39 +323,13 @@ int bflb_dma_channel_lli_reload(struct bflb_device_s *dev, struct bflb_dma_chann
     }
 
     for (size_t i = 0; i < count; i++) {
-        switch (dma_ctrl_cfg.bits.SWidth) {
-            case DMA_DATA_WIDTH_8BIT:
-                actual_transfer_len = transfer[i].nbytes;
-                break;
-            case DMA_DATA_WIDTH_16BIT:
-                if (transfer[i].nbytes % 2) {
-                    return -1;
-                }
-                actual_transfer_len = transfer[i].nbytes >> 1;
-                break;
-            case DMA_DATA_WIDTH_32BIT:
-                if (transfer[i].nbytes % 4) {
-                    return -1;
-                }
-                actual_transfer_len = transfer[i].nbytes >> 2;
-                break;
-#if defined(BL618DG)
-            case DMA_DATA_WIDTH_64BIT:
-                if (transfer[i].nbytes % 8) {
-                    return -1;
-                }
-                actual_transfer_len = transfer[i].nbytes >> 3;
-                break;
-#endif
+        if (bflb_dma_lli_calc_transfer(dma_ctrl_cfg, transfer[i].nbytes, &current_lli_count, &last_transfer_len)) {
+            return -1;
         }
 
-        current_lli_count = actual_transfer_len / 4064 + 1;
-        last_transfer_len = actual_transfer_len % 4064;
-
-        /* The maximum transfer capacity of the last node is 4095 */
-        if (current_lli_count > 1 && last_transfer_len < (4095 - 4064)) {
-            current_lli_count--;
-            last_transfer_len += 4064;
+        if ((lli_count_used_offset >= max_lli_count) ||
+            (current_lli_count > max_lli_count - lli_count_used_offset)) {
+            return -ENOMEM;
         }
 
         bflb_dma_lli_config(dev, &lli_pool[lli_count_used_offset], current_lli_count, transfer[i].src_addr, transfer[i].dst_addr, actual_transfer_offset, last_transfer_len);
@@ -317,10 +337,6 @@ int bflb_dma_channel_lli_reload(struct bflb_device_s *dev, struct bflb_dma_chann
             lli_pool[lli_count_used_offset - 1].nextlli = (uint32_t)(uintptr_t)&lli_pool[lli_count_used_offset];
         }
         lli_count_used_offset += current_lli_count;
-
-        if (lli_count_used_offset > max_lli_count) {
-            return -ENOMEM;
-        }
     }
 
     putreg32(lli_pool[0].src_addr, channel_base + DMA_CxSRCADDR_OFFSET);
@@ -343,7 +359,6 @@ int bflb_dma_channel_lli_insert(struct bflb_device_s *dev, struct bflb_dma_chann
 #else
     uint32_t channel_base;
     uint32_t actual_transfer_offset = 0;
-    uint32_t actual_transfer_len = 0;
     uint32_t last_transfer_len = 0;
     uint32_t current_lli_count = 0;
     uint32_t lli_count_used_offset = 0;
@@ -365,6 +380,28 @@ int bflb_dma_channel_lli_insert(struct bflb_device_s *dev, struct bflb_dma_chann
         }
     }
     if (count) {
+        uint32_t needed = 0;
+
+        if (lli_count_used_offset >= max_lli_count) {
+            bflb_dma_feature_control(dev, DMA_CMD_SET_LLI_MUTEX, 0);
+            return -ENOMEM;
+        }
+
+        for (size_t i = 0; i < count; i++) {
+            uint32_t nodes;
+            uint32_t last_len;
+
+            if (bflb_dma_lli_calc_transfer(dma_ctrl_cfg, transfer[i].nbytes, &nodes, &last_len)) {
+                bflb_dma_feature_control(dev, DMA_CMD_SET_LLI_MUTEX, 0);
+                return -1;
+            }
+            if (nodes > max_lli_count - lli_count_used_offset - 1 - needed) {
+                bflb_dma_feature_control(dev, DMA_CMD_SET_LLI_MUTEX, 0);
+                return -ENOMEM;
+            }
+            needed += nodes;
+        }
+
         lli_pool[lli_count_used_offset].nextlli = (uint32_t)(uintptr_t)&lli_pool[lli_count_used_offset + 1];
         if (bflb_dma_feature_control(dev, DMA_CMD_GET_LLI_MUTEX_STATUS, 0) == DMA_LLI_MUTEX_LAST_NODE) {
             putreg32(lli_pool[lli_count_used_offset].nextlli, channel_base + DMA_CxLLI_OFFSET);
@@ -387,34 +424,15 @@ int bflb_dma_channel_lli_insert(struct bflb_device_s *dev, struct bflb_dma_chann
     }
 
     for (size_t i = 0; i < count; i++) {
-        switch (dma_ctrl_cfg.bits.SWidth) {
-            case DMA_DATA_WIDTH_8BIT:
-                actual_transfer_len = transfer[i].nbytes;
-                break;
-            case DMA_DATA_WIDTH_16BIT:
-                if (transfer[i].nbytes % 2) {
-                    return -1;
-                }
-                actual_transfer_len = transfer[i].nbytes >> 1;
-                break;
-            case DMA_DATA_WIDTH_32BIT:
-                if (transfer[i].nbytes % 4) {
-                    return -1;
-                }
-                actual_transfer_len = transfer[i].nbytes >> 2;
-                break;
-
-            default:
-                break;
+        if (bflb_dma_lli_calc_transfer(dma_ctrl_cfg, transfer[i].nbytes, &current_lli_count, &last_transfer_len)) {
+            bflb_dma_feature_control(dev, DMA_CMD_SET_LLI_MUTEX, 0);
+            return -1;
         }
 
-        current_lli_count = actual_transfer_len / 4064 + 1;
-        last_transfer_len = actual_transfer_len % 4064;
-
-        /* The maximum transfer capacity of the last node is 4095 */
-        if (current_lli_count > 1 && last_transfer_len < (4095 - 4064)) {
-            current_lli_count--;
-            last_transfer_len += 4064;
+        if ((lli_count_used_offset >= max_lli_count) ||
+            (current_lli_count > max_lli_count - lli_count_used_offset)) {
+            bflb_dma_feature_control(dev, DMA_CMD_SET_LLI_MUTEX, 0);
+            return -ENOMEM;
         }
 
         bflb_dma_lli_config(dev, &lli_pool[lli_count_used_offset], current_lli_count, transfer[i].src_addr, transfer[i].dst_addr, actual_transfer_offset, last_transfer_len);
@@ -422,10 +440,6 @@ int bflb_dma_channel_lli_insert(struct bflb_device_s *dev, struct bflb_dma_chann
             lli_pool[lli_count_used_offset - 1].nextlli = (uint32_t)(uintptr_t)&lli_pool[lli_count_used_offset];
         }
         lli_count_used_offset += current_lli_count;
-
-        if (lli_count_used_offset > max_lli_count) {
-            return -ENOMEM;
-        }
     }
 
     /* clean cache, DMA does not pass through the cache */
