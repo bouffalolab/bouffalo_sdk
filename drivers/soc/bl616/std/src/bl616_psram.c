@@ -72,6 +72,7 @@
 /** @defgroup  PSRAM_CTRL_Private_Fun_Declaration
  *  @{
  */
+static void PSram_Ctrl_Release(PSRAM_ID_Type PSRAM_ID);
 
 /*@} end of group PSRAM_CTRL_Private_Fun_Declaration */
 
@@ -134,10 +135,10 @@ void PSram_Ctrl_Init(PSRAM_ID_Type PSRAM_ID, PSRAM_Ctrl_Cfg_Type *psramCtrlCfg)
  *
  * @param  PSRAM_ID: PSRAM ID
  *
- * @return None
+ * @return SUCCESS or TIMEOUT
  *
 *******************************************************************************/
-static void PSram_Ctrl_Request(PSRAM_ID_Type PSRAM_ID)
+static BL_Err_Type PSram_Ctrl_Request(PSRAM_ID_Type PSRAM_ID)
 {
     uint32_t tmpVal = 0;
     uint32_t psram_base = PSRAM_CTRL_BASE + (0x1000 * PSRAM_ID);
@@ -152,9 +153,12 @@ static void PSram_Ctrl_Request(PSRAM_ID_Type PSRAM_ID)
     do {
         tmpVal = BL_RD_REG(psram_base, PSRAM_CONFIGURE);
         if (time_out++ > PSRAM_X8_CTRL_WAIT_TIMEOUT) {
-            break;
+            PSram_Ctrl_Release(PSRAM_ID);
+            return TIMEOUT;
         }
     } while (!BL_IS_REG_BIT_SET(tmpVal, PSRAM_REG_CONFIG_GNT));
+
+    return SUCCESS;
 }
 
 /****************************************************************************/ /**
@@ -181,7 +185,7 @@ static void PSram_Ctrl_Release(PSRAM_ID_Type PSRAM_ID)
  *
  * @param  PSRAM_ID: PSRAM ID
  * @param  reg_addr: PSRAM Register ID CR0 or CR1
- * @param  regVal: read Reister value
+ * @param  regVal: read Register value
  *
  * @return SUCCESS or TIMEOUT
  *
@@ -192,11 +196,12 @@ BL_Err_Type PSram_Ctrl_Winbond_Read_Reg(PSRAM_ID_Type PSRAM_ID, PSRAM_Ctrl_Winbo
     uint32_t psram_base = PSRAM_CTRL_BASE + (0x1000 * PSRAM_ID);
     uint32_t time_out = 0;
 
-    CHECK_PARAM(IS_PSRAM_WINBON_CFG_TYPE(reg_cfg));
     CHECK_PARAM(IS_PSRAM_CTRL_WINBOND_CFG_REG_TYPE(reg_addr));
     CHECK_PARAM(IS_PSRAM_ID_TYPE(PSRAM_ID));
 
-    PSram_Ctrl_Request(PSRAM_ID);
+    if (PSram_Ctrl_Request(PSRAM_ID) != SUCCESS) {
+        return TIMEOUT;
+    }
 
     //configure pSRAM register,select reg_addr CR0 or CR1
     tmpVal = BL_RD_REG(psram_base, PSRAM_CONFIGURE);
@@ -208,15 +213,16 @@ BL_Err_Type PSram_Ctrl_Winbond_Read_Reg(PSRAM_ID_Type PSRAM_ID, PSRAM_Ctrl_Winbo
     tmpVal = BL_SET_REG_BITS_VAL(tmpVal, PSRAM_REG_CONFIG_R_PUSLE, 1);
     BL_WR_REG(psram_base, PSRAM_CONFIGURE, tmpVal);
 
-    //waiting confiure complete
+    //waiting configure complete
     do {
         tmpVal = BL_RD_REG(psram_base, PSRAM_CONFIGURE);
         if (time_out++ > PSRAM_X8_CTRL_WAIT_TIMEOUT) {
+            PSram_Ctrl_Release(PSRAM_ID);
             return TIMEOUT;
         }
     } while (!BL_IS_REG_BIT_SET(tmpVal, PSRAM_STS_CONFIG_R_DONE));
 
-    //read reg data form sts_config_read
+    //read reg data from sts_config_read
     tmpVal = BL_RD_REG(psram_base, PSRAM_MANUAL_CONTROL);
     *regVal = (uint16_t)(tmpVal >> 16);
 
@@ -246,7 +252,9 @@ BL_Err_Type PSram_Ctrl_Winbond_Write_Reg(PSRAM_ID_Type PSRAM_ID, PSRAM_Ctrl_Winb
     CHECK_PARAM(IS_PSRAM_CTRL_WINBOND_CFG_REG_TYPE(reg_addr));
     CHECK_PARAM(IS_PSRAM_ID_TYPE(PSRAM_ID));
 
-    PSram_Ctrl_Request(PSRAM_ID);
+    if (PSram_Ctrl_Request(PSRAM_ID) != SUCCESS) {
+        return TIMEOUT;
+    }
 
     //configure Winbond register
     tmpVal = BL_RD_REG(psram_base, PSRAM_WINBOND_PSRAM_CONFIGURE);
@@ -287,10 +295,11 @@ BL_Err_Type PSram_Ctrl_Winbond_Write_Reg(PSRAM_ID_Type PSRAM_ID, PSRAM_Ctrl_Winb
     tmpVal = BL_SET_REG_BITS_VAL(tmpVal, PSRAM_REG_CONFIG_W_PUSLE, 1);
     BL_WR_REG(psram_base, PSRAM_CONFIGURE, tmpVal);
 
-    //waiting confiure complete
+    //waiting configure complete
     do {
         tmpVal = BL_RD_REG(psram_base, PSRAM_CONFIGURE);
         if (time_out++ > PSRAM_X8_CTRL_WAIT_TIMEOUT) {
+            PSram_Ctrl_Release(PSRAM_ID);
             return TIMEOUT;
         }
     } while (!BL_IS_REG_BIT_SET(tmpVal, PSRAM_STS_CONFIG_W_DONE));
@@ -304,8 +313,8 @@ BL_Err_Type PSram_Ctrl_Winbond_Write_Reg(PSRAM_ID_Type PSRAM_ID, PSRAM_Ctrl_Winb
  * @brief  Read register for APmemory PSRAM
  *
  * @param  PSRAM_ID: PSRAM ID
- * @param  reg_addr: PSRAM Register ID CR0 or CR1
- * @param  regVal: read Reister value
+ * @param  reg_addr: PSRAM Register ID
+ * @param  regVal: read Register value
  *
  * @return SUCCESS or TIMEOUT
  *
@@ -316,11 +325,12 @@ BL_Err_Type PSram_Ctrl_ApMem_Read_Reg(PSRAM_ID_Type PSRAM_ID, PSRAM_Ctrl_ApMem_C
     uint32_t psram_base = PSRAM_CTRL_BASE + (0x1000 * PSRAM_ID);
     uint32_t time_out = 0;
 
-    CHECK_PARAM(IS_PSRAM_WINBON_CFG_TYPE(reg_cfg));
     CHECK_PARAM(IS_PSRAM_CTRL_APMEM_CFG_REG_TYPE(reg_addr));
     CHECK_PARAM(IS_PSRAM_ID_TYPE(PSRAM_ID));
 
-    PSram_Ctrl_Request(PSRAM_ID);
+    if (PSram_Ctrl_Request(PSRAM_ID) != SUCCESS) {
+        return TIMEOUT;
+    }
 
     //configure pSRAM register,select reg_addr CR0 or CR1
     tmpVal = BL_RD_REG(psram_base, PSRAM_CONFIGURE);
@@ -332,15 +342,16 @@ BL_Err_Type PSram_Ctrl_ApMem_Read_Reg(PSRAM_ID_Type PSRAM_ID, PSRAM_Ctrl_ApMem_C
     tmpVal = BL_SET_REG_BITS_VAL(tmpVal, PSRAM_REG_CONFIG_R_PUSLE, 1);
     BL_WR_REG(psram_base, PSRAM_CONFIGURE, tmpVal);
 
-    //waiting confiure complete
+    //waiting configure complete
     do {
         tmpVal = BL_RD_REG(psram_base, PSRAM_CONFIGURE);
         if (time_out++ > PSRAM_X8_CTRL_WAIT_TIMEOUT) {
+            PSram_Ctrl_Release(PSRAM_ID);
             return TIMEOUT;
         }
     } while (!BL_IS_REG_BIT_SET(tmpVal, PSRAM_STS_CONFIG_R_DONE));
 
-    //read reg data form sts_config_read
+    //read reg data from sts_config_read
     tmpVal = BL_RD_REG(psram_base, PSRAM_MANUAL_CONTROL);
     *regVal = (uint16_t)(tmpVal >> 16);
 
@@ -354,7 +365,7 @@ BL_Err_Type PSram_Ctrl_ApMem_Read_Reg(PSRAM_ID_Type PSRAM_ID, PSRAM_Ctrl_ApMem_C
  *
  * @param  PSRAM_ID: PSRAM ID
  * @param  reg_addr: PSRAM Register ID
- * @param  reg_cfg: winbond configuration
+ * @param  reg_cfg: APMemory configuration
  *
  * @return SUCCESS or TIMEOUT
  *
@@ -369,9 +380,11 @@ BL_Err_Type PSram_Ctrl_ApMem_Write_Reg(PSRAM_ID_Type PSRAM_ID, PSRAM_Ctrl_ApMem_
     CHECK_PARAM(IS_PSRAM_CTRL_APMEM_CFG_REG_TYPE(reg_addr));
     CHECK_PARAM(IS_PSRAM_ID_TYPE(PSRAM_ID));
 
-    PSram_Ctrl_Request(PSRAM_ID);
+    if (PSram_Ctrl_Request(PSRAM_ID) != SUCCESS) {
+        return TIMEOUT;
+    }
 
-    //configure Winbond register
+    //configure APMemory register
     tmpVal = BL_RD_REG(psram_base, PSRAM_APMEMORY_PSRAM_CONFIGURE);
 
     tmpVal = BL_SET_REG_BITS_VAL(tmpVal, PSRAM_REG_AP_R_LATENCY_TYPE, reg_cfg->fixedLatency);
@@ -398,10 +411,11 @@ BL_Err_Type PSram_Ctrl_ApMem_Write_Reg(PSRAM_ID_Type PSRAM_ID, PSRAM_Ctrl_ApMem_
     tmpVal = BL_SET_REG_BITS_VAL(tmpVal, PSRAM_REG_CONFIG_W_PUSLE, 1);
     BL_WR_REG(psram_base, PSRAM_CONFIGURE, tmpVal);
 
-    //waiting confiure complete
+    //waiting configure complete
     do {
         tmpVal = BL_RD_REG(psram_base, PSRAM_CONFIGURE);
         if (time_out++ > PSRAM_X8_CTRL_WAIT_TIMEOUT) {
+            PSram_Ctrl_Release(PSRAM_ID);
             return TIMEOUT;
         }
     } while (!BL_IS_REG_BIT_SET(tmpVal, PSRAM_STS_CONFIG_W_DONE));
@@ -412,9 +426,9 @@ BL_Err_Type PSram_Ctrl_ApMem_Write_Reg(PSRAM_ID_Type PSRAM_ID, PSRAM_Ctrl_ApMem_
 }
 
 /****************************************************************************/ /**
- * @brief  write register for apmemory PSRAM
+ * @brief  reset APMemory PSRAM
  *
- * @param  PSRAM_ID: apmemory configuration register type
+ * @param  PSRAM_ID: PSRAM ID
  *
  * @return None
  *
@@ -432,9 +446,9 @@ void PSram_Ctrl_ApMem_Reset(PSRAM_ID_Type PSRAM_ID)
 }
 
 /****************************************************************************/ /**
- * @brief  write register for Winbond PSRAM
+ * @brief  reset Winbond PSRAM
  *
- * @param  PSRAM_ID: Winbond configuration register type
+ * @param  PSRAM_ID: PSRAM ID
  *
  * @return None
  *
@@ -523,7 +537,7 @@ void PSram_Ctrl_Clear_Timout_Flag(PSRAM_ID_Type PSRAM_ID)
 }
 
 /****************************************************************************/ /**
- * @brief  set clk type diff/single
+ * @brief  configure timeout debug
  *
  * @param  PSRAM_ID: PSRAM ID
  * @param  enable: Enable or not
