@@ -1,0 +1,52 @@
+if BSP_DISPLAY
+
+config PSRAM
+    default y
+
+config DISPLAY_SPI_MODE
+    default 0
+
+config DISPLAY_DBI_CLK_MODE
+    default 0
+
+config DUAL_DISPLAY_FREQ_HZ
+    int
+    default 0
+
+config DUAL_DISPLAY_FORMAT
+    string
+    default "RGB565"
+
+config DUAL_DISPLAY_LLI_COUNT
+    int
+    default 16
+
+# Resolve the bus connections from the device names in the selected profile.
+config DUAL_DISPLAY_SHARED_SPI
+    def_bool DUAL_DISPLAY_1_SPI_DEV = DUAL_DISPLAY_2_SPI_DEV
+    depends on !DUAL_DISPLAY_1_DBI && !DUAL_DISPLAY_2_DBI
+
+config DUAL_DISPLAY_1_USE_SPI0
+    def_bool DUAL_DISPLAY_1_SPI_DEV = "spi0"
+
+config DUAL_DISPLAY_1_USE_SPI1
+    def_bool DUAL_DISPLAY_1_SPI_DEV = "spi1"
+
+config DUAL_DISPLAY_2_USE_SPI0
+    def_bool DUAL_DISPLAY_2_SPI_DEV = "spi0"
+
+config DUAL_DISPLAY_2_USE_SPI1
+    def_bool DUAL_DISPLAY_2_SPI_DEV = "spi1"
+
+# D/C is wired to the bus, while each panel has its own chip select.
+config DUAL_DISPLAY_SPI0_DC_PIN
+    int
+    default 20
+    depends on DUAL_DISPLAY_1_USE_SPI0 || DUAL_DISPLAY_2_USE_SPI0
+
+config DUAL_DISPLAY_SPI1_DC_PIN
+    int
+    default 26
+    depends on DUAL_DISPLAY_1_USE_SPI1 || DUAL_DISPLAY_2_USE_SPI1
+
+endif

@@ -1,0 +1,37 @@
+menu "MSC card reader media detection"
+
+config MSC_READER_DETECT_GPIO
+    bool "Use SD card-detect GPIO interrupts"
+    default n
+    help
+      Use both edges of a wired card-detect pin. The ISR only wakes the
+      application monitor; debounce, initialization and removal run in a
+      task. When disabled, probe the card every polling interval and
+      declare removal after two consecutive CMD13 failures.
+
+config MSC_READER_CD_GPIO
+    int "Card-detect GPIO (-1: not configured)"
+    range -1 63
+    default -1
+    depends on MSC_READER_DETECT_GPIO
+
+config MSC_READER_CD_ACTIVE_LOW
+    bool "Card-detect signal is active low"
+    default y
+    depends on MSC_READER_DETECT_GPIO
+
+config MSC_READER_CD_DEBOUNCE_MS
+    int "Card-detect debounce time (ms)"
+    range 1 1000
+    default 30
+    depends on MSC_READER_DETECT_GPIO
+
+config MSC_READER_POLL_INTERVAL_MS
+    int "SD probe/retry interval (ms)"
+    range 10 10000
+    default 1000
+    help
+      Poll media in the no-CD mode. In GPIO mode this interval is only
+      used to retry initialization while a card is physically present.
+
+endmenu

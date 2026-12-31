@@ -1,0 +1,13 @@
+/* Queue and mutex operations */
+*(.text.xQueueSemaphoreTake)
+*(.text.xQueueGiveMutexRecursive)
+*(.text.xQueueTakeMutexRecursive)
+
+/* Task state and critical sections */
+*(.text.xTaskGetCurrentTaskHandle)
+*(.text.xTaskGetSchedulerState)
+*(.text.vTaskExitCritical)
+*(.text.vTaskEnterCritical)
+
+/* Queue send path */
+*(.text.xQueueGenericSend)

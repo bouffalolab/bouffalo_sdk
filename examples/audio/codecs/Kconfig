@@ -1,0 +1,2 @@
+mainmenu "Audio codec tests"
+source "$BL_SDK_BASE/Kconfig"

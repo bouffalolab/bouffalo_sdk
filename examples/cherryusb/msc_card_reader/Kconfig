@@ -1,0 +1,4 @@
+mainmenu "MSC card reader demo"
+
+source "$BL_SDK_BASE/Kconfig"
+source "$BL_SDK_BASE/examples/cherryusb/msc_card_reader_common/Kconfig"

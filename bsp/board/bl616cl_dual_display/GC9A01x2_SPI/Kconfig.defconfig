@@ -1,0 +1,56 @@
+if BSP_DISPLAY
+
+# Rotation 0/1/2/3 means 0/90/180/270 degrees.
+# Display 1
+config DUAL_DISPLAY_1_SPI_DEV
+    string
+    default "spi0"
+
+config DUAL_DISPLAY_1_MODULE
+    string
+    default "display_module_gc9a01_240x240"
+
+config DUAL_DISPLAY_1_CS_PIN
+    int
+    default 16
+
+config DUAL_DISPLAY_1_RESET_PIN
+    int
+    default 21
+
+config DUAL_DISPLAY_1_BACKLIGHT_PIN
+    int
+    default 4
+
+config DUAL_DISPLAY_1_ROTATION
+    int
+    default 1
+
+# Display 2
+config DUAL_DISPLAY_2_SPI_DEV
+    string
+    default "spi0"
+
+config DUAL_DISPLAY_2_MODULE
+    string
+    default "display_module_gc9a01_240x240"
+
+config DUAL_DISPLAY_2_CS_PIN
+    int
+    default 18
+
+config DUAL_DISPLAY_2_RESET_PIN
+    int
+    default 22
+
+config DUAL_DISPLAY_2_BACKLIGHT_PIN
+    int
+    default 5
+
+config DUAL_DISPLAY_2_ROTATION
+    int
+    default 3
+
+endif
+
+rsource "../Kconfig.defconfig"

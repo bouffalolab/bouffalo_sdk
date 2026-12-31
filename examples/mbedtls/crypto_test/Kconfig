@@ -1,0 +1,19 @@
+mainmenu "Mbed TLS functional and performance test"
+
+config CRYPTO_TEST_PROFILE
+    int "Library and backend profile"
+    range 0 6
+    default 1
+    help
+      0: v3 software; 1: v3 hardware; 2: v2 software; 3: v2 hardware;
+      4: v3 PSA software; 5: v3 PSA hardware; 6: v3 software GCM with
+      hardware AES for other modes. Make derives the library settings.
+
+config CRYPTO_TEST_BENCH
+    bool "Run repeated API latency measurements"
+    default n
+
+source "$BL_SDK_BASE/Kconfig"
+
+source "$BL_SDK_BASE/components/crypto/mbedtls/Kconfig.psa.auto"
+source "$BL_SDK_BASE/components/crypto/mbedtls/Kconfig.psa.logic"

@@ -1,0 +1,113 @@
+# Both frontends consume these settings. Keep the existing defconfig names.
+menu "Audio PCM"
+    depends on BSP_AUDIO_PLAYER || BSP_AUDIO_PCM
+
+config WAVE_PLAYER_ENABLE_REC
+    bool "Enable PCM capture"
+    default n
+
+config WAVE_PLAYER_FIX_SAMPLE_RATE
+    int "Fixed hardware sample rate in Hz (0 follows the source)"
+    default 0
+
+config WAVE_PLAYER_OUT_SAMPLES
+    int "Playback frames per DMA block"
+    default 512
+
+config WAVE_PLAYER_OUT_CHANNELS
+    int "Logical playback channels"
+    default 2
+    help
+      Applications may override the board default. The physical DSP bus can
+      have more slots than the number of source channels.
+
+config WAVE_PLAYER_REC_CHANNELS
+    int "Capture DMA slots per frame"
+    default 2
+    help
+      Set the board default to match its codec wiring and MIC/REF slot masks.
+      Applications can select a subset of these slots when reading PCM.
+
+config WAVE_PLAYER_REC_DMA_BLOCKS
+    int "Capture DMA blocks"
+    default 8
+
+config WAVE_PLAYER_REC_FRAME_MS
+    int "Capture frame duration in ms"
+    default 20
+
+config WAVE_PLAYER_REC_MAX_FS_HZ
+    int "Maximum capture sample rate in Hz"
+    default 32000
+
+config WAVE_PLAYER_ENABLE_REC_RB
+    bool "Enable capture ring buffer"
+    default y if WAVE_PLAYER_ENABLE_REC
+    default n
+
+config WAVE_PLAYER_REC_SECONDS
+    int "Capture ring buffer duration in seconds"
+    default 2
+
+config WAVE_PLAYER_REC_MONO_SOURCE
+    int "Mono capture source"
+    default 0
+
+config WAVE_PLAYER_TASK_STACK_DEPTH
+    int "Playback task stack depth"
+    default 256
+
+config WAVE_PLAYER_ENABLE_RESAMPLE
+    bool "Enable SpeexDSP resampling"
+    depends on SPEEXDSP
+    default n
+
+config WAVE_PLAYER_RESAMPLE_QUALITY
+    int "Resampling quality"
+    default 5
+
+config I2S_DSP_MODE
+    bool "Use I2S DSP/TDM mode"
+    default y if AUDIO_CODEC_JY6316_ENABLE
+    default n
+    help
+      Use DSP/TDM framing for external codecs such as JY6316.
+
+config WAVE_PLAYER_I2S_TX_SLOTS
+    int "I2S DSP TX slots (0 selects automatically)"
+    depends on I2S_DSP_MODE
+    range 0 6
+    default 4 if AUDIO_CODEC_JY6316_ENABLE
+    default 0
+    help
+      Automatic selection uses active channels and the detected codec's
+      frame requirements. JY6316 uses four slots and JY6416 uses six,
+      including during playback only. The driver rejects explicit slot
+      counts that conflict with the detected device.
+      Supported values are 0 (automatic), 1, 2, 3, 4 and 6. A value of 5
+      is rejected by the player. DSP mode disables FIFO LR merge.
+      Bus slots are independent of playback channels and capture role masks.
+      Boards may override the default in their Kconfig.defconfig.
+
+config WAVE_PLAYER_DEFAULT_SPEAKER_VOLUME
+    int "Default speaker volume"
+    range 0 100
+    default 50
+    help
+      Initial speaker volume in percent. Applications may change it using the
+      device API. A volume of zero does not change the speaker mute state.
+
+config WAVE_PLAYER_REC_DEFAULT_MIC_GAIN_DB
+    int "Default microphone analog gain (dB)"
+    range -12 60
+    default 39
+    help
+      Initial microphone gain in physical dB, quantized to the codec's native
+      steps and bounded by its range. Applications may choose another supported
+      gain using the device API. This setting does not apply software gain.
+
+config WAVE_PLAYER_DIAG
+    bool "Enable audio PCM diagnostics"
+    default n
+
+endmenu

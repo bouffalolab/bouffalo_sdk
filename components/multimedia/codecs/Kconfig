@@ -1,0 +1,81 @@
+menu "Audio codecs and processing"
+    depends on MULTIMEDIA
+
+config AACDEC
+    bool "AAC decoder"
+    default n
+    help
+      Build the AAC audio decoder.
+
+config AMRNB
+    bool "AMR-NB decoder"
+    default n
+    help
+      Build the AMR narrowband decoder.
+
+config AMRWB
+    bool "AMR-WB decoder"
+    default n
+    help
+      Build the AMR wideband decoder.
+
+config PVMP3DEC
+    bool "MP3 decoder"
+    default n
+    help
+      Build the MP3 audio decoder.
+
+config OPUS
+    bool "Opus codec"
+    default n
+    help
+      Build the Opus audio codec.
+
+config SPEEX
+    bool "Speex codec"
+    default n
+    help
+      Build the Speex audio codec.
+
+config SPEEXDSP
+    bool "SpeexDSP"
+    default n
+    help
+      Build the Speex DSP library.
+
+config VORBIS
+    bool "Vorbis codec"
+    select OGG
+    default n
+    help
+      Build the Vorbis encoder and decoder.
+
+config OGG
+    bool "Ogg container"
+    default n
+    help
+      Build the Ogg container muxer and demuxer.
+
+config SONIC
+    bool "Sonic audio resampler"
+    default n
+    help
+      Build the Sonic speed/pitch audio resampler.
+
+config LIBFVAD
+    bool "libfvad voice activity detection"
+    default n
+    help
+      Build the libfvad voice activity detector.
+
+config MULTIMEDIA_LIBS
+    def_bool AACDEC || AMRNB || AMRWB || PVMP3DEC || OPUS || SPEEX || SPEEXDSP || VORBIS || OGG || SONIC || LIBFVAD
+
+config MULTIMEDIA_PREBUILT
+    bool "Use prebuilt audio codec library"
+    depends on MULTIMEDIA_LIBS
+    help
+      Use libbflb_audio_codec.a from components/multimedia/codecs/lib/<chip>
+      for the selected chip and enum size. Otherwise build the selected codecs.
+
+endmenu

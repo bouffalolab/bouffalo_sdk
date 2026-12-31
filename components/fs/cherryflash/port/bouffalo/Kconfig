@@ -1,0 +1,27 @@
+menuconfig CHERRYFLASH
+    bool "CherryFlash serial flash drivers"
+    default n
+    help
+      Serial NAND and NOR drivers using the Bouffalo SPI LHAL port.
+      Supports synchronous single-line polling with SPI mode 0 or 3.
+
+if CHERRYFLASH
+
+config CHERRYFLASH_NAND
+    bool "SPI NAND driver and device tables"
+    default y
+
+config CHERRYFLASH_NOR
+    bool "SFDP SPI NOR driver"
+    default n
+
+config CHERRYFLASH_DHARA
+    bool "Dhara native-page block device"
+    depends on CHERRYFLASH_NAND
+    default n
+    help
+      Build the Dhara adapter and caller-owned block device service.
+      Each logical sector has the NAND main-page size. This does not
+      translate 512-byte sectors or import existing 512-byte media.
+
+endif
