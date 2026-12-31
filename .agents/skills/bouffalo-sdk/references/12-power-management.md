@@ -34,7 +34,7 @@ sleep time 的单位和含义应查所用入口：例如 BL616CL/BL618DG HBN RTC
 
 接口声明及回调约束见 `components/os/power_mgmt/` 的 `pm_manager.h` 和目标芯片实现。
 
-普通 tickless 路径使用 `tickless_hooks_register` 的 allow/prepare/after 回调；当前保存一组 hooks，后一次注册会覆盖先前设置，不能视为多订阅列表。`pm_enable_tickless()` / `pm_disable_tickless()` 的实际影响取决于当前配置和调用路径。
+BL618DG 在启用 `TICKLESS_BLE_LPFW` 时，普通 tickless 路径在 `tickless.c` 中直接检查定向广播能否交给 LPFW，并在唤醒后同步下一次广播时间和错过的窗口数。`wl_ble_lp` 示例通过 `tickless_ble_directed_get()` 访问共享状态。`pm_enable_tickless()` / `pm_disable_tickless()` 的实际影响取决于当前配置和调用路径。
 
 ## BL618DG AP 与 LP 配合
 

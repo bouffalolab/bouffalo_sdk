@@ -238,11 +238,7 @@ int flashloader_port_get_bootinfo(uint8_t data[28])
     if (data == NULL) {
         return -1;
     }
-#if defined(CPU_MODEL_A0)
-    version = *(volatile const uint32_t *)0x60F82800UL;
-#else
     version = *(volatile const uint32_t *)0xA0F82800UL;
-#endif
     memcpy(reply + 4U, &version, sizeof(version));
     bflb_ef_ctrl_read_direct(NULL, 0x00U, &security, 1, 1);
     bflb_ef_ctrl_read_direct(NULL, 0x5CU, &sw_usage0, 1, 0);

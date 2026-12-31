@@ -470,6 +470,16 @@ static void ATTR_TCM_SECTION bflb_flash_set_cmds(spi_flash_cfg_type *p_flash_cfg
 }
 #endif
 
+static __attribute__((noinline)) void ATTR_TCM_SECTION bflb_flash_write_disable(spi_flash_cfg_type *p_flash_cfg)
+{
+    uintptr_t flags = 0;
+    if (bflb_flash_op_enter(&flags) != 0) {
+        return;
+    }
+    (void)bflb_xip_sflash_write_disable_need_lock(p_flash_cfg, 0, 0);
+    bflb_flash_op_exit(flags);
+}
+
 /**
  * @brief flash_config_init
  *
@@ -489,6 +499,7 @@ static int ATTR_TCM_SECTION flash_config_init(spi_flash_cfg_type *p_flash_cfg, u
     }
     bflb_xip_sflash_opt_enter(&is_aes_enable);
     bflb_xip_sflash_state_save(p_flash_cfg, &offset, 0, 0);
+    (void)bflb_sflash_write_disable(p_flash_cfg);
     bflb_sflash_get_jedecid(p_flash_cfg, (uint8_t *)&jid);
     arch_memcpy(jedec_id, (uint8_t *)&jid, 3);
     jid &= 0xFFFFFF;
@@ -575,7 +586,7 @@ int ATTR_TCM_SECTION bflb_flash_init(void)
 #else
     L1C_Cache_Flush();
 #endif
-    bflb_sf_cfg_get_flash_cfg_need_lock_ext(jedec_id, &g_flash_cfg, 0, 0);
+    ret = bflb_sf_cfg_get_flash_cfg_need_lock_ext(jedec_id, &g_flash_cfg, 0, 0);
 #if defined(BL602)
     bflb_sflash_cache_flush();
 #else
@@ -583,6 +594,9 @@ int ATTR_TCM_SECTION bflb_flash_init(void)
 #endif
     bflb_flash_op_exit(flag);
     if (g_flash_cfg.mid != 0xff && g_flash_cfg.mid != 0x00) {
+        if (ret == 0) {
+            bflb_flash_write_disable(&g_flash_cfg);
+        }
         return 0;
     }
     clk_delay = g_flash_cfg.clk_delay;
@@ -610,6 +624,7 @@ int ATTR_TCM_SECTION bflb_flash_init(void)
             if (io_mode != SF_CTRL_QIO_MODE) {
                 g_flash_cfg.io_mode |= 0x10;
             }
+            bflb_flash_write_disable(&g_flash_cfg);
             flash_get_clock_delay(&g_flash_cfg);
 #if defined(BL616) || (defined(BL616CL) || defined(BL602P)) || defined(BL618DG)
             flash1_size = flash_get_size_from_jedecid(g_jedec_id);

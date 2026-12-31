@@ -175,7 +175,7 @@ int _macsw_add_vif(uint8_t type, uint8_t mac[6]);
 int _macsw_remove_vif(int vif_idx);
 
 struct scanu_start_req *_macsw_make_scan_req(struct wl80211_scan_params *params);
-struct me_config_req *_macsw_make_me_config(void);
+void wl80211_mac_configure(void);
 void _find_wpa_rsn_ie(uint32_t var_part_addr, uint32_t var_part_len, uint32_t *wpa_ie, uint32_t *rsn_ie);
 uint8_t _macsw_get_staid(int vif_idx, struct mac_addr *dst_addr, bool mgmt_frame);
 void _sme_auth_mgmt_rx(uint8_t *frame, size_t len);

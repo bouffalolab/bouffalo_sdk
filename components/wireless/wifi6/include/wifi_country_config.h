@@ -137,8 +137,8 @@ int wifi_country_get_5g_info(const char* country_code, uint8_t *channel_count, u
 /* Validate if channel is in specified country's configuration */
 bool wifi_country_validate_channel(const char* country_code, uint8_t channel);
 
-/* Get regulatory domain statistics */
-void wifi_country_get_stats(int *total_countries, int *supported_reg_domains);
+/* Count built-in country codes and FHOST channel profiles. */
+void wifi_country_get_stats(int *total_countries, int *supported_profiles);
 
 /* Country list declaration */
 extern struct ieee80211_dot_d country_list[];
@@ -269,10 +269,10 @@ int wifi_country_validate_custom_params(const char* country_code,
                                        uint8_t channel5G_count);
 
 /**
- * @brief Create a custom country by copying from an existing regulatory domain
+ * @brief Create a custom country with channels 1-13 and a copied 5 GHz list
  *
  * @param new_country_code New country code to create
- * @param template_reg_domain Regulatory domain to copy from ("FCC", "ETSI", etc.)
+ * @param template_reg_domain FHOST channel profile or country code. "FCC" selects "FCC1".
  * @return int 0 on success, negative error code on failure
  */
 int wifi_country_create_from_domain(const char* new_country_code,

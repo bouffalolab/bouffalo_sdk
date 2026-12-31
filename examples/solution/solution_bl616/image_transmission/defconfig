@@ -106,7 +106,6 @@ ifneq (,$(filter y,$(CONFIG_SOLN_SD_AVI_VIDEO_EN) $(CONFIG_SOLN_SD_AVI_AUDIO_EN)
 endif
 
 ifeq ($(CHIP),bl618dg)
-    CONFIG_WRAM_FOR_AP_SIZE = 0x28000
     CONFIG_ROMAPI             =n
     CONFIG_DUALCORE_DISABLE   =y
 endif

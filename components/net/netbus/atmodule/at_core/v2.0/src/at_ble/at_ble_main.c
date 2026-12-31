@@ -1278,12 +1278,45 @@ static void ble_scan_timeout(TimerHandle_t timer)
     k_work_submit(&ble_scan_stop_work);
 }
 
+bool at_ble_scan_params_supported(int own_addr_type, int filter_policy)
+{
+    if (own_addr_type < 0 || own_addr_type > 3 || filter_policy < 0 || filter_policy > 3 ||
+        ((filter_policy & 1) && !IS_ENABLED(CONFIG_BT_WHITELIST))) {
+        return false;
+    }
+    if (at_ble_host_wait_ready()) {
+        return false;
+    }
+#if defined(BFLB_BLE_PATCH_SCAN_ADDR_FILTER)
+    if (filter_policy >= 2 && !BT_FEAT_LE_EXT_SCAN(bt_dev.le.features)) {
+        return false;
+    }
+    return (own_addr_type < 2 && filter_policy < 2) || BT_FEAT_LE_PRIVACY(bt_dev.le.features);
+#else
+    if (filter_policy >= 2) {
+        return false;
+    }
+    if (IS_ENABLED(CONFIG_BT_PRIVACY)) {
+        return own_addr_type == (BT_FEAT_LE_PRIVACY(bt_dev.le.features) ?
+                                 BT_HCI_OWN_ADDR_RPA_OR_RANDOM : BT_ADDR_LE_RANDOM);
+    }
+    return own_addr_type == bt_dev.id_addr[BT_ID_DEFAULT].type;
+#endif
+}
+
 int at_ble_scan_start(ble_scan_callback_t cb, uint32_t duration_seconds, const struct ble_scan_filter *filter)
 {
-    struct bt_le_scan_param scan_param;
+    const ble_scan_param *cfg = &at_ble_config->scan_param;
+    struct bt_le_scan_param scan_param = {
+        .type = cfg->scan_type,
+        .filter_dup = filter->duplicates ? BT_LE_SCAN_FILTER_DUPLICATE : 0,
+        .interval = cfg->scan_interval,
+        .window = cfg->scan_window,
+    };
 
     uint64_t duration_ticks = (uint64_t)duration_seconds * configTICK_RATE_HZ;
-    if (duration_ticks >= portMAX_DELAY) {
+    if (duration_ticks >= portMAX_DELAY ||
+        !at_ble_scan_params_supported(cfg->own_addr_type, cfg->filter_policy)) {
         return -EINVAL;
     }
     if (!ble_scan_lock) {
@@ -1300,15 +1333,14 @@ int at_ble_scan_start(ble_scan_callback_t cb, uint32_t duration_seconds, const s
         }
     }
     xSemaphoreTake(ble_scan_lock, portMAX_DELAY);
-    scan_param.type = at_ble_config->scan_param.scan_type;
-    scan_param.filter_dup = filter->duplicates ? BT_LE_SCAN_FILTER_DUPLICATE : 0;
-    if (at_ble_config->scan_param.filter_policy & 1) {
+#if defined(BFLB_BLE_PATCH_SCAN_ADDR_FILTER)
+    int err = bt_le_scan_start_ex(&scan_param, ble_device_found, cfg->own_addr_type, cfg->filter_policy);
+#else
+    if (cfg->filter_policy == 1) {
         scan_param.filter_dup |= BT_LE_SCAN_FILTER_WHITELIST;
     }
-    scan_param.interval = at_ble_config->scan_param.scan_interval;
-    scan_param.window = at_ble_config->scan_param.scan_window;
-
     int err = bt_le_scan_start(&scan_param, ble_device_found);
+#endif
     if (!err) {
         taskENTER_CRITICAL();
         ble_scan_filter = *filter;

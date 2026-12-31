@@ -96,7 +96,7 @@ Subsystem and order values are **not** stored in the struct — they exist only 
 #define SI_SUB_POST_SCHED     "56"   // First post-scheduler phase (reserved)
 #define SI_SUB_EVENTS         "58"   // Async event loop, before WIRELESS/APP
 #define SI_SUB_WIRELESS       "70"   // RF/WiFi backend init, synchronous, before APP
-#define SI_SUB_NET            "80"   // Reserved TCP/IP hand-off phase (no records today)
+#define SI_SUB_NET            "80"   // Standalone TCP/IP initialization
 #define SI_SUB_APP            "90"   // Application main() (MIDDLE) and APP/LAST compat events
 #define SI_SUB_HIGHEST        "ff"
 ```
@@ -227,14 +227,15 @@ longer called directly after the table walk.
 | `SI_SUB_POST_SCHED` (`56`) | First post-scheduler phase (continuation task); reserved for common records before the component phases |
 | `SI_SUB_EVENTS` (`58`) | Async event loop initialization, before WIRELESS/APP |
 | `SI_SUB_WIRELESS` (`70`) | RF / Wi-Fi backend bring-up, synchronous, before APP |
-| `SI_SUB_NET` (`80`) | Reserved TCP/IP hand-off phase; no records today. TCP/IP is initialized by the `WIRELESS` backend records, and the application-facing compatibility events are posted by `APP/LAST` after `main()` returns |
+| `SI_SUB_NET` (`80`) | TCP/IP startup for the EMAC startup framework in builds without Wi-Fi. Wi-Fi backends initialize TCP/IP in `WIRELESS` |
 | `SI_SUB_APP` (`90`) | Application `main()` at `MIDDLE`; `APP/LAST` records post the application-facing `INIT_DONE`/`MGMR_DONE` compatibility events after `main()` returns |
 
 Entries sorted after `55` run in the continuation task in the order
-`POST_SCHED -> EVENTS -> WIRELESS -> APP (main)`. The async event loop is ready before
+`POST_SCHED -> EVENTS -> WIRELESS -> NET -> APP (main)`. The async event loop is ready before
 the bring-up records; the Wi-Fi backend completes synchronously, including its
 internal firmware/manager readiness waits (`*_SYS` events), so `main()` starts
-with a usable network/Wi-Fi stack. `SI_SUB_NET` is reserved and has no records.
+with a usable network/Wi-Fi stack. The EMAC startup framework initializes lwIP
+before `main()` when Wi-Fi is disabled.
 Each backend registers an `APP/LAST` record that posts the application-facing
 `INIT_DONE`/`MGMR_DONE` compatibility events exactly once after `main()` returns,
 isolated from the internal `*_SYS` event codes.

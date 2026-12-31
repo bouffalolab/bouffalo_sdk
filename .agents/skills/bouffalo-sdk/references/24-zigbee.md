@@ -2,7 +2,7 @@
 
 ## 组件和示例
 
-`CONFIG_ZIGBEE` 选择 `components/wireless/zigbee/`。该组件包括 MAC/PHY 适配、ZCL、应用和部分栈源码，也按 `CONFIG_ZBSTACK_DEBUG` 选择 `zbstack/lib/libzbstackex[d].a`；预编译库内部不在当前源码审查范围。`examples/zigbee/zigbee_light`、`zigbee_coordinator`、`zigbee_thread` 的 README 列出 BL616/BL618，其他芯片必须核对目标发布版本和实际构建，不能凭通用 Kconfig 开关推断支持。
+`CONFIG_ZIGBEE` 选择 `components/wireless/zigbee/`。该组件包括 MAC/PHY 适配、ZCL、应用和部分栈源码，也按 `CONFIG_ZBSTACK_DEBUG` 选择 `zbstack/lib/libzbstackex[d].a`；预编译库内部不在当前源码审查范围。`examples/zigbee/zigbee_light`、`zigbee_coordinator`、`zigbee_thread` 的 README 列出 BL616/BL618，其他芯片必须核对目标发布版本和实际构建，不能凭通用 Kconfig 开关推断支持。BL616CL 不支持 Zigbee：其 lmac154 CMake 分支直接报错，也没有 802.15.4 支持。
 
 `zigbee_light` 例子注册 endpoint 1、灯的多个 ZCL server 和 OTA client，未入网时选择 router；`zigbee_coordinator` 选择 coordinator，配置对应 client cluster。初始化涉及板、MTD、可选 LittleFS、RF、`zb_stackInit()`、注册应用以及 FreeRTOS 调度。示例代码的具体错误处理方式不应替代应用对失败的处理。
 

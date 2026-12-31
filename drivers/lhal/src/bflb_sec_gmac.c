@@ -49,10 +49,16 @@ int bflb_sec_gmac_link_work(struct bflb_device_s *dev, uint32_t addr, const uint
     uint32_t reg_base;
     uint64_t start_time;
 
+    uint32_t blocks = len / 16U;
+
+    if (len == 0U || (len % 16U) != 0U || blocks > UINT16_MAX) {
+        return -EINVAL;
+    }
+
     reg_base = dev->reg_base;
 
     /* Link address should word align */
-    if ((addr & 0x03) != 0 || len % 16 != 0) {
+    if ((addr & 0x03) != 0) {
         return -EINVAL;
     }
 
@@ -63,7 +69,7 @@ int bflb_sec_gmac_link_work(struct bflb_device_s *dev, uint32_t addr, const uint
     *(uint32_t *)(uintptr_t)(addr + 4) = (uint32_t)(uintptr_t)in;
 
     /* Set data length */
-    *((uint16_t *)(uintptr_t)addr + 1) = len / 16;
+    *((uint16_t *)(uintptr_t)addr + 1) = (uint16_t)blocks;
 
     /* Start gmac engine and wait finishing */
     regval = getreg32(reg_base + SEC_ENG_SE_GMAC_0_CTRL_0_OFFSET);

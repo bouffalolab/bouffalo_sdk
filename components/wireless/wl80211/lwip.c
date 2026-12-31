@@ -324,7 +324,12 @@ int wl80211_lwip_init(void)
 static void ip_got_cb(struct netif *netif)
 {
     if (!ip_addr_isany_val(netif->ip_addr)) {
-        netifapi_netif_set_default(&vif2netif[WL80211_VIF_STA]);
+        /* DHCP runs this callback in the TCP/IP thread. netifapi_* would post
+         * a message to the TCP/IP mailbox and wait for that same thread to
+         * process it, deadlocking the TCP/IP thread (RX message pool drains,
+         * then the DHCP-IP timeout disconnects the station). Call the netif
+         * function directly instead. */
+        netif_set_default(&vif2netif[WL80211_VIF_STA]);
         async_post_event(EV_WIFI, CODE_WIFI_ON_GOT_IP, 1);
     } else {
         async_post_event(EV_WIFI, CODE_WIFI_ON_GOT_IP, 0);
@@ -334,7 +339,7 @@ static void ip_got_cb(struct netif *netif)
 void _wifi_mgmr_sta_link_up(int use_dhcp)
 {
     netif_set_status_callback(&vif2netif[WL80211_VIF_STA], ip_got_cb);
-    netif_set_link_up(&vif2netif[WL80211_VIF_STA]);
+    netifapi_netif_set_link_up(&vif2netif[WL80211_VIF_STA]);
 
     if (use_dhcp) {
         if (netifapi_dhcp_start(&vif2netif[WL80211_VIF_STA]) == ERR_OK) {
@@ -349,7 +354,7 @@ void _wifi_mgmr_sta_link_up(int use_dhcp)
 
 void _wifi_mgmr_sta_link_down(void)
 {
-    netif_set_link_down(&vif2netif[WL80211_VIF_STA]);
+    netifapi_netif_set_link_down(&vif2netif[WL80211_VIF_STA]);
     netif_set_status_callback(&vif2netif[WL80211_VIF_STA], NULL);
 
     if (netifapi_dhcp_stop(&vif2netif[WL80211_VIF_STA]) == ERR_OK) {
@@ -359,6 +364,11 @@ void _wifi_mgmr_sta_link_down(void)
         wl80211_printf("stop dhcpc fail.\n");
         abort();
     }
+}
+
+void _wifi_mgmr_ap_link_down(void)
+{
+    netifapi_netif_set_link_down(&vif2netif[WL80211_VIF_AP]);
 }
 
 void _wifi_mgmr_ip_got_dump(void)

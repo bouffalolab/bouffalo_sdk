@@ -2,6 +2,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <errno.h>
 #include "utils_getopt.h"
 #include "utils_hex.h"
@@ -70,6 +71,18 @@ bool utils_al_parse_long(const char *text, long min, long max, long *value)
         return false;
 
     *value = parsed;
+    return true;
+}
+
+bool utils_al_parse_mac(const char *text, uint8_t mac[6])
+{
+    if (!text || !mac || strlen(text) != 17)
+        return false;
+
+    for (int i = 0; i < 6; i++) {
+        if ((i < 5 && text[3 * i + 2] != ':') || utils_hex2bin(text + 3 * i, 2, &mac[i], 1) != 1)
+            return false;
+    }
     return true;
 }
 
@@ -1484,7 +1497,8 @@ SHELL_CMD_EXPORT_ALIAS(wifi_coex_debug_bt_adj_pwr_cmd, wifi_coex_debug_bt_adj_pw
 SHELL_CMD_EXPORT_ALIAS(wifi_sta_info_cmd, wifi_sta_info, wifi sta info);
 #if MACSW_BEACONING
 SHELL_CMD_EXPORT_ALIAS(wifi_ap_sta_list_get_cmd, wifi_sta_list, get sta list in AP mode);
-SHELL_CMD_EXPORT_ALIAS(wifi_ap_sta_delete_cmd, wifi_sta_del, delete one sta in AP mode);
+SHELL_CMD_EXPORT_ALIAS(wifi_ap_sta_aid_get_cmd, wifi_ap_sta_aid_get, get associated STA AID by MAC);
+SHELL_CMD_EXPORT_ALIAS(wifi_ap_sta_delete_cmd, wifi_sta_del, disconnect STA by index or -a <aid> (-a 0 for all));
 SHELL_CMD_EXPORT_ALIAS(wifi_mgmr_ap_start_cmd, wifi_ap_start, start AP mode);
 SHELL_CMD_EXPORT_ALIAS(wifi_mgmr_ap_ip_set_cmd, wifi_ap_set_ip, set AP static IP);
 SHELL_CMD_EXPORT_ALIAS(wifi_mgmr_ap_stop_cmd, wifi_ap_stop, stop AP mode);

@@ -32,6 +32,41 @@ def resolve(entry, values):
     return config
 
 
+# The application controls capture and period settings independently of
+# Multimedia. Board defaults must survive even when the player is absent.
+selectors = ['CONFIG_BSP_AUDIO_PCM']
+if (sdk / 'extensions/bflb_codec_dev/Kconfig').is_file():
+    selectors.append('CONFIG_BFLB_CODEC_DEV')
+for selector in selectors:
+    opts = {'CONFIG_FREERTOS': 'y', selector: 'y'}
+    standalone = resolve('Kconfig', opts)
+    assert not standalone.warnings, standalone.warnings
+    for required in ('BSP_AUDIO_PCM', 'BSP_AUDIO_CODEC', 'SHELL'):
+        assert standalone.syms[required].str_value == 'y', required
+    for disabled in ('MULTIMEDIA', 'BSP_AUDIO_PLAYER', 'WAVE_PLAYER_ENABLE_REC',
+                     'XCODEC_IO', 'WAVE_PLAYER_ENABLE_RESAMPLE'):
+        assert standalone.syms[disabled].str_value == 'n', disabled
+    legacy_codec = standalone.syms.get('XCODEC')
+    assert legacy_codec is None or legacy_codec.str_value == 'n'
+    for board, expected in (
+            ({}, (2, 0x02, 0x01, 21)),
+            ({'CONFIG_CHIP': 'bl618dg', 'CONFIG_BOARD': 'bl618dg_sirius',
+              'CONFIG_CPU_ID': 'ap', 'CONFIG_CPU_MODEL': 'b0'}, (4, 0x0c, 0x01, 24))):
+        application = {**opts, **board, 'CONFIG_WAVE_PLAYER_ENABLE_REC': 'y',
+                       'CONFIG_WAVE_PLAYER_FIX_SAMPLE_RATE': '16000',
+                       'CONFIG_WAVE_PLAYER_OUT_SAMPLES': '320',
+                       'CONFIG_WAVE_PLAYER_OUT_CHANNELS': '1'}
+        for media in ('n', 'y'):
+            config = resolve('Kconfig', {**application, 'CONFIG_MULTIMEDIA': media})
+            assert not config.warnings, config.warnings
+            assert config.syms['MULTIMEDIA'].str_value == media
+            for key, value in application.items():
+                assert config.syms[key[7:]].str_value == value, key
+            for name, value in zip(('WAVE_PLAYER_REC_CHANNELS', 'BOARD_AUDIO_CAPTURE_MIC_MASK',
+                                    'BOARD_AUDIO_CAPTURE_REF_MASK', 'WAVE_PLAYER_REC_DEFAULT_MIC_GAIN_DB'),
+                                   expected):
+                assert int(config.syms[name].str_value, 0) == value, name
+
 profiles = (
     ({'CONFIG_CHIP': 'bl618dg', 'CONFIG_BOARD': 'bl618dg_mstar',
       'CONFIG_CPU_ID': 'ap', 'CONFIG_CPU_MODEL': 'b0'},
@@ -111,8 +146,11 @@ with tempfile.TemporaryDirectory(prefix='audio-kconfig-') as directory:
                                 'BOARD_AUDIO_CAPTURE_REF_MASK'), expected):
             assert int(config.syms[name].str_value, 0) == value, name
         assert config.syms['WAVE_PLAYER_OUT_SAMPLES'].str_value == '480'
-    unavailable = resolve('Kconfig', {**base, 'CONFIG_MULTIMEDIA': 'n',
-                                     'CONFIG_AUDIO_CODEC_JY6316_ENABLE': 'y'})
-    assert not unavailable.warnings, unavailable.warnings
-    assert unavailable.syms['WAVE_PLAYER_REC_CHANNELS'].str_value == ''
+        assert config.syms['WAVE_PLAYER_ENABLE_RESAMPLE'].str_value == 'y'
+    player_only = resolve('Kconfig', {**base, 'CONFIG_MULTIMEDIA': 'n',
+                                      'CONFIG_AUDIO_CODEC_JY6316_ENABLE': 'y'})
+    assert not player_only.warnings, player_only.warnings
+    assert player_only.syms['MULTIMEDIA'].str_value == 'n'
+    assert player_only.syms['WAVE_PLAYER_REC_CHANNELS'].str_value == '4'
+    assert player_only.syms['WAVE_PLAYER_ENABLE_REC'].str_value == 'y'
 print('Shared audio Kconfig profiles, generated headers and DSP mode selection passed')

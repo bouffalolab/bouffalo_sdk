@@ -2,7 +2,7 @@ mainmenu "SDK Configuration"
 
 config COREMARK_BL618DG_AP_PERFORMANCE
     bool "Use the BL618DG AP CoreMark performance profile"
-    depends on CHIP = "bl618dg" && CPU_MODEL = "b0" && CPU_ID = "ap"
+    depends on CHIP = "bl618dg" && CPU_ID = "ap"
     depends on !CUSTOM_LINKSCRIPT && !PSRAM_COPY_CODE && !PSRAM_XIP
     default y
     help

@@ -33,7 +33,7 @@ struct install_key {
     u8 seq[10];
 };
 
-#ifdef PMKSA_CACHE
+#ifdef CONFIG_PMKSA_CACHE
 #define ASSOC_IE_LEN 24 + 2 + PMKID_LEN + RSN_SELECTOR_LEN
 #else
 #define ASSOC_IE_LEN 24 + 2 + RSN_SELECTOR_LEN

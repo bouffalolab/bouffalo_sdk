@@ -1,6 +1,7 @@
 #include "rfparam_adapter.h"
 #include "wl_api.h"
 #include "sysinit.h"
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -60,6 +61,7 @@ BFLB_LOG_DEFINE_TAG(RFPARAM, DBG_TAG, true);
 // static uint8_t g_rfparam_buf[RFPARAM_WL_API_MEM_SIZE] = {0};
 static struct wl_cfg_t *g_rfparam_cfg = NULL;
 static uint8_t g_rfparam_init_mode = WL_API_MODE_ALL;
+static bool g_rfparam_initialized;
 static uint32_t g_tlv_base_addr;
 
 #if defined(BL616CL) || defined(BL602P)
@@ -1490,6 +1492,7 @@ int32_t _rfparam_init(uint32_t base_addr, void *rf_para, uint32_t apply_flag)
 #endif
 
     ret = wl_init();
+    g_rfparam_initialized = (ret == WL_API_STATUS_OK);
     if (ret == WL_API_STATUS_OK) {
         rfparam_init_mode_set(g_rfparam_cfg->mode);
     }
@@ -1514,15 +1517,17 @@ int32_t rfparam_init(uint32_t base_addr, void *rf_para, uint32_t apply_flag)
 
 #endif /* IS_ENABLED(CONFIG_COMPAT_V2) */
 /*
- * Cold-start RF initialization belongs to the RF driver, not to a WiFi
- * backend. WiFi4 and FHOST initialize RF in their own startup tasks, and the
- * dedicated WLAN firmware initializes it in its platform code. With WL80211 or
- * without any WiFi backend the RF driver performs the single cold start here.
+ * FHOST and WL80211 share the RF cold start. WiFi4 and the dedicated WLAN
+ * firmware initialize RF in their own startup paths.
  */
-#if !defined(CONFIG_WIFI4) && !defined(CONFIG_FHOST) && !defined(CONFIG_WLAN) && !defined(CFG_DBG_RUN_ON_FPGA)
+#if !defined(CONFIG_WIFI4) && !defined(CONFIG_WLAN) && !defined(CFG_DBG_RUN_ON_FPGA)
 static void rfparam_sysinit(const void *arg)
 {
     (void)arg;
+    /* Only skip cold start after successful board RF setup. */
+    if (g_rfparam_initialized) {
+        return;
+    }
     if (_rfparam_init(0, NULL, 0) != 0) {
         LOG_E("PHY RF init failed!\r\n");
         abort();

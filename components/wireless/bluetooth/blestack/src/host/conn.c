@@ -1940,6 +1940,11 @@ static int conn_prepare_events(struct bt_conn *pool, size_t pool_size,
 			continue;
 		}
 
+		/* Skip queues that cannot submit an ACL packet yet. */
+		if (!k_sem_count_get(bt_conn_get_pkts(conn))) {
+			continue;
+		}
+
 		BT_DBG("Adding conn %p to poll list", conn);
 
 		/* when bt_conn_set_state set state to BT_CONN_CONNECTED. There is a risk the state is 

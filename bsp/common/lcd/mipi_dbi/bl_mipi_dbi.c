@@ -105,7 +105,7 @@ int lcd_dbi_init(lcd_dbi_init_t *dbi_parra)
 
     /* dbi cfg */
     struct bflb_dbi_config_s dbi_cfg = {
-        .clk_mode = DBI_CLOCK_MODE_1,
+        .clk_mode = DBI_CLOCK_MODE_0,
         .clk_freq_hz = dbi_parra->clock_freq,
         .tx_fifo_threshold = 3,
 #if (LCD_DBI_WORK_MODE == 4)

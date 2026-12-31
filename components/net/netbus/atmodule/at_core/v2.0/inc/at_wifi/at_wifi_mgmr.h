@@ -33,41 +33,10 @@ extern "C" {
 #define AT_WIFI_SCAN_2G_CHANNELS  14
 #define AT_WIFI_MGMR_MAX_CHANNELS (AT_WIFI_SCAN_2G_CHANNELS + 28)
 
-#if defined(CONFIG_FHOST) && (CONFIG_FHOST) && defined(CONFIG_ATMODULE_WIFI_AP)
-#define AT_WIFI_AP_INACTIVE_TIME_MAX 3600
-#else
-#define AT_WIFI_AP_INACTIVE_TIME_MAX 0
-#endif
-
-#ifndef CONFIG_ATMODULE_WIFI_STA
-#define AT_WIFI_STA_LISTEN_INTERVAL_MAX 0
-#elif defined(CONFIG_WL80211) || (defined(CONFIG_FHOST) && (CONFIG_FHOST)) || (defined(CONFIG_WIFI4) && (CONFIG_WIFI4))
+#ifdef CONFIG_ATMODULE_WIFI_STA
 #define AT_WIFI_STA_LISTEN_INTERVAL_MAX 100
 #else
 #define AT_WIFI_STA_LISTEN_INTERVAL_MAX 0
-#endif
-
-#if defined(CONFIG_WIFI4) && (CONFIG_WIFI4)
-#define AT_WIFI_STA_AUTHMODE_MASK ((1U << AT_WIFI_AUTH_AUTO) | (1U << AT_WIFI_AUTH_WPA_PSK))
-#elif defined(CONFIG_FHOST) && (CONFIG_FHOST) && !defined(CONFIG_WL80211)
-#define AT_WIFI_STA_AUTHMODE_MASK ((1U << AT_WIFI_AUTH_AUTO) | (1U << AT_WIFI_AUTH_WPA_PSK) | \
-                                  (1U << AT_WIFI_AUTH_WPA2_PSK) | (1U << AT_WIFI_AUTH_WPA3_PSK))
-#else
-#define AT_WIFI_STA_AUTHMODE_MASK (1U << AT_WIFI_AUTH_AUTO)
-#endif
-
-#if defined(CONFIG_FHOST) && (CONFIG_FHOST) && !defined(CONFIG_WL80211)
-#define AT_WIFI_AP_AUTHMODE_MASK                                                             \
-    ((1U << AT_WIFI_ENC_OPEN) | (1U << AT_WIFI_ENC_WPA_PSK) | (1U << AT_WIFI_ENC_WPA2_PSK) | \
-     (1U << AT_WIFI_ENC_WPA_WPA2_PSK) | (1U << AT_WIFI_ENC_WPA3_PSK) | (1U << AT_WIFI_ENC_WPA2_WPA3_PSK))
-#else
-#define AT_WIFI_AP_AUTHMODE_MASK ((1U << AT_WIFI_ENC_OPEN) | (1U << AT_WIFI_ENC_WPA2_PSK))
-#endif
-
-#ifdef CONFIG_WL80211
-#define AT_WIFI_AP_SSID_HIDDEN_MAX 0
-#else
-#define AT_WIFI_AP_SSID_HIDDEN_MAX 1
 #endif
 
 // WiFi Adapter Types - only include needed members
@@ -153,6 +122,7 @@ int at_wifi_mgmr_ap_state_get(void);
 int at_wifi_mgmr_rf_pwr_off(void);
 int at_wifi_mgmr_rf_pwr_on(void);
 
+bool at_wifi_mgmr_sta_authmode_supported(uint8_t authmode);
 int at_wifi_mgmr_sta_connect(const wifi_sta_info *info, const char *key, uint8_t use_dhcp, int timeout_ms);
 
 // WiFi connection management
@@ -168,7 +138,39 @@ int at_wifi_mgmr_sta_wps_pbc_cancel(void);
 int at_wifi_mgmr_sta_scan(const at_wifi_mgmr_scan_params_t *scan_cfg);
 int at_wifi_mgmr_scan_ap_all(void *env, void (*cb)(void *, const at_wifi_mgmr_scan_item_t *));
 
+#ifdef CONFIG_LPAPP
+#define AT_WIFI_TWT_MAX_FLOWS 8
+
+typedef struct at_wifi_twt_flow {
+    uint8_t flow_id;
+    uint8_t flow_type;
+    uint8_t wake_int_exp;
+    uint8_t min_twt_wake_dur;
+    uint16_t wake_int_mantissa;
+} at_wifi_twt_flow_t;
+
+typedef struct at_wifi_coex_status {
+    bool hardware_configured;
+    bool active;
+    bool ps_pta_running;
+    uint8_t effective_runtime;
+    uint8_t band;
+    uint8_t duty_active_ms;
+} at_wifi_coex_status_t;
+
+/* Return the number of active flows, or a negative value if unsupported. */
+int at_wifi_mgmr_sta_twt_status_get(at_wifi_twt_flow_t flows[AT_WIFI_TWT_MAX_FLOWS]);
+int at_wifi_mgmr_sta_twt_teardown(uint8_t neg_type, bool all_twt, uint8_t flow_id);
+
+/* These functions return AT result codes. */
+int at_wifi_mgmr_coex_duty_set(uint8_t active_ms);
+int at_wifi_mgmr_coex_status_get(at_wifi_coex_status_t *status);
+int at_wifi_mgmr_coex_ps_set(bool enable);
+#endif
+
 // WiFi AP management
+void at_wifi_mgmr_ap_config_prepare(wifi_ap_info *info);
+uint16_t at_wifi_mgmr_ap_inactive_time_max(void);
 int at_wifi_mgmr_ap_sta_info_get(at_wifi_mgmr_sta_basic_info_t *sta_info, int index);
 int at_wifi_mgmr_ap_sta_delete(int sta_idx);
 
@@ -202,7 +204,7 @@ int at_wifi_mgmr_ap_start(at_wifi_mgmr_ap_params_t *config);
 int at_wifi_mgmr_ap_bandwidth_max(uint8_t band);
 int at_wifi_mgmr_sta_listen_interval_set(uint8_t listen_interval);
 int at_wifi_mgmr_conf_max_sta(uint8_t max_sta);
-bool at_wifi_mgmr_ap_channel_valid(uint8_t channel);
+bool at_wifi_mgmr_ap_params_supported(uint8_t channel, uint8_t ecn, uint8_t ssid_hidden);
 int at_wifi_mgmr_ap_channel_get(uint8_t *channel);
 int at_wifi_mgmr_sta_channel_get(uint8_t *channel);
 int at_wifi_mgmr_set_mode(uint8_t ap_or_sta, at_wifi_mode_t mode);

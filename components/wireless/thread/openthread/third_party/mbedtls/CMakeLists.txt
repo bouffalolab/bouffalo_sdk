@@ -47,7 +47,10 @@ string(REPLACE "-Wconversion" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
 
 set(MBEDTLS_FATAL_WARNINGS OFF CACHE BOOL "Compiler warnings treated as errors" FORCE)
 
-add_subdirectory(repo)
+if(NOT EXISTS "${OT_MBEDTLS_SOURCE_DIR}/CMakeLists.txt")
+    message(FATAL_ERROR "mbedTLS source tree not found at '${OT_MBEDTLS_SOURCE_DIR}'. Set OT_MBEDTLS_SOURCE_DIR to the mbedTLS source directory.")
+endif()
+add_subdirectory("${OT_MBEDTLS_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/repo")
 
 if(UNIFDEFALL_EXE AND SED_EXE AND UNIFDEF_VERSION VERSION_GREATER_EQUAL 2.10)
     add_custom_command(OUTPUT openthread-mbedtls-config.h
@@ -55,7 +58,7 @@ if(UNIFDEFALL_EXE AND SED_EXE AND UNIFDEF_VERSION VERSION_GREATER_EQUAL 2.10)
             "'-D$<JOIN:$<TARGET_PROPERTY:ot-config,INTERFACE_COMPILE_DEFINITIONS>,';'-D>'"
             "-I$<JOIN:$<TARGET_PROPERTY:ot-config,INTERFACE_INCLUDE_DIRECTORIES>,;-I>"
             "-I$<JOIN:${OT_PUBLIC_INCLUDES},;-I>"
-            "-I${CMAKE_CURRENT_SOURCE_DIR}/repo/include"
+            "-I${OT_MBEDTLS_SOURCE_DIR}/include"
             "${CMAKE_CURRENT_SOURCE_DIR}/mbedtls-config.h" |
             ${SED_EXE} '/openthread-core-config\.h/d' >
             openthread-mbedtls-config.h
@@ -77,7 +80,7 @@ endif()
 target_include_directories(ot-config SYSTEM
     INTERFACE
         ${CMAKE_CURRENT_BINARY_DIR}
-        ${CMAKE_CURRENT_SOURCE_DIR}/repo/include)
+        ${OT_MBEDTLS_SOURCE_DIR}/include)
 
 target_compile_definitions(mbedtls
     PUBLIC
@@ -87,7 +90,7 @@ target_compile_definitions(mbedtls
 )
 target_include_directories(mbedtls
     PUBLIC
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/repo/include>
+        $<BUILD_INTERFACE:${OT_MBEDTLS_SOURCE_DIR}/include>
     PRIVATE
         ${OT_PUBLIC_INCLUDES}
         $<TARGET_PROPERTY:ot-config,INTERFACE_INCLUDE_DIRECTORIES>
@@ -101,7 +104,7 @@ target_compile_definitions(mbedx509
 )
 target_include_directories(mbedx509
     PUBLIC
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/repo/include>
+        $<BUILD_INTERFACE:${OT_MBEDTLS_SOURCE_DIR}/include>
     PRIVATE
         ${OT_PUBLIC_INCLUDES}
         $<TARGET_PROPERTY:ot-config,INTERFACE_INCLUDE_DIRECTORIES>
@@ -115,7 +118,7 @@ target_compile_definitions(mbedcrypto
 )
 target_include_directories(mbedcrypto
     PUBLIC
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/repo/include>
+        $<BUILD_INTERFACE:${OT_MBEDTLS_SOURCE_DIR}/include>
     PRIVATE
         ${OT_PUBLIC_INCLUDES}
         $<TARGET_PROPERTY:ot-config,INTERFACE_INCLUDE_DIRECTORIES>

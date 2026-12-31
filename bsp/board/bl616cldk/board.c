@@ -20,6 +20,7 @@
 #include "bflb_efuse.h"
 #include "board.h"
 #include "bflb_build_info.h"
+#include "bl616cl_common.h"
 #include "bl616cl_tzc_sec.h"
 #include "bl616cl_pm.h"
 
@@ -368,6 +369,8 @@ static void console_init()
 #ifdef CONFIG_LPAPP
 void board_recovery(void)
 {
+    System_EM_Init();
+
 #ifdef CONF_PSRAM_RESTORE
     board_psram_x8_init();
 #endif
@@ -685,7 +688,90 @@ __attribute__((weak)) uint32_t get_fattime(void)
 #endif
 
 #ifdef CONFIG_SHELL
+#include <stdlib.h>
 #include "shell.h"
+#include "bl616cl_hbn.h"
+
+#define HBN_WDT_CLOCK_HZ 32768UL
+
+static void wdt_cmd(int argc, char **argv)
+{
+    const unsigned long max_timeout_ms = UINT16_MAX * 1000UL / HBN_WDT_CLOCK_HZ;
+    char *end;
+    unsigned long timeout_ms;
+    uint16_t timeout_ticks;
+    uintptr_t irq_state;
+
+    if (argc == 2 && strcmp(argv[1], "feed") == 0) {
+        irq_state = bflb_irq_save();
+        bool enabled = BL_IS_REG_BIT_SET(BL_RD_REG(HBN_BASE, HBN_WMER), HBN_WE);
+        if (enabled) {
+            HBN_Wdg_Reset_Countervalue();
+        }
+        bflb_irq_restore(irq_state);
+        printf("HBN WDT %s\r\n", enabled ? "fed" : "is disabled");
+        return;
+    }
+
+    if (argc != 3 || strcmp(argv[1], "enable") != 0) {
+        printf("Usage: wdt enable <timeout_ms> | wdt feed\r\n");
+        return;
+    }
+
+    timeout_ms = strtoul(argv[2], &end, 10);
+    if (argv[2][0] < '0' || argv[2][0] > '9' || *end != '\0' || timeout_ms == 0 || timeout_ms > max_timeout_ms) {
+        printf("HBN WDT timeout must be 1-%lu ms\r\n", max_timeout_ms);
+        return;
+    }
+
+    timeout_ticks = (timeout_ms * HBN_WDT_CLOCK_HZ + 999) / 1000;
+    irq_state = bflb_irq_save();
+    HBN_Wdg_Init(HBN_WDG_MODE_RESET, timeout_ticks);
+    HBN_Wdg_Start();
+    bflb_irq_restore(irq_state);
+    printf("HBN WDT enabled, nominal timeout %lu ms\r\n", timeout_ms);
+}
+SHELL_CMD_EXPORT_ALIAS(wdt_cmd, wdt, enable or feed the HBN watchdog);
+
+static void reopen_bootrom_log_cmd(int argc, char **argv)
+{
+    const uint32_t efuse_offset = 0x74;
+    const uint32_t log_mask = 1U << 0;
+    struct bflb_device_s *dev = bflb_device_get_by_name("ef_ctrl");
+    uint32_t value = 0;
+    uintptr_t irq_state;
+
+    if (dev == NULL) {
+        printf("Cannot access the eFuse controller.\r\n");
+        return;
+    }
+    printf("WARNING: Enabling BootROM UART log permanently programs eFuse and is IRREVERSIBLE.\r\n");
+    if (argc != 2 || strcmp(argv[1], "--force") != 0) {
+        printf("Usage: reopen_bootrom_log --force\r\n");
+        return;
+    }
+
+    /* Protect the read/modify/write and verification sequence from local interrupts. */
+    irq_state = bflb_irq_save();
+    bflb_ef_ctrl_read_direct(dev, efuse_offset, &value, 1, 1);
+    if (value & log_mask) {
+        bflb_irq_restore(irq_state);
+        printf("BootROM UART log is already enabled; nothing programmed.\r\n");
+        return;
+    }
+
+    value |= log_mask;
+    bflb_ef_ctrl_write_direct(dev, efuse_offset, &value, 1, 1);
+    bflb_ef_ctrl_read_direct(dev, efuse_offset, &value, 1, 1);
+    bflb_irq_restore(irq_state);
+
+    if (!(value & log_mask)) {
+        printf("ERROR: eFuse readback verification failed.\r\n");
+        return;
+    }
+    printf("BootROM UART log enabled and verified. Reset to take effect.\r\n");
+}
+SHELL_CMD_EXPORT_ALIAS(reopen_bootrom_log_cmd, reopen_bootrom_log, permanently enable BootROM UART log);
 
 static void show_sys_version_cmd(int argc, char **argv)
 {

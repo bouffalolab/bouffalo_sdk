@@ -252,6 +252,14 @@ apply_relocation(AOTModule *module,
                  uint64 reloc_offset, int64 reloc_addend,
                  uint32 reloc_type, void *symbol_addr, int32 symbol_index,
                  char *error_buf, uint32 error_buf_size);
+
+#if defined(__riscv)
+void
+aot_reloc_reset_cache(void);
+#define AOT_RELOC_RESET_CACHE() aot_reloc_reset_cache()
+#else
+#define AOT_RELOC_RESET_CACHE() ((void)0)
+#endif
 /* clang-format off */
 
 #ifdef __cplusplus

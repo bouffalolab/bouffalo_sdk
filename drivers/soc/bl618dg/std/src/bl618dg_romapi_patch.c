@@ -44,15 +44,9 @@
 
 #define  PSRAM_X8_CTRL_WAIT_TIMEOUT 1000
 
-#if defined(CPU_MODEL_A0)
-#define EFUSE_TRIM_PSRAM_OFFSET      0xB4
-#define EFUSE_TRIM_LDO_RC32M_OFFSET  0xB8
-#define EFUSE_TRIM_XTAL_OFFSET       0xBC
-#else
 #define EFUSE_TRIM_PSRAM_OFFSET      0x1F0
 #define EFUSE_TRIM_LDO_RC32M_OFFSET  0x1F4
 #define EFUSE_TRIM_XTAL_OFFSET       0x1F8
-#endif
 
 const GLB_CPUPLL_CFG_BASIC_Type ATTR_CLOCK_CONST_SECTION cpupllBasicCfg_24M_26M = {
     .refdivRatio = 2,  /*!< refclk divide ratio, Fref=Fxtal/cpupll_refclk_div_ratio */
@@ -110,21 +104,15 @@ const GLB_CPUPLL_CFG_BASIC_Type ATTR_CLOCK_CONST_SECTION cpupllBasicCfg_32M_40M_
     .lfAlphaBase = 1,  /*!< change the alpha by 2^alpha_base_sel, could be 0, 1 */
     .lfAlphaExp = 2,   /*!< change the alpha by 2^(2*alpha_exp_sel),could be 0, 1, 2, 3, 4, 5 */
     .lfAlphaFast = 3,  /*!< in fast lock state, alpha can be enlarge by 2^(alpha_fast_sel), could be 0, 1, 2, 3 */
-#if defined(CPU_MODEL_A0)
-    .lfBetaBase = 0,   /*!< could be 0.5, 0.625, 0.75, 0.875 */
-#else
     .lfBetaBase = 3,   /*!< could be 0.5, 0.625, 0.75, 0.875 */
-#endif
     .lfBetaExp = 2,    /*!< change the beta by 2^beta_exp_sel, could be 0, 1, 2, 3, 4, 5 */
     .lfBetaFast = 1,   /*!< in fast lock state, could be 0, 1, enlarge beta by 2^beta_exp_sel */
     .spdGain = 2,      /*!< 0,1,2,3 for 2/2^6, 3/2^6, 4/2^6, 5/2^6, it is the TDC gain */
     .lmsExtEn = 0,     /*!< 1'b1 enable external lms coe, and disable lms block */
     .lmsExtValue = 35, /*!< tt50 = 0.68 */
-#if !defined(CPU_MODEL_A0)
     .momUpdatePeriod = 3,
     .coarseGain = 3,
     .resv0_5_4 = 1,
-#endif
 };
 
 const GLB_CPUPLL_CFG_BASIC_Type ATTR_CLOCK_CONST_SECTION cpupll320MCfg_32M_40M_52M = {
@@ -135,31 +123,21 @@ const GLB_CPUPLL_CFG_BASIC_Type ATTR_CLOCK_CONST_SECTION cpupll320MCfg_32M_40M_5
     .lfAlphaBase = 1,  /*!< change the alpha by 2^alpha_base_sel, could be 0, 1 */
     .lfAlphaExp = 2,   /*!< change the alpha by 2^(2*alpha_exp_sel),could be 0, 1, 2, 3, 4, 5 */
     .lfAlphaFast = 3,  /*!< in fast lock state, alpha can be enlarge by 2^(alpha_fast_sel), could be 0, 1, 2, 3 */
-#if defined(CPU_MODEL_A0)
-    .lfBetaBase = 0,   /*!< could be 0.5, 0.625, 0.75, 0.875 */
-#else
     .lfBetaBase = 3,   /*!< could be 0.5, 0.625, 0.75, 0.875 */
-#endif
     .lfBetaExp = 2,    /*!< change the beta by 2^beta_exp_sel, could be 0, 1, 2, 3, 4, 5 */
     .lfBetaFast = 1,   /*!< in fast lock state, could be 0, 1, enlarge beta by 2^beta_exp_sel */
     .spdGain = 2,      /*!< 0,1,2,3 for 2/2^6, 3/2^6, 4/2^6, 5/2^6, it is the TDC gain */
     .lmsExtEn = 0,     /*!< 1'b1 enable external lms coe, and disable lms block */
     .lmsExtValue = 35, /*!< tt50 = 0.68 */
-#if !defined(CPU_MODEL_A0)
     .momUpdatePeriod = 3,
     .coarseGain = 3,
     .resv0_5_4 = 1,
-#endif
 };
 
 const GLB_CPUPLL_CFG_BASIC_Type ATTR_CLOCK_CONST_SECTION cpupll640MCfg_32M_40M_52M = {
     .refdivRatio = 4,  /*!< refclk divide ratio, Fref=Fxtal/cpupll_refclk_div_ratio */
     .vcoSpeed = 7,     /*!< 1:640MHz */
-#if defined(CPU_MODEL_A0)
-    .vcoIdacExtra = 2, /*!< cpupll_resv0 */
-#else
     .vcoIdacExtra = 0, /*!< cpupll_resv0 */
-#endif
     .dtcRSel = 1,      /*!< dtc resolution select, 0: 52p~91p, 1:65p~113p, 2:74p~129p, 3: 102p~180p */
     .lfAlphaBase = 0,  /*!< change the alpha by 2^alpha_base_sel, could be 0, 1 */
     .lfAlphaExp = 3,   /*!< change the alpha by 2^(2*alpha_exp_sel),could be 0, 1, 2, 3, 4, 5 */
@@ -170,11 +148,9 @@ const GLB_CPUPLL_CFG_BASIC_Type ATTR_CLOCK_CONST_SECTION cpupll640MCfg_32M_40M_5
     .spdGain = 2,      /*!< 0,1,2,3 for 2/2^6, 3/2^6, 4/2^6, 5/2^6, it is the TDC gain */
     .lmsExtEn = 0,     /*!< 1'b1 enable external lms coe, and disable lms block */
     .lmsExtValue = 40, /*!< tt50 = 0.68 */
-#if !defined(CPU_MODEL_A0)
     .momUpdatePeriod = 3,
     .coarseGain = 3,
     .resv0_5_4 = 1,
-#endif
 };
 
 const GLB_CPUPLL_Cfg_Type ATTR_CLOCK_CONST_SECTION cpupllCfg_638p976M[GLB_XTAL_MAX] = {
@@ -195,6 +171,16 @@ const GLB_CPUPLL_Cfg_Type ATTR_CLOCK_CONST_SECTION cpupllCfg_640M[GLB_XTAL_MAX] 
     { &cpupll640MCfg_32M_40M_52M, 0x20000 }, /*!< XTAL is 40M */
     { &cpupll640MCfg_24M_26M, 0x189D8 },     /*!< XTAL is 26M */
     { &cpupll640MCfg_32M_40M_52M, 0x28000 }, /*!< XTAL is RC32M */
+};
+
+const GLB_CPUPLL_Cfg_Type ATTR_CLOCK_CONST_SECTION cpupllCfg_645p12M[GLB_XTAL_MAX] = {
+    { NULL, 0x0 },                           /*!< XTAL is None */
+    { &cpupll640MCfg_24M_26M, 0x1AE14 },     /*!< XTAL is 24M */
+    { &cpupll640MCfg_32M_40M_52M, 0x2851E }, /*!< XTAL is 32M */
+    { &cpupll640MCfg_32M_40M_52M, 0x18CFF }, /*!< XTAL is 52M */
+    { &cpupll640MCfg_32M_40M_52M, 0x20418 }, /*!< XTAL is 40M */
+    { &cpupll640MCfg_24M_26M, 0x18CFF },     /*!< XTAL is 26M */
+    { &cpupll640MCfg_32M_40M_52M, 0x2851E }, /*!< XTAL is RC32M */
 };
 
 const GLB_CPUPLL_Cfg_Type ATTR_CLOCK_CONST_SECTION cpupllCfg_480M[GLB_XTAL_MAX] = {
@@ -265,7 +251,9 @@ const GLB_DSIPLL_Cfg_Type ATTR_CLOCK_CONST_SECTION dsipllCfg_1400M[GLB_XTAL_MAX]
     { &dsipll1400MCfg_32M_40M_52M, 0x57800 }, /*!< XTAL is RC32M */
 };
 
-static void PSram_Ctrl_Request(PSRAM_ID_Type PSRAM_ID)
+static void PSram_Ctrl_Release(PSRAM_ID_Type PSRAM_ID);
+
+static BL_Err_Type PSram_Ctrl_Request(PSRAM_ID_Type PSRAM_ID)
 {
     uint32_t tmpVal = 0;
     uint32_t psram_base = PSRAM_CTRL_BASE + (0x1000 * PSRAM_ID);
@@ -278,9 +266,12 @@ static void PSram_Ctrl_Request(PSRAM_ID_Type PSRAM_ID)
     do {
         tmpVal = BL_RD_REG(psram_base, PSRAM_CONFIGURE);
         if (time_out++ > PSRAM_X8_CTRL_WAIT_TIMEOUT) {
-            break;
+            PSram_Ctrl_Release(PSRAM_ID);
+            return TIMEOUT;
         }
     } while (!BL_IS_REG_BIT_SET(tmpVal, PSRAM_REG_CONFIG_GNT));
+
+    return SUCCESS;
 }
 
 static void PSram_Ctrl_Release(PSRAM_ID_Type PSRAM_ID)
@@ -293,6 +284,252 @@ static void PSram_Ctrl_Release(PSRAM_ID_Type PSRAM_ID)
     BL_WR_REG(psram_base, PSRAM_CONFIGURE, tmpVal);
 }
 
+/****************************************************************************/ /**
+ * @brief  Read register for winbond PSRAM
+ *
+ * @param  PSRAM_ID: PSRAM ID
+ * @param  reg_addr: PSRAM Register ID CR0 or CR1
+ * @param  regVal: read Reister value
+ *
+ * @return SUCCESS or TIMEOUT
+ *
+*******************************************************************************/
+BL_Err_Type PSram_Ctrl_Winbond_Read_Reg(PSRAM_ID_Type PSRAM_ID, PSRAM_Ctrl_Winbond_Cfg_Reg_Type reg_addr, uint16_t *regVal)
+{
+    uint32_t tmpVal = 0;
+    uint32_t psram_base = PSRAM_CTRL_BASE + (0x1000 * PSRAM_ID);
+    uint32_t time_out = 0;
+
+    CHECK_PARAM(IS_PSRAM_CTRL_WINBOND_CFG_REG_TYPE(reg_addr));
+    CHECK_PARAM(IS_PSRAM_ID_TYPE(PSRAM_ID));
+
+    if (PSram_Ctrl_Request(PSRAM_ID) != SUCCESS) {
+        return TIMEOUT;
+    }
+
+    //configure pSRAM register,select reg_addr CR0 or CR1
+    tmpVal = BL_RD_REG(psram_base, PSRAM_CONFIGURE);
+    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, PSRAM_REG_WB_REG_SEL, reg_addr);
+    BL_WR_REG(psram_base, PSRAM_CONFIGURE, tmpVal);
+
+    //start psram configure
+    tmpVal = BL_RD_REG(psram_base, PSRAM_CONFIGURE);
+    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, PSRAM_REG_CONFIG_R_PUSLE, 1);
+    BL_WR_REG(psram_base, PSRAM_CONFIGURE, tmpVal);
+
+    //waiting confiure complete
+    do {
+        tmpVal = BL_RD_REG(psram_base, PSRAM_CONFIGURE);
+        if (time_out++ > PSRAM_X8_CTRL_WAIT_TIMEOUT) {
+            PSram_Ctrl_Release(PSRAM_ID);
+            return TIMEOUT;
+        }
+    } while (!BL_IS_REG_BIT_SET(tmpVal, PSRAM_STS_CONFIG_R_DONE));
+
+    //read reg data form sts_config_read
+    tmpVal = BL_RD_REG(psram_base, PSRAM_MANUAL_CONTROL);
+    *regVal = (uint16_t)(tmpVal >> 16);
+
+    PSram_Ctrl_Release(PSRAM_ID);
+
+    return SUCCESS;
+}
+
+/****************************************************************************/ /**
+ * @brief  write register for winbond PSRAM
+ *
+ * @param  PSRAM_ID: PSRAM ID
+ * @param  reg_addr: PSRAM Register ID CR0 or CR1
+ * @param  reg_cfg: winbond configuration
+ *
+ * @return SUCCESS or TIMEOUT
+ *
+*******************************************************************************/
+BL_Err_Type PSram_Ctrl_Winbond_Write_Reg(PSRAM_ID_Type PSRAM_ID, PSRAM_Ctrl_Winbond_Cfg_Reg_Type reg_addr, PSRAM_Winbond_Cfg_Type *reg_cfg)
+{
+    uint32_t tmpVal = 0;
+    uint32_t psram_base = PSRAM_CTRL_BASE + (0x1000 * PSRAM_ID);
+    PSRAM_Ctrl_Size_Type psramDensity;
+    uint32_t time_out = 0;
+
+    CHECK_PARAM(NULL != reg_cfg);
+    CHECK_PARAM(IS_PSRAM_CTRL_WINBOND_CFG_REG_TYPE(reg_addr));
+    CHECK_PARAM(IS_PSRAM_ID_TYPE(PSRAM_ID));
+
+    if (PSram_Ctrl_Request(PSRAM_ID) != SUCCESS) {
+        return TIMEOUT;
+    }
+
+    //configure Winbond register
+    tmpVal = BL_RD_REG(psram_base, PSRAM_WINBOND_PSRAM_CONFIGURE);
+
+    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, PSRAM_REG_WB_LATENCY, reg_cfg->latency);
+    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, PSRAM_REG_WB_DRIVE_ST, reg_cfg->driveStrength);
+    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, PSRAM_REG_WB_HYBRID_EN, reg_cfg->burstType);
+
+    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, PSRAM_REG_WB_BURST_LENGTH, reg_cfg->burstLen);
+    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, PSRAM_REG_WB_FIX_LATENCY, reg_cfg->fixedLatency);
+
+    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, PSRAM_REG_WB_DPD_DIS, reg_cfg->disDeepPowerDownMode);
+
+    psramDensity = BL_GET_REG_BITS_VAL(BL_RD_REG(psram_base, PSRAM_MANUAL_CONTROL2), PSRAM_REG_ADDR_MASK);
+
+    if (psramDensity == PSRAM_SIZE_4MB) {
+        tmpVal = BL_SET_REG_BITS_VAL(tmpVal, PSRAM_REG_WB_PASR, reg_cfg->PASR);
+    } else {
+        tmpVal = BL_SET_REG_BITS_VAL(tmpVal, PSRAM_REG_WB_PASR, reg_cfg->PASR << 2);
+    }
+
+    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, PSRAM_REG_WB_HYBRID_SLP, reg_cfg->hybridSleepMode);
+
+    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, PSRAM_REG_WB_IPD, reg_cfg->inputPowerDownMode);
+    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, PSRAM_REG_WB_MCLK_TYPE, reg_cfg->clockType);
+    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, PSRAM_REG_WB_LINEAR_DIS, reg_cfg->linear_dis);
+    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, PSRAM_REG_WB_SW_RST, reg_cfg->rst);
+
+    BL_WR_REG(psram_base, PSRAM_WINBOND_PSRAM_CONFIGURE, tmpVal);
+
+    //configure pSRAM register,select reg_addr CR0 or CR1
+    tmpVal = BL_RD_REG(psram_base, PSRAM_CONFIGURE);
+    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, PSRAM_REG_WB_REG_SEL, reg_addr);
+    BL_WR_REG(psram_base, PSRAM_CONFIGURE, tmpVal);
+
+    //start psram configure
+    tmpVal = BL_RD_REG(psram_base, PSRAM_CONFIGURE);
+    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, PSRAM_REG_CONFIG_W_PUSLE, 1);
+    BL_WR_REG(psram_base, PSRAM_CONFIGURE, tmpVal);
+
+    //waiting confiure complete
+    do {
+        tmpVal = BL_RD_REG(psram_base, PSRAM_CONFIGURE);
+        if (time_out++ > PSRAM_X8_CTRL_WAIT_TIMEOUT) {
+            PSram_Ctrl_Release(PSRAM_ID);
+            return TIMEOUT;
+        }
+    } while (!BL_IS_REG_BIT_SET(tmpVal, PSRAM_STS_CONFIG_W_DONE));
+
+    PSram_Ctrl_Release(PSRAM_ID);
+
+    return SUCCESS;
+}
+
+/****************************************************************************/ /**
+ * @brief  Read register for APmemory PSRAM
+ *
+ * @param  PSRAM_ID: PSRAM ID
+ * @param  reg_addr: PSRAM Register ID CR0 or CR1
+ * @param  regVal: read Reister value
+ *
+ * @return SUCCESS or TIMEOUT
+ *
+*******************************************************************************/
+BL_Err_Type PSram_Ctrl_ApMem_Read_Reg(PSRAM_ID_Type PSRAM_ID, PSRAM_Ctrl_ApMem_Cfg_Reg_Type reg_addr, uint16_t *regVal)
+{
+    uint32_t tmpVal = 0;
+    uint32_t psram_base = PSRAM_CTRL_BASE + (0x1000 * PSRAM_ID);
+    uint32_t time_out = 0;
+
+    CHECK_PARAM(IS_PSRAM_CTRL_APMEM_CFG_REG_TYPE(reg_addr));
+    CHECK_PARAM(IS_PSRAM_ID_TYPE(PSRAM_ID));
+
+    if (PSram_Ctrl_Request(PSRAM_ID) != SUCCESS) {
+        return TIMEOUT;
+    }
+
+    //configure pSRAM register,select reg_addr CR0 or CR1
+    tmpVal = BL_RD_REG(psram_base, PSRAM_CONFIGURE);
+    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, PSRAM_REG_WB_REG_SEL, reg_addr);
+    BL_WR_REG(psram_base, PSRAM_CONFIGURE, tmpVal);
+
+    //start psram configure
+    tmpVal = BL_RD_REG(psram_base, PSRAM_CONFIGURE);
+    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, PSRAM_REG_CONFIG_R_PUSLE, 1);
+    BL_WR_REG(psram_base, PSRAM_CONFIGURE, tmpVal);
+
+    //waiting confiure complete
+    do {
+        tmpVal = BL_RD_REG(psram_base, PSRAM_CONFIGURE);
+        if (time_out++ > PSRAM_X8_CTRL_WAIT_TIMEOUT) {
+            PSram_Ctrl_Release(PSRAM_ID);
+            return TIMEOUT;
+        }
+    } while (!BL_IS_REG_BIT_SET(tmpVal, PSRAM_STS_CONFIG_R_DONE));
+
+    //read reg data form sts_config_read
+    tmpVal = BL_RD_REG(psram_base, PSRAM_MANUAL_CONTROL);
+    *regVal = (uint16_t)(tmpVal >> 16);
+
+    PSram_Ctrl_Release(PSRAM_ID);
+
+    return SUCCESS;
+}
+
+/****************************************************************************/ /**
+ * @brief  write register for Apmemory PSRAM
+ *
+ * @param  PSRAM_ID: PSRAM ID
+ * @param  reg_addr: PSRAM Register ID
+ * @param  reg_cfg: winbond configuration
+ *
+ * @return SUCCESS or TIMEOUT
+ *
+*******************************************************************************/
+BL_Err_Type PSram_Ctrl_ApMem_Write_Reg(PSRAM_ID_Type PSRAM_ID, PSRAM_Ctrl_ApMem_Cfg_Reg_Type reg_addr, PSRAM_APMemory_Cfg_Type *reg_cfg)
+{
+    uint32_t tmpVal = 0;
+    uint32_t psram_base = PSRAM_CTRL_BASE + (0x1000 * PSRAM_ID);
+    uint32_t time_out = 0;
+
+    CHECK_PARAM(NULL != reg_cfg);
+    CHECK_PARAM(IS_PSRAM_CTRL_APMEM_CFG_REG_TYPE(reg_addr));
+    CHECK_PARAM(IS_PSRAM_ID_TYPE(PSRAM_ID));
+
+    if (PSram_Ctrl_Request(PSRAM_ID) != SUCCESS) {
+        return TIMEOUT;
+    }
+
+    //configure Winbond register
+    tmpVal = BL_RD_REG(psram_base, PSRAM_APMEMORY_PSRAM_CONFIGURE);
+
+    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, PSRAM_REG_AP_R_LATENCY_TYPE, reg_cfg->fixedLatency);
+    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, PSRAM_REG_AP_R_LATENCY_CODE, reg_cfg->readLatency);
+    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, PSRAM_REG_AP_RF, reg_cfg->refreshFreq);
+    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, PSRAM_REG_AP_DRIVE_ST, reg_cfg->driveStrength);
+    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, PSRAM_REG_AP_W_LATENCY_CODE, reg_cfg->writeLatency);
+    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, PSRAM_REG_AP_PASR, reg_cfg->PASR);
+    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, PSRAM_REG_AP_SLEEP, reg_cfg->halfSleepModeEnable);
+    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, PSRAM_REG_AP_DPD, reg_cfg->deepPowerDownModeEnable);
+    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, PSRAM_REG_AP_RBX, reg_cfg->crossBoundaryEnable);
+    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, PSRAM_REG_AP_BURST_TYPE, reg_cfg->burstType);
+    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, PSRAM_REG_AP_BURST_LENGTH, reg_cfg->burstLen);
+
+    BL_WR_REG(psram_base, PSRAM_APMEMORY_PSRAM_CONFIGURE, tmpVal);
+
+    //configure pSRAM register,select reg_addr CR0 or CR1
+    tmpVal = BL_RD_REG(psram_base, PSRAM_CONFIGURE);
+    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, PSRAM_REG_WB_REG_SEL, reg_addr);
+    BL_WR_REG(psram_base, PSRAM_CONFIGURE, tmpVal);
+
+    //start psram configure
+    tmpVal = BL_RD_REG(psram_base, PSRAM_CONFIGURE);
+    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, PSRAM_REG_CONFIG_W_PUSLE, 1);
+    BL_WR_REG(psram_base, PSRAM_CONFIGURE, tmpVal);
+
+    //waiting confiure complete
+    do {
+        tmpVal = BL_RD_REG(psram_base, PSRAM_CONFIGURE);
+        if (time_out++ > PSRAM_X8_CTRL_WAIT_TIMEOUT) {
+            PSram_Ctrl_Release(PSRAM_ID);
+            return TIMEOUT;
+        }
+    } while (!BL_IS_REG_BIT_SET(tmpVal, PSRAM_STS_CONFIG_W_DONE));
+
+    PSram_Ctrl_Release(PSRAM_ID);
+
+    return SUCCESS;
+}
+
+
 BL_Err_Type PSram_Ctrl_Winbond_Hybrid_Sleep_Set(PSRAM_ID_Type PSRAM_ID, PSRAM_Hybrid_Sleep_Mode sleepMode)
 {
     uint32_t tmpVal = 0;
@@ -302,7 +539,9 @@ BL_Err_Type PSram_Ctrl_Winbond_Hybrid_Sleep_Set(PSRAM_ID_Type PSRAM_ID, PSRAM_Hy
     CHECK_PARAM(IS_PSRAM_ID_TYPE(PSRAM_ID));
     CHECK_PARAM(IS_PSRAM_HYBRID_SLEEP_MODE(sleepMode));
 
-    PSram_Ctrl_Request(PSRAM_ID);
+    if (PSram_Ctrl_Request(PSRAM_ID) != SUCCESS) {
+        return TIMEOUT;
+    }
 
     tmpVal = BL_RD_REG(psram_base, PSRAM_WINBOND_PSRAM_CONFIGURE);
     tmpVal = BL_SET_REG_BITS_VAL(tmpVal, PSRAM_REG_WB_HYBRID_SLP, sleepMode);
@@ -525,9 +764,6 @@ BL_Err_Type ATTR_TCM_SECTION AON_Ctrl_Ldo18_Aon_Mode_by_HW(uint8_t enable)
     uint32_t tmpVal;
 
     tmpVal = BL_RD_REG(AON_BASE, AON_LP_EN_HW);
-#if defined(CPU_MODEL_A0)
-    tmpVal ^= (0x7 << 4);
-#endif
     if (enable == ENABLE) {
         tmpVal = BL_SET_REG_BIT(tmpVal, AON_LDO18AON_LP_EN_AON_CTRL_HW);
     } else {
@@ -544,9 +780,6 @@ BL_Err_Type ATTR_TCM_SECTION AON_Ctrl_Dcdc_Sys_Mode_by_HW(uint8_t enable)
     uint32_t tmpVal;
 
     tmpVal = BL_RD_REG(AON_BASE, AON_LP_EN_HW);
-#if defined(CPU_MODEL_A0)
-    tmpVal ^= (0x7 << 4);
-#endif
     if (enable == ENABLE) {
         tmpVal = BL_SET_REG_BIT(tmpVal, AON_DCDC12_LP_EN_AON_CTRL_HW);
     } else {
@@ -563,9 +796,6 @@ BL_Err_Type ATTR_TCM_SECTION AON_Ctrl_Ldo_Soc_Mode_by_HW(uint8_t enable)
     uint32_t tmpVal;
 
     tmpVal = BL_RD_REG(AON_BASE, AON_LP_EN_HW);
-#if defined(CPU_MODEL_A0)
-    tmpVal ^= (0x7 << 4);
-#endif
     if (enable == ENABLE) {
         tmpVal = BL_SET_REG_BIT(tmpVal, AON_LDO09SOC_LP_EN_AON_CTRL_HW);
     } else {
@@ -584,9 +814,6 @@ BL_Err_Type ATTR_TCM_SECTION AON_Set_Ldo18_Aon_Mode(uint8_t mode)
     CHECK_PARAM(IS_AON_LDO18_AON_MODE_TYPE(mode));
 
     tmpVal = BL_RD_REG(AON_BASE, AON_LP_EN_HW);
-#if defined(CPU_MODEL_A0)
-    tmpVal ^= (0x7 << 4);
-#endif
 
     tmpVal = BL_CLR_REG_BIT(tmpVal, AON_LDO18AON_LP_EN_AON_CTRL_HW);
     tmpVal = BL_SET_REG_BITS_VAL(tmpVal, AON_LDO18AON_LP_EN_AON, mode);
@@ -603,9 +830,6 @@ BL_Err_Type ATTR_TCM_SECTION AON_Set_Dcdc_Sys_Mode(uint8_t mode)
     CHECK_PARAM(IS_AON_DCDC_SYS_MODE_TYPE(mode));
 
     tmpVal = BL_RD_REG(AON_BASE, AON_LP_EN_HW);
-#if defined(CPU_MODEL_A0)
-    tmpVal ^= (0x7 << 4);
-#endif
 
     tmpVal = BL_CLR_REG_BIT(tmpVal, AON_DCDC12_LP_EN_AON_CTRL_HW);
     tmpVal = BL_SET_REG_BITS_VAL(tmpVal, AON_DCDC12_LP_EN_AON, mode);
@@ -622,9 +846,6 @@ BL_Err_Type ATTR_TCM_SECTION AON_Set_Ldo_Soc_Mode(uint8_t mode)
     CHECK_PARAM(IS_AON_LDO_SOC_MODE_TYPE(mode));
 
     tmpVal = BL_RD_REG(AON_BASE, AON_LP_EN_HW);
-#if defined(CPU_MODEL_A0)
-    tmpVal ^= (0x7 << 4);
-#endif
 
     tmpVal = BL_CLR_REG_BIT(tmpVal, AON_LDO09SOC_LP_EN_AON_CTRL_HW);
     tmpVal = BL_SET_REG_BITS_VAL(tmpVal, AON_LDO09SOC_LP_EN_AON, mode);
@@ -1861,14 +2082,8 @@ void ATTR_TCM_SECTION ASM_Delay_Us(uint32_t core, uint32_t cnt, uint32_t loopT)
         "nop\n\t"
         ".align 4\n\t"
         "1  :\n"
-#if defined(CPU_MODEL_A0)
-        "beq      a5,a4,2f\n\t"
-        "addi     a5,a5,0x1\n\t"
-        "j        1b\n\t"
-#else
         "addi     a5,a5,0x1\n\t"
         "bne      a5,a4,1b\n\t"
-#endif
         "nop\n\t"
         "nop\n\t"
         "2   :\n\t"
@@ -1892,11 +2107,7 @@ __WEAK
 void ATTR_TCM_SECTION arch_delay_us(uint32_t cnt)
 {
     uint32_t coreFreq;
-#if defined(CPU_MODEL_A0)
-    uint32_t loopTick = 3;
-#else
     uint32_t loopTick = 1;
-#endif
 #if defined(__riscv_xthead) || defined(__riscv_xtheadc)
 #if ((__ICACHE_PRESENT == 1U) && (__DCACHE_PRESENT == 1U))
     uint32_t iCacheEn;
@@ -1907,17 +2118,6 @@ void ATTR_TCM_SECTION arch_delay_us(uint32_t cnt)
     iCacheEn = (__get_MHCR() & CACHE_MHCR_IE_Msk) >> CACHE_MHCR_IE_Pos;
     dCacheEn = (__get_MHCR() & CACHE_MHCR_DE_Msk) >> CACHE_MHCR_DE_Pos;
 
-#if defined(CPU_MODEL_A0)
-    if (iCacheEn && dCacheEn) {
-        loopTick = 3;
-    } else if (iCacheEn && !dCacheEn) {
-        loopTick = 4;
-    } else if (!iCacheEn && !dCacheEn) {
-        loopTick = 24;
-    } else {
-        /* not recommend */
-    }
-#else
     if (iCacheEn && dCacheEn) {
         loopTick = 1;
     } else if (iCacheEn && !dCacheEn) {
@@ -1927,7 +2127,6 @@ void ATTR_TCM_SECTION arch_delay_us(uint32_t cnt)
     } else {
         /* not recommend */
     }
-#endif
 #endif
 #endif
 
@@ -2075,6 +2274,67 @@ BL_Err_Type ATTR_CLOCK_SECTION GLB_Config_CPUPLL_To_638P976M_By_Sdmin(void)
 }
 
 /****************************************************************************/ /**
+ * @brief  GLB set CPUPLL to 645.12M
+ *
+ * @param  None
+ *
+ * @return SUCCESS or ERROR
+ *
+*******************************************************************************/
+BL_Err_Type ATTR_CLOCK_SECTION GLB_Config_CPUPLL_To_645P12M_By_Sdmin(void)
+{
+    uint32_t tmpVal, sdmin;
+    uint8_t xtalType;
+
+    if (HBN_Get_Xtal_Type(&xtalType) == SUCCESS) {
+        switch (xtalType) {
+            case GLB_XTAL_24M:
+                sdmin = 0x1AE14;
+                break;
+            case GLB_XTAL_32M:
+                sdmin = 0x2851E;
+                break;
+            case GLB_XTAL_52M:
+                sdmin = 0x18CFF;
+                break;
+            case GLB_XTAL_40M:
+                sdmin = 0x20418;
+                break;
+            case GLB_XTAL_26M:
+                sdmin = 0x18CFF;
+                break;
+            case GLB_XTAL_RC32M:
+                sdmin = 0x2851E;
+                break;
+            default:
+                sdmin = 0x20418;
+                break;
+        }
+    } else {
+        sdmin = 0x20418;
+    }
+
+    /* set cpupll_sdmin */
+    tmpVal = BL_RD_WORD(CCI_BASE + CCI_CPUPLL_SDM1_OFFSET);
+    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, CCI_CPUPLL_SDM_IN, sdmin);
+    BL_WR_WORD(CCI_BASE + CCI_CPUPLL_SDM1_OFFSET, tmpVal);
+
+    /* cpupll_rstb=0 */
+    tmpVal = BL_RD_WORD(CCI_BASE + CCI_CPUPLL_ANA_CTRL_OFFSET);
+    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, CCI_CPUPLL_RSTB, 0);
+    BL_WR_WORD(CCI_BASE + CCI_CPUPLL_ANA_CTRL_OFFSET, tmpVal);
+    /* delay > 1us */
+    arch_delay_us(2);
+    /* cpupll_rstb=1 */
+    tmpVal = BL_RD_WORD(CCI_BASE + CCI_CPUPLL_ANA_CTRL_OFFSET);
+    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, CCI_CPUPLL_RSTB, 1);
+    BL_WR_WORD(CCI_BASE + CCI_CPUPLL_ANA_CTRL_OFFSET, tmpVal);
+    arch_delay_us(270);
+
+    return SUCCESS;
+}
+
+/****************************************************************************/ /**
  * @brief  GLB power on CPUPLL
  *
  * @param  cfg: GLB CPUPLL configuration
@@ -2099,9 +2359,7 @@ BL_Err_Type ATTR_CLOCK_SECTION GLB_Power_On_CPUPLL(const GLB_CPUPLL_Cfg_Type *co
     /* set spd_gain */
     tmpVal = BL_RD_WORD(CCI_BASE + CCI_CPUPLL_SPD_FCAL_OFFSET);
     tmpVal = BL_SET_REG_BITS_VAL(tmpVal, CCI_CPUPLL_SPD_GAIN, cfg->basicCfg->spdGain);
-#if !defined(CPU_MODEL_A0)
     tmpVal = BL_SET_REG_BITS_VAL(tmpVal, CCI_CPUPLL_COARSE_GAIN, cfg->basicCfg->coarseGain);
-#endif
     BL_WR_WORD(CCI_BASE + CCI_CPUPLL_SPD_FCAL_OFFSET, tmpVal);
 
     /* set alpha_base, alpha_exp, alpha_fast, beta_base, beta_exp, beta_fast */
@@ -2112,9 +2370,7 @@ BL_Err_Type ATTR_CLOCK_SECTION GLB_Power_On_CPUPLL(const GLB_CPUPLL_Cfg_Type *co
     tmpVal = BL_SET_REG_BITS_VAL(tmpVal, CCI_CPUPLL_LF_BETA_BASE, cfg->basicCfg->lfBetaBase);
     tmpVal = BL_SET_REG_BITS_VAL(tmpVal, CCI_CPUPLL_LF_BETA_EXP, cfg->basicCfg->lfBetaExp);
     tmpVal = BL_SET_REG_BITS_VAL(tmpVal, CCI_CPUPLL_LF_BETA_FAST, cfg->basicCfg->lfBetaFast);
-#if !defined(CPU_MODEL_A0)
     tmpVal = BL_SET_REG_BITS_VAL(tmpVal, CCI_CPUPLL_MOM_UPDATE_PERIOD, cfg->basicCfg->momUpdatePeriod);
-#endif
     BL_WR_WORD(CCI_BASE + CCI_CPUPLL_LF_VCTRL_OFFSET, tmpVal);
 
     /* set cpupll_sdmin */
@@ -2133,10 +2389,8 @@ BL_Err_Type ATTR_CLOCK_SECTION GLB_Power_On_CPUPLL(const GLB_CPUPLL_Cfg_Type *co
     val = BL_GET_REG_BITS_VAL(tmpVal, CCI_CPUPLL_RESV0);
     val &= ~6;
     val |= cfg->basicCfg->vcoIdacExtra << 1;
-#if !defined(CPU_MODEL_A0)
     val &= ~30;
     val |= cfg->basicCfg->resv0_5_4 << 4;
-#endif
     tmpVal = BL_SET_REG_BITS_VAL(tmpVal, CCI_CPUPLL_RESV0, val);
     BL_WR_WORD(CCI_BASE + CCI_CPUPLL_RESV_OFFSET, tmpVal);
 
@@ -2422,23 +2676,6 @@ void ATTR_CLOCK_SECTION GLB_Set_WIFIPLL_Fine_Tune(void)
 {
     uint32_t tmpVal;
 
-#if defined(CPU_MODEL_A0)
-    /* WIFIPLL HW CTRL @ 0x200010D4 */
-    tmpVal = BL_RD_WORD(RF_BASE + RF_ANA1_WIFIPLL_HW_CTRL_OFFSET);
-    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, RF_ANA1_WIFIPLL_VCO_RSHT_EN_TX, 0);   /* [12]  = 0 */
-    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, RF_ANA1_WIFIPLL_VCO_RSHT_EN_TX_BZ, 0);/* [16]  = 0 */
-    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, RF_ANA1_WIFIPLL_PI_BYPASS_RX_BZ, 1);  /* [6]   = 1 */
-    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, RF_ANA1_WIFIPLL_PI_BYPASS_RX, 1);     /* [2]   = 1 */
-    BL_WR_WORD(RF_BASE + RF_ANA1_WIFIPLL_HW_CTRL_OFFSET, tmpVal);
-
-    /* WIFIPLL PI/SDM/LMS @ 0x200010E4 */
-    tmpVal = BL_RD_WORD(RF_BASE + RF_ANA1_WIFIPLL_PI_SDM_LMS_OFFSET);
-    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, RF_ANA1_WIFIPLL_PI_BYPASS, 1);        /* [31]  = 1 */
-    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, RF_ANA1_WIFIPLL_SDM_BYPASS, 0);       /* [24]  = 0 */
-    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, RF_ANA1_WIFIPLL_SDM_DITH_FORCE_EN, 0);/* [23]  = 0 */
-    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, RF_ANA1_WIFIPLL_SDM_DITH_EN, 0);      /* [22]  = 0 */
-    BL_WR_WORD(RF_BASE + RF_ANA1_WIFIPLL_PI_SDM_LMS_OFFSET, tmpVal);
-#endif
 #if 0
     /* WIFIPLL HW CTRL @ 0x200010D4 */
     tmpVal = BL_RD_WORD(CCI_BASE + CCI_WIFIPLL_HW_CTRL_OFFSET);

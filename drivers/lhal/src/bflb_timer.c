@@ -421,6 +421,8 @@ int bflb_timer_feature_control(struct bflb_device_s *dev, int cmd, size_t arg)
 }
 
 #if (defined(BL616CL) || defined(BL602P))
+#define BFLB_TIMER_CAPTURE_MAX_ATTEMPTS 1000U
+
 void bflb_timer_capture_init(struct bflb_device_s *dev, const struct bflb_timer_capture_config_s *config)
 {
 #ifdef romapi_bflb_timer_capture_init
@@ -522,29 +524,32 @@ int bflb_timer_capture_get_latch_value(struct bflb_device_s *dev, struct bflb_ti
     return romapi_bflb_timer_capture_get_latch_value(dev, gpio_lat);
 #else
     uint32_t reg_base = dev->reg_base;
-    uintptr_t flag;
-    int ret = 0;
 
     /* Check timer gpio latch ok */
     if ((getreg32(reg_base + TIMER_GPIO_OFFSET) & TIMER_GPIO_LAT_OK) == 0) {
         return -EBUSY;
     }
 
-    flag = bflb_irq_save();
+    uintptr_t irq_state = bflb_irq_save();
 
+    /* Retry if an edge may have updated the latches between reads.
+     * Distinct edges can also latch the same counter value.
+     */
+    unsigned int attempts = BFLB_TIMER_CAPTURE_MAX_ATTEMPTS;
     do {
         gpio_lat->gpio_lat1 = getreg32(reg_base + TIMER_GPIO_LAT1_OFFSET);
         gpio_lat->gpio_lat3 = getreg32(reg_base + TIMER_GPIO_LAT3_OFFSET);
-    } while (gpio_lat->gpio_lat1 == gpio_lat->gpio_lat3);
+    } while (gpio_lat->gpio_lat1 == gpio_lat->gpio_lat3 && --attempts > 0);
 
+    attempts = BFLB_TIMER_CAPTURE_MAX_ATTEMPTS;
     do {
         gpio_lat->gpio_lat2 = getreg32(reg_base + TIMER_GPIO_LAT2_OFFSET);
         gpio_lat->gpio_lat4 = getreg32(reg_base + TIMER_GPIO_LAT4_OFFSET);
-    } while (gpio_lat->gpio_lat2 == gpio_lat->gpio_lat4);
+    } while (gpio_lat->gpio_lat2 == gpio_lat->gpio_lat4 && --attempts > 0);
 
-    bflb_irq_restore(flag);
+    bflb_irq_restore(irq_state);
 
-    return ret;
+    return 0;
 #endif
 }
 

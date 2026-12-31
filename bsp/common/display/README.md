@@ -458,8 +458,7 @@ Observe the following:
   SIM v1 the size of a frame must be a multiple of 4 bytes.
 - **Pin functions for RGB pins.** The board supplies `board_display_dpu_gpio_init()` / `board_display_dpu_gpio_deinit()`
   (section 4.3); `bl618dgdk` provides both functions.
-- **Chip and revision.** The BL618DG DSI host and DPU need revision B0; revision A0 and the low-power core are not
-  supported and not checked.
+- **Chip and revision.** The BL618DG DSI host and DPU require revision B0 and do not support the low-power core.
 
 ### 3.6 Points to observe
 
@@ -662,8 +661,7 @@ Video panels:
   initialization sequence. For the default display of a MIPI DSI panel, the application can change the commands of the RAM
   copy of the module (`display_default_get_module()`, section 3.2). A standard RGB panel has no command port, so
   `display_default_get_module()` is not available for it.
-- Revision A0 of the BL618DG and its low-power core are not supported. The backlight of the BL618DG development board is
-  always on.
+- The BL618DG low-power core is not supported. The backlight of the BL618DG development board is always on.
 - There is no event for a hardware error of a scanout; a failure while running is reported by the call that stops it.
 
 General:

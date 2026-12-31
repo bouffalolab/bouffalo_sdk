@@ -10,6 +10,10 @@ sdk_add_include_directories(littlefs)
 sdk_library_add_sources(port/lfs_xip_flash.c)
 sdk_add_include_directories(port)
 
+if(CONFIG_LITTLEFS_SDH_SDCARD)
+    sdk_library_add_sources(port/lfs_sdh_sdcard.c)
+endif()
+
 if(CONFIG_FREERTOS)
     sdk_add_compile_definitions(-DLFS_THREADSAFE)
 endif()

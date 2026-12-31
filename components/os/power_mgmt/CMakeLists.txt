@@ -3,7 +3,7 @@ sdk_library_add_sources(clock_manager.c)
 sdk_library_add_sources(pm_manager.c)
 sdk_library_add_sources_ifdef(CONFIG_PM_HELPER_CLI pm_helper_cli.c)
 if (CONFIG_TICKLESS_EXT)
-    sdk_library_add_sources(tickless_hook.c)
+    sdk_library_add_sources(tickless_debug.c)
     sdk_library_add_sources(rc32k_trim.c)
 
     if (CONFIG_TICKLESS_ACCURATE)

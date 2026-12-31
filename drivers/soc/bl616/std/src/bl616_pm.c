@@ -780,6 +780,14 @@ void ATTR_TCM_SECTION pm_pds_mode_enter(enum pm_pds_sleep_level pds_level,
 
     __WFI();
 
+#ifdef CONFIG_PSRAM_RETENTION
+    if (pds_level == PM_PDS_LEVEL_1) {
+        /* A pending LPFW wakeup enters its retained trampoline with Flash
+         * still powered down. LPFW owns clock and XIP recovery. */
+        (void)pm_reset_cpu_to_lpfw();
+    }
+#endif
+
 /******************************* Wakeup Flow *******************************/
 #if PM_PDS_PLL_POWER_OFF
     GLB_Power_On_XTAL_And_PLL_CLK(GLB_XTAL_40M, GLB_PLL_WIFIPLL);
@@ -923,27 +931,28 @@ void pm_set_wakeup_callback(void (*wakeup_callback)(void))
  * sleep-policy switch belongs to the callers, not to the soc layer. */
 void ATTR_TCM_SECTION pm_pds_wakeup_irq_quiesce(void)
 {
-    bflb_irq_disable(PDS_WAKEUP_IRQn);
+    CLIC->CLICINT[PDS_WAKEUP_IRQn].IE &= ~CLIC_INTIE_IE_Msk;
     PDS_IntMask(PDS_INT_WAKEUP, MASK);
-    bflb_irq_clear_pending(PDS_WAKEUP_IRQn);
+    CLIC->CLICINT[PDS_WAKEUP_IRQn].IP &= ~CLIC_INTIP_IP_Msk;
 }
 
 void ATTR_TCM_SECTION pm_pds_wakeup_irq_ack(void)
 {
     pm_pds_wakeup_irq_quiesce();
     PDS_IntClear();
-    bflb_irq_clear_pending(PDS_WAKEUP_IRQn);
+    CLIC->CLICINT[PDS_WAKEUP_IRQn].IP &= ~CLIC_INTIP_IP_Msk;
 }
 
 int ATTR_TCM_SECTION pm_reset_cpu_to_lpfw(void)
 {
-    /* BL616 uses HBN registers, not the BL618DG B0 WRAM metadata. The
-     * matching APP installs a stack-safe trampoline at this HBN address. */
+    /* For all revisions, HBN_RSV0 arms this sleep's LPFW handoff and
+     * HBN_RSV1 points to the retained trampoline. The BootROM recovery
+     * header in later revisions is persistent and protected by TZC. */
     uint32_t callback = BL_RD_REG(HBN_BASE, HBN_RSV1);
-    if (BL_RD_REG(HBN_BASE, HBN_RSV0) != HBN_STATUS_ENTER_FLAG ||
-        callback != 0x20010000U) {
+    if (BL_RD_REG(HBN_BASE, HBN_RSV0) != HBN_STATUS_ENTER_FLAG || callback != HBN_RAM_BASE) {
         return -1;
     }
+
     __asm volatile("csrc mstatus, 8");
     pm_pds_wakeup_irq_quiesce();
     bflb_l1c_dcache_clean_all();

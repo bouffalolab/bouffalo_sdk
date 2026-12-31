@@ -36,8 +36,8 @@
 
 #include "bflb_sf_ctrl.h"
 #include "hardware/sf_ctrl_reg.h"
-#if defined(BL616) || (defined(BL616CL) || defined(BL602P)) || defined(BL618DG)   
-#if !defined(BL618DG) || defined(CPU_MODEL_A0) || defined(CPU_LP)
+#if defined(BL616) || (defined(BL616CL) || defined(BL602P)) || defined(BL618DG)
+#if !defined(BL618DG) || defined(CPU_LP)
 #include "csi_core.h"
 #else
 #include <nmsis_core.h>

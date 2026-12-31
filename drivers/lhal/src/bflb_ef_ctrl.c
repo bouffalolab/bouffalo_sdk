@@ -33,12 +33,8 @@
 #elif defined(BL616) 
 #define EF_CTRL_EFUSE_R0_SIZE 512
 #elif defined(BL618DG)
-#if defined(CPU_MODEL_A0)
-#define EF_CTRL_EFUSE_R0_SIZE 256
-#else
 #define EF_CTRL_EFUSE_R0_SIZE 256
 #define EF_CTRL_EFUSE_R1_SIZE 256
-#endif
 #elif (defined(BL616CL) || defined(BL602P))
 #define EF_CTRL_EFUSE_R0_SIZE 128
 #else
@@ -98,7 +94,7 @@ int ATTR_TCM_SECTION bflb_ef_ctrl_busy(struct bflb_device_s *dev)
 #endif
 }
 
-#if defined(BL618DG) && !defined(CPU_MODEL_A0)
+#if defined(BL618DG)
 /****************************************************************************/ /**
  * @brief  Check efuse region1 busy status
  *
@@ -814,7 +810,7 @@ void ATTR_TCM_SECTION bflb_ef_ctrl_write_direct(struct bflb_device_s *dev, uint3
         }
 
         if (program) {
-#if defined(BL618DG) && !defined(CPU_MODEL_A0)
+#if defined(BL618DG)
             bflb_power_on_efuse();
             bflb_ef_ctrl_program_efuse_r1(dev);
             while (bflb_ef_ctrl_busy_r1(dev) == 1) {

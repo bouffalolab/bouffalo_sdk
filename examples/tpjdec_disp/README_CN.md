@@ -37,7 +37,7 @@
 
 `defconfig` 启用 `BSP_DISPLAY`、`DISPLAY_DEFAULT`、GRAM、`DISPLAY_DEFAULT_IF_DBI_C4`、`DISPLAY_DEFAULT_MODULE_ILI9488_320X480`、`DISPLAY_DEFAULT_FORMAT_RGB888`、`TJPGDEC`、PSRAM 和 `simple_font` 的 8×16 字体。
 像素默认使用 `dma0_ch3` 和 40 个 DMA 描述符；将 `DISPLAY_DEFAULT_DMA` 设为空字符串可使用 CPU 传输。
-BL618DG 使用 `RAM_FOR_AP_SIZE=0x48000`、`WRAM_FOR_AP_SIZE=0x28000`，为两核预留 SRAM；配套运行的其他核心固件须使用一致的分区配置。视频/DSI 后端关闭。
+在 BL618DG 上，示例运行于 AP 核，使用板级默认内存分区。视频/DSI 后端关闭。
 
 更换屏幕时保持 RGB888 和硬件 DBI 接口，选择匹配的模块、接口与实际接线，确认屏幕支持对应的 24 位线格式及 90° 方向。
 图片须同时满足旋转后的屏幕尺寸和 76800 像素输出容量限制；解码使用原始分辨率，不会缩放超大 JPEG。
@@ -57,6 +57,5 @@ BL618DG 使用 `RAM_FOR_AP_SIZE=0x48000`、`WRAM_FOR_AP_SIZE=0x28000`，为两�
 - BL616/BL618：`make CHIP=bl616 BOARD=bl616dk BUILD_DIR=build_bl616`
 - BL616CL：`make CHIP=bl616cl BOARD=bl616cldk BUILD_DIR=build_bl616cl`
 - BL618DG AP：`make CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap BUILD_DIR=build_ap`
-- BL618DG NP：`make CHIP=bl618dg BOARD=bl618dgdk CPU_ID=np BUILD_DIR=build_np`
 
 烧录时沿用相同的芯片、板型、核心和构建目录参数，追加 `flash COMX=/dev/ttyUSB0`，并替换为实际串口设备。

@@ -1,5 +1,4 @@
 # OpenThread command line example
-OpenThread porting is over `components/wireless/lmac154` module. 
 
 This is an example for OpenThread command line example.
 
@@ -7,10 +6,11 @@ This is an example for OpenThread command line example.
 
 | CHIP        | Remark |
 |:-----------:|:------:|
-| BL616/BL618 |        |
+| BL616/BL618DG | Local-radio CLI |
+| BL616/BL616CL/BL618DG | `OT_HOST` over UART1 to an RCP |
 
 ## Compile
-- BL616/BL618
+- BL616/BL618DG
     - Build for OpenThread FTD example
         ```shell
         make CHIP=bl616 BOARD=bl616dk CONFIG_OT_FTD=y CONFIG_OT_MTD=n
@@ -20,6 +20,14 @@ This is an example for OpenThread command line example.
         ```shell
         make CHIP=bl616 BOARD=bl616dk CONFIG_OT_FTD=n CONFIG_OT_MTD=y
         ```
+
+- OpenThread Host, connected to an OpenThread RCP over Spinel
+    ```shell
+    make CHIP=bl616 BOARD=bl616dk CONFIG_OT_HOST=y
+    ```
+
+  An application can provide `ot_host_config.h` to redefine the
+  `OT_HOST_*` macros for its Spinel UART, DMA, baud rate, and pin configuration.
 
 - OpenThread feature options
 

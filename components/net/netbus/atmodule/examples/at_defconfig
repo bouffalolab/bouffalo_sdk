@@ -14,10 +14,6 @@ ifeq ($(CONFIG_WL80211),y)
     CONFIG_WL80211_WRAM_MEM_SIZE_LIMIT ?= 0x4000 # 16KB
 endif
 
-ifeq ($(CHIP),bl618dg)
-    CONFIG_WRAM_FOR_AP_SIZE ?= 0x28000
-endif
-
 CONFIG_LWIP_ALTCP =y
 CONFIG_NETBUS =y
 CONFIG_FOTA     =y
@@ -74,7 +70,11 @@ ifeq ($(CONFIG_ATMODULE_BT_SPP),y)
     CONFIG_BT_SPP =y
 endif
 else
+ifeq ($(CHIP),bl616cl)
+    CONFIG_BTBLECONTROLLER_LIB =m2s1
+else
     CONFIG_BTBLECONTROLLER_LIB =ble1m10s1bredr0
+endif
 endif
     CONFIG_DISABLE_BT_HOST_PRIVACY =y
     CONFIG_DYNAMIC_GATTS =y
@@ -98,19 +98,15 @@ endif
 endif
 
 ifeq ($(CONFIG_ATMODULE_V2_0),y)
-CONFIG_OVERRIDE_PTFILE ?= ../../config/$(CHIP)/partition_cfg_4M.toml
+CONFIG_OVERRIDE_PTFILE ?= ../../config/partition_cfg_4M.toml
 # Erase the inactive slot sector by sector as OTA payload arrives.
 CONFIG_FAST_OTA ?= 0
 endif
 
 ifeq ($(CHIP),bl602)
     CONFIG_POST_BUILDS_LITTLEFS_SIZE=0x47000
-else ifeq ($(CHIP),bl616)
-ifeq ($(CONFIG_ATMODULE_V2_0),y)
+else ifeq ($(CONFIG_ATMODULE_V2_0),y)
     CONFIG_POST_BUILDS_LITTLEFS_SIZE=0x61000
-else
-    CONFIG_POST_BUILDS_LITTLEFS_SIZE=0x71000
-endif
 else
     CONFIG_POST_BUILDS_LITTLEFS_SIZE=0x71000
 endif

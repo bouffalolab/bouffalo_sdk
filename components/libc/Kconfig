@@ -4,6 +4,14 @@
 
 menu "C Library"
 
+config ASSERT_VERBOSE
+    bool "Verbose assert() diagnostics"
+    default n
+    help
+      Enable to report the failed expression, function name, file name and
+      line number when assert() fails. When disabled, assert() prints only
+      "Assertion Failed" and uses less code space.
+
 config MEMSET_OPTSPEED
     bool "Optimize memset for speed"
     default n

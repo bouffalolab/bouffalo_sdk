@@ -9,7 +9,7 @@
  * Pre-processor Definitions
  ****************************************************************************/
 
-#if defined(CPU_MODEL_A0) || defined(CPU_LP)
+#if defined(CPU_LP)
 #define BL618DG_IRQ_NUM_BASE 16
 #else
 #define BL618DG_IRQ_NUM_BASE 19
@@ -42,11 +42,7 @@
 #define BL618DG_IRQ_TIMER3     (BL618DG_IRQ_NUM_BASE + 12)
 #define BL618DG_IRQ_WDG1       (BL618DG_IRQ_NUM_BASE + 13)
 #define BL618DG_IRQ_UART3      (BL618DG_IRQ_NUM_BASE + 14)
-#if defined(CPU_MODEL_A0)
-#define BL618DG_IRQ_SPI1 (BL618DG_IRQ_NUM_BASE + 15)
-#else
 #define BL618DG_IRQ_SPI3 (BL618DG_IRQ_NUM_BASE + 15)
-#endif
 #define BL618DG_IRQ_WIFI_TO_CPU      (BL618DG_IRQ_NUM_BASE + 16)
 #define BL618DG_IRQ_RF_TOP_INT0      (BL618DG_IRQ_NUM_BASE + 17)
 #define BL618DG_IRQ_RF_TOP_INT1      (BL618DG_IRQ_NUM_BASE + 18)
@@ -57,15 +53,9 @@
 #define BL618DG_IRQ_IPC0_CH1         (BL618DG_IRQ_NUM_BASE + 23)
 #define BL618DG_IRQ_IPC1_CH0         (BL618DG_IRQ_NUM_BASE + 24)
 #define BL618DG_IRQ_IPC1_CH1         (BL618DG_IRQ_NUM_BASE + 25)
-#if defined(CPU_MODEL_A0)
-#define BL618DG_IRQ_RESERVED26 (BL618DG_IRQ_NUM_BASE + 26)
-#define BL618DG_IRQ_RESERVED27 (BL618DG_IRQ_NUM_BASE + 27)
-#define BL618DG_IRQ_RESERVED28 (BL618DG_IRQ_NUM_BASE + 28)
-#else
 #define BL618DG_IRQ_CANFD  (BL618DG_IRQ_NUM_BASE + 26)
 #define BL618DG_IRQ_CANFD1 (BL618DG_IRQ_NUM_BASE + 27)
 #define BL618DG_IRQ_CANFD2 (BL618DG_IRQ_NUM_BASE + 28)
-#endif
 #define BL618DG_IRQ_RESERVED29                        (BL618DG_IRQ_NUM_BASE + 29)
 #define BL618DG_IRQ_RESERVED30                        (BL618DG_IRQ_NUM_BASE + 30)
 #define BL618DG_IRQ_E907_63_0                         (BL618DG_IRQ_NUM_BASE + 31) /* E907 IRQ 0~63 TO E902 */
@@ -122,11 +112,7 @@
 #define BL618DG_IRQ_HBN_OUT0                          (BL618DG_IRQ_LEVEL2_BASE + 51 + 1)
 #define BL618DG_IRQ_HBN_OUT1                          (BL618DG_IRQ_LEVEL2_BASE + 52 + 1)
 #define BL618DG_IRQ_BOD                               (BL618DG_IRQ_LEVEL2_BASE + 53 + 1)
-#if defined(CPU_MODEL_A0)
-#define BL618DG_IRQ_WIFI (BL618DG_IRQ_LEVEL2_BASE + 54 + 1)
-#else
 #define BL618DG_IRQ_DMA2D (BL618DG_IRQ_LEVEL2_BASE + 54 + 1)
-#endif
 #define BL618DG_IRQ_BZ_PHY_INT           (BL618DG_IRQ_LEVEL2_BASE + 55 + 1)
 #define BL618DG_IRQ_BLE                  (BL618DG_IRQ_LEVEL2_BASE + 56 + 1)
 #define BL618DG_IRQ_MAC_INT_TIMER        (BL618DG_IRQ_LEVEL2_BASE + 57 + 1)
@@ -193,11 +179,7 @@
 #define BL618DG_IRQ_HBN_OUT0                          (BL618DG_IRQ_NUM_BASE + 51)
 #define BL618DG_IRQ_HBN_OUT1                          (BL618DG_IRQ_NUM_BASE + 52)
 #define BL618DG_IRQ_BOD                               (BL618DG_IRQ_NUM_BASE + 53)
-#if defined(CPU_MODEL_A0)
-#define BL618DG_IRQ_WIFI (BL618DG_IRQ_NUM_BASE + 54)
-#else
 #define BL618DG_IRQ_DMA2D (BL618DG_IRQ_NUM_BASE + 54)
-#endif
 #define BL618DG_IRQ_BZ_PHY_INT           (BL618DG_IRQ_NUM_BASE + 55)
 #define BL618DG_IRQ_BLE                  (BL618DG_IRQ_NUM_BASE + 56)
 #define BL618DG_IRQ_MAC_INT_TIMER        (BL618DG_IRQ_NUM_BASE + 57)
@@ -211,11 +193,9 @@
 #define BL618DG_IRQ_IPC0_CH1             (BL618DG_IRQ_NUM_BASE + 65)
 #define BL618DG_IRQ_IPC1_CH0             (BL618DG_IRQ_NUM_BASE + 66)
 #define BL618DG_IRQ_IPC1_CH1             (BL618DG_IRQ_NUM_BASE + 67)
-#if !defined(CPU_MODEL_A0)
 #define BL618DG_IRQ_CAN0                 (BL618DG_IRQ_NUM_BASE + 68)
 #define BL618DG_IRQ_CAN1                 (BL618DG_IRQ_NUM_BASE + 69)
 #define BL618DG_IRQ_CAN2                 (BL618DG_IRQ_NUM_BASE + 70)
-#endif
 #define BL618DG_IRQ_DMA2_INT0            (BL618DG_IRQ_NUM_BASE + 71)
 #define BL618DG_IRQ_DMA2_INT1            (BL618DG_IRQ_NUM_BASE + 72)
 #define BL618DG_IRQ_DMA2_INT2            (BL618DG_IRQ_NUM_BASE + 73)
@@ -226,23 +206,17 @@
 #define BL618DG_IRQ_TIMER3               (BL618DG_IRQ_NUM_BASE + 83)
 #define BL618DG_IRQ_WDG1                 (BL618DG_IRQ_NUM_BASE + 84)
 #define BL618DG_IRQ_UART3                (BL618DG_IRQ_NUM_BASE + 85)
-#if defined(CPU_MODEL_A0)
-#define BL618DG_IRQ_SPI1 (BL618DG_IRQ_NUM_BASE + 86)
-#else
 #define BL618DG_IRQ_SPI3 (BL618DG_IRQ_NUM_BASE + 86)
-#endif
 #define BL618DG_IRQ_RASTER2BLOCK (BL618DG_IRQ_NUM_BASE + 87)
 #define BL618DG_IRQ_DTSRC        (BL618DG_IRQ_NUM_BASE + 88)
 #define BL618DG_IRQ_OSD0         (BL618DG_IRQ_NUM_BASE + 89)
 #define BL618DG_IRQ_OSD1         (BL618DG_IRQ_NUM_BASE + 90)
-#if !defined(CPU_MODEL_A0)
 #define BL618DG_IRQ_MM_SEOF0 (BL618DG_IRQ_NUM_BASE + 91)
 #define BL618DG_IRQ_MM_SEOF1 (BL618DG_IRQ_NUM_BASE + 92)
 #define BL618DG_IRQ_DSI      (BL618DG_IRQ_NUM_BASE + 93)
 #define BL618DG_IRQ_SPI1     (BL618DG_IRQ_NUM_BASE + 94)
 #define BL618DG_IRQ_SPI2     (BL618DG_IRQ_NUM_BASE + 95)
 #define BL618DG_IRQ_TOUCH    (BL618DG_IRQ_NUM_BASE + 96)
-#endif
 #define BL618DG_IRQ_AUDAC    (BL618DG_IRQ_NUM_BASE + 97)
 #endif
 

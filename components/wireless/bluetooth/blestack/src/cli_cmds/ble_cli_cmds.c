@@ -360,12 +360,20 @@ BLE_CLI(coex_rf_set)
     SHELL_CMD_EXPORT_ALIAS(blecli_disable, ble_disable, ble disable Parameter:[Null]);
 #endif /* BFLB_DISABLE_BT */
 #if defined(CONFIG_BT_OBSERVER)
+#if defined(BFLB_BLE_PATCH_SCAN_ADDR_FILTER)
+    SHELL_CMD_EXPORT_ALIAS(blecli_start_scan, ble_start_scan, ble start scan \
+        [type: 0 passive / 1 active] [duplicate filter: 0 off / 1 on] \
+        [interval] [window] [optional stats: 0 normal / 1 statistics] \
+        [optional pair: own address 0 public / 1 random / 2 RPA or public / 3 RPA or random] \
+        [policy 0 all / 1 whitelist / 2 all plus directed RPA / 3 whitelist plus directed RPA]);
+#else
     SHELL_CMD_EXPORT_ALIAS(blecli_start_scan, ble_start_scan, ble start scan \
         Parameter:[Scan type: 0:passive scan; 1:active scan] \
         [filtering: 0:Disable duplicate; 1:Enable duplicate] \
         [Scan interval: 0x0004-4000;e.g.0080] \
         [Scan window: 0x0004-4000;e.g.0050]   \
         [Stats mode: 0:normal; 1:statistics mode]);
+#endif
     SHELL_CMD_EXPORT_ALIAS(blecli_stop_scan, ble_stop_scan, ble stop scan Parameter:[Null]);
 #endif /* CONFIG_BT_OBSERVER */
 #if defined(CONFIG_BT_PERIPHERAL)
@@ -536,12 +544,19 @@ const struct cli_command btStackCmdSet[] STATIC_CLI_CMD_ATTRIBUTE = {
     {"ble_disable", "ble disable\r\nParameter [Null]\r\n", blecli_disable},
 #endif
 #if defined(CONFIG_BT_OBSERVER)
+#if defined(BFLB_BLE_PATCH_SCAN_ADDR_FILTER)
+    {"ble_start_scan", "ble start scan <type> <dup> <interval> <window> [stats [own_addr_type filter_policy]]\r\n"
+     "    type: 0 passive, 1 active. dup: 0 off, 1 on. stats: 0 normal, 1 statistics\r\n"
+     "    own_addr_type: 0 public, 1 random, 2 RPA or public, 3 RPA or random\r\n"
+     "    filter_policy: 0 all, 1 whitelist, 2 all plus directed RPA, 3 whitelist plus directed RPA\r\n", blecli_start_scan},
+#else
     {"ble_start_scan", " ble start scan\r\n\
     Parameter [Scan type, 0:passive scan, 1:active scan]\r\n\
     [filtering, 0:Disable duplicate, 1:Enable duplicate]\r\n\
     [Scan interval, 0x0004-4000,e.g.0080]\r\n\
     [Scan window, 0x0004-4000,e.g.0050]\r\n\
     [Stats mode, 0:normal, 1:statistics mode]\r\n", blecli_start_scan},
+#endif
     {"ble_stop_scan", "ble stop scan\r\nParameter [Null]\r\n", blecli_stop_scan},
 #endif
 #if defined(CONFIG_BT_PERIPHERAL)
@@ -1285,8 +1300,25 @@ BLE_CLI(start_scan)
     int err;
     uint8_t stats_mode = 0;
 
-    (void)err;
+#if defined(BFLB_BLE_PATCH_SCAN_ADDR_FILTER)
+    unsigned long own_addr_type = 0;
+    unsigned long filter_policy = 0;
 
+    if (argc == 8) {
+        char *end;
+
+        own_addr_type = strtoul(argv[6], &end, 0);
+        if (end == argv[6] || *end || own_addr_type > BT_HCI_OWN_ADDR_RPA_OR_RANDOM) {
+            vOutputString("Invalid own address type (0-3)\r\n");
+            return;
+        }
+        filter_policy = strtoul(argv[7], &end, 0);
+        if (end == argv[7] || *end || filter_policy > BT_HCI_LE_SCAN_FP_EXT_FILTER) {
+            vOutputString("Invalid scan filter policy (0-3)\r\n");
+            return;
+        }
+    } else
+#endif
     if(argc != 5 && argc != 6){
         vOutputString("Number of Parameters is not correct\r\n");
         return;
@@ -1300,8 +1332,7 @@ BLE_CLI(start_scan)
     
     get_uint16_from_string(&argv[4], &scan_param.window);
 
-    // Get optional statistics mode parameter (5th parameter, optional)
-    if (argc == 6) {
+    if (argc >= 6) {
         get_uint8_from_string(&argv[5], &stats_mode);
     }
 
@@ -1310,7 +1341,14 @@ BLE_CLI(start_scan)
     g_scan_count = 0;
     g_last_stats_time = k_now_ms();
 
-    err = bt_le_scan_start(&scan_param, device_found);
+#if defined(BFLB_BLE_PATCH_SCAN_ADDR_FILTER)
+    if (argc == 8) {
+        err = bt_le_scan_start_ex(&scan_param, device_found, own_addr_type, filter_policy);
+    } else
+#endif
+    {
+        err = bt_le_scan_start(&scan_param, device_found);
+    }
     
     if(err){
         vOutputString("Failed to start scan (err %d) \r\n", err);

@@ -29,7 +29,7 @@
 #include "bflb_clock.h"
 #include "bflb_common.h"
 #include "hardware/dma_reg.h"
-#if defined(BL616CL)
+#if defined(BL616CL) || defined(BL602P)
 #include "bflb_timer.h"
 #include "hardware/timer_reg.h"
 #else
@@ -43,7 +43,7 @@ static led_matrix_buffer_t led_matrix_buffer = { 0 };
 /* DMA device and channel */
 static struct bflb_device_s *gpio;
 static struct bflb_device_s *dma_pixel;
-#if defined(BL616CL)
+#if defined(BL616CL) || defined(BL602P)
 static struct bflb_device_s *timer0;
 #define LED_MATRIX_LLI_PER_SLOT 1U
 #else
@@ -244,7 +244,7 @@ static void led_matrix_gpio_init(void)
  *
  * @note TIMER0 compare0 generates one DMA request per GPIO word.
  */
-#if defined(BL616CL)
+#if defined(BL616CL) || defined(BL602P)
 static void led_matrix_timing_init(void)
 {
     timer0 = bflb_device_get_by_name("timer0");
@@ -313,7 +313,7 @@ static void led_matrix_build_scan_sequence(void)
 
     printf("Building scan sequence: %d rows x %d timing levels = %d total steps\r\n", LED_MATRIX_ROWS,
            LED_MATRIX_BRIGHTNESS_LEVELS_WITH_BLANKING, LED_MATRIX_ROWS * LED_MATRIX_BRIGHTNESS_LEVELS_WITH_BLANKING);
-#if defined(BL616CL)
+#if defined(BL616CL) || defined(BL602P)
     printf("Row time: %d us, Slot: %d us, Blanking: %d us\r\n", LED_MATRIX_ROW_TIME_US, LED_MATRIX_ONE_PERCENT_US,
            LED_MATRIX_ONE_PERCENT_US * LED_MATRIX_BLANKING_PERCENT);
 #endif
@@ -351,7 +351,7 @@ static int led_matrix_dma_init(void)
         return 0;
     }
     const dma_mgr_request_t request = {
-#if defined(BL616CL)
+#if defined(BL616CL) || defined(BL602P)
         .periph = timer0,
         .event = DMA_MGR_EVENT_TRIGGER,
 #else
@@ -371,7 +371,7 @@ static int led_matrix_dma_init(void)
         return ret;
     }
     struct bflb_dma_channel_config_s pixel_config = {
-#if defined(BL616CL)
+#if defined(BL616CL) || defined(BL602P)
         .direction = DMA_PERIPH_TO_MEMORY,
         .src_req = info.request_id,
         .dst_req = DMA_REQUEST_NONE,
@@ -407,7 +407,7 @@ static void led_matrix_dma_start(void)
     printf("Starting DMA with %lu LLI nodes for continuous scanning\r\n",
            (unsigned long)(total_scans * LED_MATRIX_LLI_PER_SLOT));
 
-#if defined(BL616CL)
+#if defined(BL616CL) || defined(BL602P)
     bflb_timer_stop(timer0);
     bflb_timer_compint_clear(timer0, TIMER_COMP_ID_0);
 #else
@@ -438,7 +438,7 @@ static void led_matrix_dma_start(void)
         pixel_lli_pool[node].src_addr = (uint32_t)(uintptr_t)&dma_scan_data[i * 2];
         pixel_lli_pool[node].dst_addr = GLB_GPIO_OUTPUT_LOW;
         pixel_lli_pool[node].control = control;
-#if !defined(BL616CL)
+#if !defined(BL616CL) && !defined(BL602P)
         /* The same channel first writes both GPIO words while TX requests are
          * asserted, then supplies exactly one byte to clear the FIFO request.
          * There is no race between two channels sharing a request signal. */
@@ -461,7 +461,7 @@ static void led_matrix_dma_start(void)
     putreg32(pixel_lli_pool[0].nextlli, dma_pixel->reg_base + DMA_CxLLI_OFFSET);
     putreg32(pixel_lli_pool[0].control.WORD, dma_pixel->reg_base + DMA_CxCONTROL_OFFSET);
     bflb_dma_channel_start(dma_pixel);
-#if defined(BL616CL)
+#if defined(BL616CL) || defined(BL602P)
     bflb_timer_start(timer0);
 #else
     bflb_spi_link_txdma(spi, true);
@@ -485,7 +485,7 @@ static void led_matrix_dma_start(void)
  */
 static void led_matrix_dma_stop(void)
 {
-#if defined(BL616CL)
+#if defined(BL616CL) || defined(BL602P)
     if (timer0) {
         bflb_timer_stop(timer0);
     }

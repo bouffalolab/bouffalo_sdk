@@ -10,6 +10,7 @@
 #include <task.h>
 
 #include "board.h"
+#include "bflb_core.h"
 #include "bflb_mtimer.h"
 #include "mm.h"
 #include "shell.h"
@@ -26,6 +27,7 @@
     defined(CONFIG_BSP_SDH_SD) && CONFIG_BSP_SDH_SD
 #include "fatfs_diskio_register.h"
 #include "ff.h"
+#include <stream_buffer.h>
 #define RECORDER_ENABLE_SD_STORE 1
 #else
 #define RECORDER_ENABLE_SD_STORE 0
@@ -35,6 +37,7 @@
 
 #define REC_VAD_MODE             2
 #define REC_VAD_FRAME_MS         10U
+#define REC_VAD_SETTLE_MS           100U
 #define REC_VAD_MAX_FRAME_SAMPLES 480U /* 48 kHz * 10 ms */
 
 #define REC_SD_MOUNT_PATH         "/sd"
@@ -44,6 +47,10 @@
 #define REC_SD_MKFS_WORKBUF_SIZE  (FF_MAX_SS * 16U)
 #define REC_SD_STORE_DEFAULT_ENABLE 1U
 #define REC_SD_LIST_DEFAULT_LIMIT 32U
+#define REC_SD_BLOCK_BYTES \
+    ((WAVE_PLAYER_REC_MAX_FS_HZ * WAVE_PLAYER_REC_FRAME_MS / 1000U) * WAVE_PLAYER_REC_CHANNELS * sizeof(int16_t))
+/* Absorb long SD allocation/write stalls without holding a DMA capture buffer. */
+#define REC_SD_QUEUE_BYTES (30U * REC_SD_BLOCK_BYTES)
 #if (WAVE_PLAYER_FIX_SAMPLE_RATE > 0U)
 #define REC_SD_RAW_FALLBACK_HZ    ((uint32_t)WAVE_PLAYER_FIX_SAMPLE_RATE)
 #else
@@ -60,6 +67,14 @@ typedef struct {
     uint32_t cb_peak_abs_max;
     uint32_t cb_clip_sample_count;
 #if RECORDER_ENABLE_SD_STORE
+    SemaphoreHandle_t sd_lock;
+    StaticStreamBuffer_t sd_stream;
+    StreamBufferHandle_t sd_queue;
+    TaskHandle_t sd_task;
+    volatile bool sd_accepting;
+    bool sd_queue_overflow;
+    bool sd_write_error;
+    uint32_t sd_queue_peak;
     FATFS fs;
     bool sd_driver_ready;
     bool sd_init_done;
@@ -82,6 +97,8 @@ typedef struct {
     uint32_t vad_sample_rate_hz;
     uint32_t vad_frame_samples;
     uint32_t vad_frame_fill;
+    uint32_t vad_settle_frames;
+    uint32_t vad_settle_skipped;
     int16_t vad_frame_buf[REC_VAD_MAX_FRAME_SAMPLES];
     bool speech_active;
     uint32_t vad_total_frames;
@@ -101,9 +118,14 @@ static const MKFS_PARM g_rec_sd_mkfs_param = {
     .n_fat = 1,
     .align = 0,
     .n_root = 0,
-    .au_size = 512U * 32U,
+    .au_size = 0,
 };
 
+#ifdef CONFIG_PSRAM
+ATTR_NOINIT_PSRAM_SECTION
+#endif
+static uint8_t g_sd_pcm_queue[REC_SD_QUEUE_BYTES + 1U];
+static void rec_sd_drain_locked(bool finish);
 static void rec_sd_close_wav_locked(void);
 static void rec_sd_manifest_append_locked(const char *path);
 
@@ -128,6 +150,7 @@ static const char *rec_sd_fs_type_str(uint8_t fs_type)
 static void rec_vad_diag_reset_locked(void)
 {
     g_rec_store.vad_total_frames = 0U;
+    g_rec_store.vad_settle_skipped = 0U;
     g_rec_store.vad_speech_frames = 0U;
     g_rec_store.vad_silence_frames = 0U;
     g_rec_store.vad_err_frames = 0U;
@@ -146,6 +169,7 @@ static void rec_diag_reset_locked(void)
     g_rec_store.cb_peak_abs_max = 0U;
     g_rec_store.cb_clip_sample_count = 0U;
 #if RECORDER_ENABLE_SD_STORE
+    g_rec_store.sd_queue_peak = 0U;
     g_rec_store.sd_write_calls = 0U;
     g_rec_store.sd_write_max_us = 0U;
     g_rec_store.sd_write_fail_count = 0U;
@@ -433,6 +457,15 @@ static void rec_sd_close_wav_locked(void)
         return;
     }
 
+    taskENTER_CRITICAL();
+    g_rec_store.sd_accepting = false;
+    taskEXIT_CRITICAL();
+    rec_sd_drain_locked(true);
+    (void)xStreamBufferReset(g_rec_store.sd_queue);
+    if (g_rec_store.sd_queue_overflow) {
+        printf("[REC] SD queue overflow, recording file is incomplete\r\n");
+    }
+
     if (rec_wav_write_header_locked(&g_rec_store.wav_file, g_rec_store.wav_sample_rate_hz, g_rec_store.wav_channels, 16U,
                                     g_rec_store.wav_data_bytes) != 0) {
         printf("[REC] update wav header failed\r\n");
@@ -662,6 +695,11 @@ static int rec_sd_open_next_wav_locked(uint32_t sample_rate_hz, uint8_t channels
             g_rec_store.wav_sample_rate_hz = sample_rate_hz;
             g_rec_store.wav_channels = channels;
             g_rec_store.wav_data_bytes = 0U;
+            g_rec_store.sd_queue_overflow = false;
+            g_rec_store.sd_write_error = false;
+            taskENTER_CRITICAL();
+            g_rec_store.sd_accepting = true;
+            taskEXIT_CRITICAL();
             g_rec_store.wav_seq++;
             return 0;
         }
@@ -675,48 +713,104 @@ static int rec_sd_open_next_wav_locked(uint32_t sample_rate_hz, uint8_t channels
     return -1;
 }
 
-static void rec_sd_store_samples_locked(const int16_t *samples, uint32_t sample_count, uint32_t sample_rate_hz, uint8_t channels)
+static void rec_sd_drain_locked(bool finish)
 {
-    if (samples == NULL || sample_count == 0U || sample_rate_hz == 0U || channels == 0U) {
-        return;
+    static uint8_t pcm[4U * REC_SD_BLOCK_BYTES] __attribute__((aligned(4)));
+    uint32_t frame_bytes = g_rec_store.wav_channels * sizeof(int16_t);
+    uint32_t chunk_bytes = sizeof(pcm) / frame_bytes * frame_bytes;
+
+    while (!g_rec_store.sd_write_error) {
+        size_t available = xStreamBufferBytesAvailable(g_rec_store.sd_queue);
+        if (available == 0U || (!finish && available < chunk_bytes)) {
+            break;
+        }
+        uint32_t bytes = xStreamBufferReceive(g_rec_store.sd_queue, pcm, chunk_bytes, 0);
+        /* Keep the 44-byte header and complete audio frames below 4 GiB. */
+        if (bytes > UINT32_MAX - 44U - g_rec_store.wav_data_bytes) {
+            printf("[REC] WAV file size limit reached, stop SD store\r\n");
+            g_rec_store.sd_write_error = true;
+            break;
+        }
+
+        UINT bw = 0;
+        uint64_t start_us = bflb_mtimer_get_time_us();
+        FRESULT result = f_write(&g_rec_store.wav_file, pcm, bytes, &bw);
+        uint32_t write_us = (uint32_t)(bflb_mtimer_get_time_us() - start_us);
+        g_rec_store.sd_write_calls++;
+        if (write_us > g_rec_store.sd_write_max_us) {
+            g_rec_store.sd_write_max_us = write_us;
+        }
+        uint32_t written = bw / frame_bytes * frame_bytes;
+        g_rec_store.wav_data_bytes += written;
+        g_rec_store.sd_write_bytes_total += written;
+        if (result != FR_OK || bw != bytes) {
+            printf("[REC] write failed ret=%d bw=%u exp=%lu\r\n", (int)result, (unsigned int)bw, (unsigned long)bytes);
+            g_rec_store.sd_write_fail_count++;
+            g_rec_store.sd_write_error = true;
+            g_rec_store.sd_fs_ready = false;
+            printf("[REC] disable SD store after write error\r\n");
+        }
     }
-    if (!g_rec_store.sd_fs_ready || !g_rec_store.wav_file_open) {
-        return;
+}
+
+static void rec_sd_writer(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        (void)ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        xSemaphoreTake(g_rec_store.sd_lock, portMAX_DELAY);
+        if (g_rec_store.wav_file_open) {
+            rec_sd_drain_locked(false);
+            if (g_rec_store.sd_write_error) {
+                rec_sd_close_wav_locked();
+            }
+        }
+        xSemaphoreGive(g_rec_store.sd_lock);
     }
-    if (g_rec_store.wav_sample_rate_hz != sample_rate_hz || g_rec_store.wav_channels != channels) {
-        printf("[REC] capture format changed, stop SD store\r\n");
-        rec_sd_close_wav_locked();
+}
+
+static void rec_sd_queue_frame(const wave_player_rec_frame_t *frame)
+{
+    static int16_t muted_pcm[REC_SD_BLOCK_BYTES / sizeof(int16_t)];
+    if (!g_rec_store.sd_accepting) {
         return;
     }
 
-    uint32_t bytes = sample_count * (uint32_t)channels * (uint32_t)sizeof(int16_t);
-    /* Keep the 44-byte header and complete audio frames below 4 GiB. */
-    if (bytes > UINT32_MAX - 44U - g_rec_store.wav_data_bytes) {
-        rec_sd_close_wav_locked();
-        printf("[REC] WAV file size limit reached, stop SD store\r\n");
+    const int16_t *samples = frame->samples;
+    uint32_t bytes = frame->samples_per_channel * frame->channels * sizeof(int16_t);
+    if (bytes > sizeof(muted_pcm)) {
         return;
     }
-
-    UINT bw = 0;
-    uint64_t t0_us = bflb_mtimer_get_time_us();
-    FRESULT ret = f_write(&g_rec_store.wav_file, samples, bytes, &bw);
-    uint32_t write_us = (uint32_t)(bflb_mtimer_get_time_us() - t0_us);
-    g_rec_store.sd_write_calls++;
-    if (write_us > g_rec_store.sd_write_max_us) {
-        g_rec_store.sd_write_max_us = write_us;
+    if (frame->muted_mic_mask != 0U) {
+        memcpy(muted_pcm, samples, bytes);
+        for (uint32_t i = 0; i < frame->samples_per_channel; ++i) {
+            for (uint8_t c = 0; c < frame->channels; ++c) {
+                if (frame->muted_mic_mask & (1U << c)) {
+                    muted_pcm[i * frame->channels + c] = 0;
+                }
+            }
+        }
+        samples = muted_pcm;
     }
 
-    if (ret != FR_OK || bw != bytes) {
-        printf("[REC] write failed ret=%d bw=%u exp=%lu\r\n", (int)ret, (unsigned int)bw, (unsigned long)bytes);
-        g_rec_store.sd_write_fail_count++;
-        rec_sd_close_wav_locked();
-        g_rec_store.sd_fs_ready = false;
-        printf("[REC] disable SD store after write error\r\n");
-        return;
+    taskENTER_CRITICAL();
+    if (g_rec_store.sd_accepting && frame->sample_rate_hz == g_rec_store.wav_sample_rate_hz &&
+        frame->channels == g_rec_store.wav_channels) {
+        size_t space = xStreamBufferSpacesAvailable(g_rec_store.sd_queue);
+        if (space < bytes) {
+            /* Stop at the first missing block rather than joining unrelated PCM. */
+            g_rec_store.sd_queue_overflow = true;
+            g_rec_store.sd_accepting = false;
+        } else {
+            (void)xStreamBufferSend(g_rec_store.sd_queue, samples, bytes, 0);
+            uint32_t used = REC_SD_QUEUE_BYTES - space + bytes;
+            if (used > g_rec_store.sd_queue_peak) {
+                g_rec_store.sd_queue_peak = used;
+            }
+        }
     }
-
-    g_rec_store.wav_data_bytes += bytes;
-    g_rec_store.sd_write_bytes_total += bytes;
+    taskEXIT_CRITICAL();
+    xTaskNotifyGive(g_rec_store.sd_task);
 }
 
 static int rec_sd_rm_all_locked(void)
@@ -924,7 +1018,7 @@ static void rec_sd_play_source(void *arg)
     uint32_t remain = cfg->wav.data_size;
     int16_t io_buf[256];
 
-    (void)xSemaphoreTake(g_rec_store.lock, portMAX_DELAY);
+    (void)xSemaphoreTake(g_rec_store.sd_lock, portMAX_DELAY);
     while (remain >= frame_bytes && wave_player_is_running()) {
         UINT br = 0;
         uint32_t to_read = rec_u32_min((uint32_t)sizeof(io_buf), remain);
@@ -965,7 +1059,7 @@ static void rec_sd_play_source(void *arg)
     }
     /* Release the file lock before stop can run the recording-finalize hook. */
     (void)f_close(&cfg->file);
-    xSemaphoreGive(g_rec_store.lock);
+    xSemaphoreGive(g_rec_store.sd_lock);
     wave_player_stop();
     (void)wave_record_enable(cfg->rec_enable_after_done);
     kfree(cfg);
@@ -1082,17 +1176,14 @@ static int rec_vad_set_sample_rate_locked(uint32_t sample_rate_hz)
             printf("[VAD] create failed\r\n");
             return -1;
         }
-        if (fvad_set_mode(g_rec_store.vad, REC_VAD_MODE) != 0) {
-            printf("[VAD] set mode failed\r\n");
-            return -1;
-        }
     }
 
     if (sample_rate_hz == g_rec_store.vad_sample_rate_hz) {
         return 0;
     }
 
-    if (fvad_set_sample_rate(g_rec_store.vad, (int)sample_rate_hz) != 0) {
+    if (fvad_set_mode(g_rec_store.vad, REC_VAD_MODE) != 0 ||
+        fvad_set_sample_rate(g_rec_store.vad, (int)sample_rate_hz) != 0) {
         printf("[VAD] unsupported sample rate: %lu\r\n", (unsigned long)sample_rate_hz);
         g_rec_store.vad_sample_rate_hz = 0U;
         g_rec_store.vad_frame_samples = 0U;
@@ -1138,8 +1229,16 @@ static void rec_vad_process_locked(const int16_t *samples, uint32_t sample_count
         sample_count -= n;
 
         if (g_rec_store.vad_frame_fill == g_rec_store.vad_frame_samples) {
-            int vad = fvad_process(g_rec_store.vad, g_rec_store.vad_frame_buf, g_rec_store.vad_frame_samples);
             g_rec_store.vad_total_frames++;
+            g_rec_store.vad_frame_fill = 0U;
+            int vad = fvad_process(g_rec_store.vad, g_rec_store.vad_frame_buf, g_rec_store.vad_frame_samples);
+            if (g_rec_store.vad_settle_frames != 0U) {
+                g_rec_store.vad_settle_frames--;
+                if (vad >= 0) {
+                    g_rec_store.vad_settle_skipped++;
+                    continue;
+                }
+            }
             if (vad > 0) {
                 g_rec_store.vad_speech_frames++;
                 if (!g_rec_store.speech_active) {
@@ -1160,7 +1259,6 @@ static void rec_vad_process_locked(const int16_t *samples, uint32_t sample_count
                 }
                 g_rec_store.speech_active = false;
             }
-            g_rec_store.vad_frame_fill = 0U;
         }
     }
 }
@@ -1227,14 +1325,14 @@ static int cmd_rec_rm_all(int argc, char **argv)
     (void)argv;
 
 #if RECORDER_ENABLE_SD_STORE
-    if (g_rec_store.lock == NULL) {
+    if (g_rec_store.sd_lock == NULL) {
         return -1;
     }
-    if (xSemaphoreTake(g_rec_store.lock, pdMS_TO_TICKS(200)) != pdTRUE) {
+    if (xSemaphoreTake(g_rec_store.sd_lock, pdMS_TO_TICKS(200)) != pdTRUE) {
         return -1;
     }
     int ret = rec_sd_rm_all_locked();
-    xSemaphoreGive(g_rec_store.lock);
+    xSemaphoreGive(g_rec_store.sd_lock);
     return ret;
 #else
     printf("rec_rm_all: SD storage disabled\r\n");
@@ -1263,15 +1361,15 @@ static int cmd_rec_ls(int argc, char **argv)
         }
     }
 
-    if (g_rec_store.lock == NULL) {
+    if (g_rec_store.sd_lock == NULL) {
         return -1;
     }
-    if (xSemaphoreTake(g_rec_store.lock, pdMS_TO_TICKS(1000)) != pdTRUE) {
+    if (xSemaphoreTake(g_rec_store.sd_lock, pdMS_TO_TICKS(1000)) != pdTRUE) {
         printf("rec_ls: recorder busy, try again\r\n");
         return -1;
     }
     ret = rec_sd_list_files_locked(limit);
-    xSemaphoreGive(g_rec_store.lock);
+    xSemaphoreGive(g_rec_store.sd_lock);
     return ret;
 #else
     (void)argc;
@@ -1301,7 +1399,7 @@ static int cmd_rec_file_play(int argc, char **argv)
         }
         slot = (int)index;
     }
-    if (g_rec_store.lock == NULL) {
+    if (g_rec_store.sd_lock == NULL) {
         return -1;
     }
     ret = wave_player_stop();
@@ -1315,12 +1413,12 @@ static int cmd_rec_file_play(int argc, char **argv)
     }
     bool rec_enable = wave_record_is_enabled();
     (void)wave_record_enable(false);
-    if (xSemaphoreTake(g_rec_store.lock, pdMS_TO_TICKS(200)) != pdTRUE) {
+    if (xSemaphoreTake(g_rec_store.sd_lock, pdMS_TO_TICKS(200)) != pdTRUE) {
         (void)wave_record_enable(rec_enable);
         return -1;
     }
     ret = rec_sd_play_file_locked(argv[1], slot, rec_enable);
-    xSemaphoreGive(g_rec_store.lock);
+    xSemaphoreGive(g_rec_store.sd_lock);
     if (ret != 0) {
         wave_player_stop();
         (void)wave_record_enable(rec_enable);
@@ -1340,17 +1438,17 @@ SHELL_CMD_EXPORT_ALIAS(cmd_rec_file_play, rec_file_play, "play wav file: rec_fil
 static int cmd_rec_sd_store(int argc, char **argv)
 {
 #if RECORDER_ENABLE_SD_STORE
-    if (g_rec_store.lock == NULL) {
+    if (g_rec_store.sd_lock == NULL) {
         return -1;
     }
-    if (xSemaphoreTake(g_rec_store.lock, pdMS_TO_TICKS(200)) != pdTRUE) {
+    if (xSemaphoreTake(g_rec_store.sd_lock, pdMS_TO_TICKS(200)) != pdTRUE) {
         return -1;
     }
 
     if (argc < 2) {
         printf("usage: rec_sd_store <0|1>\r\n");
         printf("rec_sd_store=%u\r\n", g_rec_store.sd_store_enabled ? 1U : 0U);
-        xSemaphoreGive(g_rec_store.lock);
+        xSemaphoreGive(g_rec_store.sd_lock);
         return 0;
     }
 
@@ -1362,7 +1460,7 @@ static int cmd_rec_sd_store(int argc, char **argv)
     g_rec_store.sd_store_enabled = enable;
     printf("rec_sd_store=%u%s\r\n", g_rec_store.sd_store_enabled ? 1U : 0U,
            enable && !g_rec_store.wav_file_open ? " (from next recording)" : "");
-    xSemaphoreGive(g_rec_store.lock);
+    xSemaphoreGive(g_rec_store.sd_lock);
     return 0;
 #else
     (void)argc;
@@ -1379,15 +1477,15 @@ static int cmd_rec_sd_mount(int argc, char **argv)
 #if RECORDER_ENABLE_SD_STORE
     (void)argc;
     (void)argv;
-    if (g_rec_store.lock == NULL) {
+    if (g_rec_store.sd_lock == NULL) {
         return -1;
     }
-    if (xSemaphoreTake(g_rec_store.lock, pdMS_TO_TICKS(500)) != pdTRUE) {
+    if (xSemaphoreTake(g_rec_store.sd_lock, pdMS_TO_TICKS(500)) != pdTRUE) {
         return -1;
     }
 
     int ret = rec_sd_try_init_locked(true);
-    xSemaphoreGive(g_rec_store.lock);
+    xSemaphoreGive(g_rec_store.sd_lock);
     return ret;
 #else
     (void)argc;
@@ -1407,15 +1505,15 @@ static int cmd_rec_sd_format(int argc, char **argv)
         printf("warning: this erases all data on %s\r\n", REC_SD_MOUNT_PATH);
         return -1;
     }
-    if (g_rec_store.lock == NULL) {
+    if (g_rec_store.sd_lock == NULL) {
         return -1;
     }
-    if (xSemaphoreTake(g_rec_store.lock, pdMS_TO_TICKS(500)) != pdTRUE) {
+    if (xSemaphoreTake(g_rec_store.sd_lock, pdMS_TO_TICKS(500)) != pdTRUE) {
         return -1;
     }
 
     int ret = rec_sd_format_locked();
-    xSemaphoreGive(g_rec_store.lock);
+    xSemaphoreGive(g_rec_store.sd_lock);
     return ret;
 #else
     (void)argc;
@@ -1427,28 +1525,48 @@ static int cmd_rec_sd_format(int argc, char **argv)
 
 SHELL_CMD_EXPORT_ALIAS(cmd_rec_sd_format, rec_sd_format, "format SD card to FAT32: rec_sd_format confirm");
 
-#if RECORDER_ENABLE_SD_STORE
 void wave_player_rec_prepare(uint32_t sample_rate_hz, uint8_t channels)
 {
-    if (g_rec_store.lock == NULL) {
+#ifdef CONFIG_LIBFVAD
+    if (g_rec_store.lock != NULL) {
+        xSemaphoreTake(g_rec_store.lock, portMAX_DELAY);
+        if (g_rec_store.vad != NULL) {
+            fvad_reset(g_rec_store.vad);
+        }
+        g_rec_store.vad_sample_rate_hz = 0U;
+        g_rec_store.vad_frame_fill = 0U;
+        g_rec_store.speech_active = false;
+        /* Train the noise estimator before reporting speech. Keep all PCM samples. */
+        g_rec_store.vad_settle_frames = REC_VAD_SETTLE_MS / REC_VAD_FRAME_MS;
+        (void)rec_vad_set_sample_rate_locked(sample_rate_hz);
+        xSemaphoreGive(g_rec_store.lock);
+    }
+#endif
+#if RECORDER_ENABLE_SD_STORE
+    if (g_rec_store.sd_task == NULL) {
         return;
     }
-    if (xSemaphoreTake(g_rec_store.lock, portMAX_DELAY) == pdTRUE) {
+    if (xSemaphoreTake(g_rec_store.sd_lock, portMAX_DELAY) == pdTRUE) {
         if (g_rec_store.sd_store_enabled && g_rec_store.sd_fs_ready &&
             rec_sd_open_next_wav_locked(sample_rate_hz, channels) != 0) {
             g_rec_store.sd_fs_ready = false;
             printf("[REC] disable SD store after file preparation error\r\n");
         }
-        xSemaphoreGive(g_rec_store.lock);
+        xSemaphoreGive(g_rec_store.sd_lock);
     }
+#else
+    (void)sample_rate_hz;
+    (void)channels;
+#endif
 }
 
+#if RECORDER_ENABLE_SD_STORE
 static void rec_store_on_stop(void *user_data)
 {
     (void)user_data;
-    if (xSemaphoreTake(g_rec_store.lock, portMAX_DELAY) == pdTRUE) {
+    if (g_rec_store.sd_task != NULL && xSemaphoreTake(g_rec_store.sd_lock, portMAX_DELAY) == pdTRUE) {
         rec_sd_close_wav_locked();
-        xSemaphoreGive(g_rec_store.lock);
+        xSemaphoreGive(g_rec_store.sd_lock);
     }
 }
 #endif
@@ -1468,26 +1586,7 @@ static void rec_store_on_interleaved_frame(const wave_player_rec_frame_t *frame,
         return;
     }
 #if RECORDER_ENABLE_SD_STORE
-    /* SD writes may outlast this DMA block's reuse period. */
-    static int16_t pcm[((WAVE_PLAYER_REC_MAX_FS_HZ * WAVE_PLAYER_REC_FRAME_MS) / 1000U) *
-                       WAVE_PLAYER_REC_CHANNELS];
-    if (xSemaphoreTake(g_rec_store.lock, 0) == pdTRUE) {
-        if (g_rec_store.sd_store_enabled && g_rec_store.sd_fs_ready && g_rec_store.wav_file_open) {
-            memcpy(pcm, samples, sample_count * channels * sizeof(int16_t));
-            for (uint32_t i = 0; frame->muted_mic_mask != 0U && i < sample_count; ++i) {
-                for (uint8_t c = 0; c < channels; ++c) {
-                    if (frame->muted_mic_mask & (1U << c)) {
-                        pcm[i * channels + c] = 0;
-                    }
-                }
-            }
-            samples = pcm;
-            rec_sd_store_samples_locked(samples, sample_count, frame->sample_rate_hz, channels);
-        }
-        xSemaphoreGive(g_rec_store.lock);
-    } else {
-        g_rec_store.cb_lock_busy_drop_count++;
-    }
+    rec_sd_queue_frame(frame);
 #endif
     if (mask == 0U ||
         ((mask | frame->layout.ref_mask) >> channels) != 0U ||
@@ -1542,6 +1641,7 @@ static int cmd_rec_vad_diag(int argc, char **argv)
            (unsigned long)g_rec_store.vad_silence_frames, (unsigned long)g_rec_store.vad_err_frames,
            (unsigned long)g_rec_store.vad_speech_start_events, (unsigned long)g_rec_store.vad_speech_end_events,
            g_rec_store.speech_active ? 1U : 0U);
+    printf("rec_vad_diag: settling=%lu\r\n", (unsigned long)g_rec_store.vad_settle_skipped);
     printf("rec_vad_diag: sample_rate=%lu frame_samples=%lu frame_fill=%lu\r\n",
            (unsigned long)g_rec_store.vad_sample_rate_hz, (unsigned long)g_rec_store.vad_frame_samples,
            (unsigned long)g_rec_store.vad_frame_fill);
@@ -1563,15 +1663,25 @@ static int cmd_rec_diag(int argc, char **argv)
     if (g_rec_store.lock == NULL) {
         return -1;
     }
-    if (xSemaphoreTake(g_rec_store.lock, pdMS_TO_TICKS(200)) != pdTRUE) {
+#if RECORDER_ENABLE_SD_STORE
+    if (g_rec_store.sd_lock != NULL && xSemaphoreTake(g_rec_store.sd_lock, pdMS_TO_TICKS(500)) != pdTRUE) {
         return -1;
     }
-
+#endif
+    if (xSemaphoreTake(g_rec_store.lock, pdMS_TO_TICKS(200)) != pdTRUE) {
+#if RECORDER_ENABLE_SD_STORE
+        if (g_rec_store.sd_lock != NULL) {
+            xSemaphoreGive(g_rec_store.sd_lock);
+        }
+#endif
+        return -1;
+    }
     if (argc >= 2 && strcmp(argv[1], "clr") == 0) {
+        taskENTER_CRITICAL();
         rec_diag_reset_locked();
+        taskEXIT_CRITICAL();
         printf("rec_diag: cleared\r\n");
-        xSemaphoreGive(g_rec_store.lock);
-        return 0;
+        goto done;
     }
 
     printf("rec_diag: cb_count=%lu, lock_drop=%lu, cb_max_us=%lu, cb_over_2ms=%lu, cb_over_frame=%lu\r\n",
@@ -1584,11 +1694,19 @@ static int cmd_rec_diag(int argc, char **argv)
     printf("rec_diag: sd_write_calls=%lu, sd_write_max_us=%lu, sd_write_fail=%lu, sd_write_bytes=%lu\r\n",
            (unsigned long)g_rec_store.sd_write_calls, (unsigned long)g_rec_store.sd_write_max_us,
            (unsigned long)g_rec_store.sd_write_fail_count, (unsigned long)g_rec_store.sd_write_bytes_total);
+    printf("rec_diag: sd_queue_peak=%lu, sd_queue_overflow=%u\r\n", (unsigned long)g_rec_store.sd_queue_peak,
+           g_rec_store.sd_queue_overflow ? 1U : 0U);
 #else
     printf("rec_diag: SD store disabled\r\n");
 #endif
 
+done:
     xSemaphoreGive(g_rec_store.lock);
+#if RECORDER_ENABLE_SD_STORE
+    if (g_rec_store.sd_lock != NULL) {
+        xSemaphoreGive(g_rec_store.sd_lock);
+    }
+#endif
     return 0;
 }
 
@@ -1604,19 +1722,19 @@ int recorder_storage_init(void)
     rec_diag_reset_locked();
 
 #if RECORDER_ENABLE_SD_STORE
-    g_rec_store.sd_driver_ready = false;
-    g_rec_store.sd_init_done = false;
-    g_rec_store.sd_fs_ready = false;
     g_rec_store.sd_store_enabled = (REC_SD_STORE_DEFAULT_ENABLE != 0U);
-    g_rec_store.wav_file_open = false;
-    g_rec_store.wav_path[0] = '\0';
-    g_rec_store.wav_seq = 0U;
-    g_rec_store.wav_sample_rate_hz = 0U;
-    g_rec_store.wav_data_bytes = 0U;
-
-    if (rec_sd_try_init_locked(false) != 0) {
-        printf("[WARN] SD init failed, continue with VAD only\r\n");
+    g_rec_store.sd_lock = xSemaphoreCreateMutex();
+    g_rec_store.sd_queue =
+        xStreamBufferCreateStatic(sizeof(g_sd_pcm_queue), 1U, g_sd_pcm_queue, &g_rec_store.sd_stream);
+    if (g_rec_store.sd_lock != NULL && g_rec_store.sd_queue != NULL &&
+        xTaskCreate(rec_sd_writer, "rec_sd", 768U, NULL, tskIDLE_PRIORITY + 1U, &g_rec_store.sd_task) == pdPASS) {
+        if (rec_sd_try_init_locked(false) != 0) {
+            printf("[WARN] SD init failed, continue with VAD only\r\n");
+        }
+    } else {
+        printf("[WARN] SD writer init failed, continue with VAD only\r\n");
     }
+
     printf("[REC] SD store default=%u (set via rec_sd_store <0|1>)\r\n", g_rec_store.sd_store_enabled ? 1U : 0U);
 #endif
 

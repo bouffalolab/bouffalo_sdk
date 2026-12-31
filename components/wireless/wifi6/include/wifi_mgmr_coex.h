@@ -104,7 +104,7 @@ int wifi_mgmr_coex_board_configure(
 int wifi_mgmr_coex_board_config_get(
     struct wifi_mgmr_coex_board_config *config);
 
-/** Enable PS-PTA on a supported, connected 2.4 GHz STA. */
+/** Enable PS-PTA on a connected single STA if the RF path and band support it. */
 int wifi_mgmr_coex_start(void);
 /** Disable only PS-PTA; retain the topology's hardware baseline. */
 int wifi_mgmr_coex_stop(void);

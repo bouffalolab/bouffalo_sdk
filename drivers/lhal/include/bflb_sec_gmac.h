@@ -50,6 +50,9 @@ extern "C" {
 
 void bflb_sec_gmac_le_enable(struct bflb_device_s *dev);
 void bflb_sec_gmac_link_enable(struct bflb_device_s *dev, uint8_t enable);
+/**
+ * @param [in] len Input length in bytes, a multiple of 16 from 16 to 1048560.
+ */
 int bflb_sec_gmac_link_work(struct bflb_device_s *dev, uint32_t addr, const uint8_t *in, uint32_t len, uint8_t *out);
 int bflb_group0_request_gmac_access(struct bflb_device_s *dev);
 void bflb_group0_release_gmac_access(struct bflb_device_s *dev);

@@ -205,6 +205,15 @@ fail:
     return -1;
 }
 
+static int audio_codec_jy6416_sync_playback_controls(audio_codec_dev_t *dev)
+{
+    if (dev == NULL || dev->priv != &g_jy6416_ctx) {
+        return -1;
+    }
+
+    return audio_codec_jy6311_driver.sync_playback_controls(&g_jy6416_ctx.jy6311);
+}
+
 static int audio_codec_jy6416_set_speaker_channel_mute(audio_codec_dev_t *dev, uint16_t slot_mask, bool mute)
 {
     if (dev == NULL || dev->i2c == NULL || dev->priv != &g_jy6416_ctx || slot_mask == 0) {
@@ -436,6 +445,7 @@ const audio_codec_driver_t audio_codec_jy6416_driver = {
     .set_mic_channel_volume = audio_codec_jy6416_set_mic_channel_volume,
     .set_mic_channel_gain_db = audio_codec_jy6416_set_mic_channel_gain_db,
     .set_sample_rate = audio_codec_jy6416_set_sample_rate,
+    .sync_playback_controls = audio_codec_jy6416_sync_playback_controls,
     .calc_mclk_hz = audio_codec_jy6416_calc_mclk_hz,
     .type = AUDIO_CODEC_TYPE_JY6416,
     .i2c_addrs_num = (uint8_t)(sizeof(jy6416_addrs) / sizeof(jy6416_addrs[0])),

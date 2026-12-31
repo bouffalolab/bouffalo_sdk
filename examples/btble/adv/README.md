@@ -74,6 +74,8 @@ make flash CHIP=bl616cl COMX=/dev/ttyACM1
 
 ## Beacon Configuration
 
+This example uses iBeacon advertising data. To broadcast other content, replace `adv_data` in `main.c` and pass the new data length to `btble_adv_set_data()`.
+
 Edit `main.c`:
 
 ```c

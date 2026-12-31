@@ -24,6 +24,10 @@
 #include <wifi_mgmr_ext.h>
 #include <nethub.h>
 
+#if defined(CONFIG_NETHUB_PROFILE_USB) && defined(CONFIG_NETHUB_USB_MSC)
+#include <app_usb_composite.h>
+#endif
+
 #ifdef BL616
 #include <bl616_glb.h>
 #include <bl616_hbn.h>
@@ -74,6 +78,15 @@ static int lp_enter(void *arg)
     (void)arg;
 #if defined(CONFIG_MR_SDIO_DRIVER) && defined(CONFIG_NETHUB_PROFILE_SDIO)
 #endif
+#if defined(CONFIG_NETHUB_PROFILE_USB) && defined(CONFIG_NETHUB_USB_MSC)
+    if (!app_usb_composite_msc_idle()) {
+        printf("[LP] MSC transfer active; USB will be stopped for low power\r\n");
+    }
+
+    if (nethub_host_link_lowpower_prepare() != NETHUB_OK) {
+        printf("[LP] USB low power prepare failed\r\n");
+    }
+#endif
     return 0;
 }
 
@@ -87,13 +100,23 @@ static int lp_exit(void *arg)
     /* recovery system_clock_init\peripheral_clock_init\console_init*/
     board_recovery();
 
-#if defined(BL616) || defined(BL616CL)
+#if defined(CONFIG_NETHUB_USB_MSC)
+    board_sdh_gpio_init();
+#endif
+
+#if defined(BL616)
     GLB_Set_EM_Sel(GLB_WRAM160KB_EM0KB);
 #endif
 
     board_rf_ctl(BRD_CTL_RF_RESET_DEFAULT, 0);
 
     vPortSetupTimerInterrupt();
+
+#if defined(CONFIG_NETHUB_PROFILE_USB) && defined(CONFIG_NETHUB_USB_MSC)
+    if (nethub_host_link_lowpower_resume() != NETHUB_OK) {
+        printf("[LP] USB low power resume failed\r\n");
+    }
+#endif
 
     bflb_uart_rxint_mask(uart_shell, false);
     bflb_irq_attach(uart_shell->irq_num, (irq_callback)uart_shell_isr, NULL);

@@ -147,7 +147,7 @@ int mpi_hensel_quad_mod_inv_prime_n(mbedtls_mpi *U, const mbedtls_mpi *a, mbedtl
 cleanup:
     mbedtls_mpi_free(&tmp);
 
-    return 0;
+    return ret;
 }
 
 // scalar_len: number of uint32_t

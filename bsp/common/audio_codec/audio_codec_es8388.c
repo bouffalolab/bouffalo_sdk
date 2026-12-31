@@ -476,6 +476,37 @@ static int audio_codec_es8388_set_speaker_channel_mute(audio_codec_dev_t *dev, u
     return mask == 0x03 ? audio_codec_es8388_set_mute(dev, value) : -2;
 }
 
+static int es8388_set_reg(audio_codec_dev_t *dev, int reg, int value)
+{
+    if ((unsigned)reg > UINT8_MAX || (unsigned)value > UINT8_MAX) {
+        return -1;
+    }
+    return es8388_write_reg(dev->i2c, dev->i2c_addr, reg, value);
+}
+
+static int es8388_get_reg(audio_codec_dev_t *dev, int reg, int *value)
+{
+    uint8_t data;
+    if ((unsigned)reg > UINT8_MAX || es8388_read_reg(dev->i2c, dev->i2c_addr, reg, &data)) {
+        return -1;
+    }
+    *value = data;
+    return 0;
+}
+
+static int es8388_dump_reg(audio_codec_dev_t *dev)
+{
+    for (int i = 0; i < 0x3F; i++) {
+        uint8_t tmp = 0;
+        if (es8388_read_reg(dev->i2c, dev->i2c_addr, (uint8_t)i, &tmp) != 0) {
+            printf("iic read err\r\n");
+            return -1;
+        }
+        printf("Reg[%02d]=0x%02x \n", i, tmp);
+    }
+    return 0;
+}
+
 static const uint8_t es8388_addrs[] = { ES8388_I2C_DEFAULT_ADDR };
 
 const audio_codec_driver_t audio_codec_es8388_driver = {
@@ -483,6 +514,9 @@ const audio_codec_driver_t audio_codec_es8388_driver = {
     .name = "ES8388",
     .i2c_addrs = es8388_addrs,
     .i2c_addrs_num = sizeof(es8388_addrs) / sizeof(es8388_addrs[0]),
+    .set_reg = es8388_set_reg,
+    .get_reg = es8388_get_reg,
+    .dump_reg = es8388_dump_reg,
     .probe = audio_codec_es8388_probe,
     .init = audio_codec_es8388_init,
     .get_mic_channel_caps = audio_codec_es8388_get_mic_channel_caps,
@@ -494,16 +528,3 @@ const audio_codec_driver_t audio_codec_es8388_driver = {
     .set_sample_rate = audio_codec_es8388_set_sample_rate,
     .calc_mclk_hz = audio_codec_es8388_calc_mclk_hz,
 };
-
-static int AUDIO_CODEC_UNUSED es8388_legacy_reg_dump(struct bflb_device_s *i2c, uint8_t addr)
-{
-    for (int i = 0; i < 0x3F; i++) {
-        uint8_t tmp = 0;
-        if (es8388_read_reg(i2c, addr, (uint8_t)i, &tmp) != 0) {
-            printf("iic read err\r\n");
-            return -1;
-        }
-        printf("Reg[%02d]=0x%02x \n", i, tmp);
-    }
-    return 0;
-}

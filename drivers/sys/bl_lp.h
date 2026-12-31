@@ -59,7 +59,7 @@
 #define BEACON_STAMP_APP    2
 
 /* soft interrupt */
-#if defined(BL618DG) && !defined(CPU_MODEL_A0)
+#if defined(BL618DG)
 #define BL_LP_SOFT_INT_TRIG  (bflb_irq_set_pending(MSOFT_IRQn))
 #define BL_LP_SOFT_INT_CLEAR (bflb_irq_clear_pending(MSOFT_IRQn))
 #else

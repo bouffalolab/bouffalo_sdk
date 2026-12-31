@@ -168,7 +168,7 @@ uint8_t bflb_ef_ctrl_get_trim_parity(uint32_t val, uint8_t len);
  */
 int bflb_ef_ctrl_busy(struct bflb_device_s *dev);
 
-#if defined(BL618DG) && !defined(CPU_MODEL_A0)
+#if defined(BL618DG)
 /****************************************************************************/ /**
  * @brief  Check efuse region1 busy status
  *

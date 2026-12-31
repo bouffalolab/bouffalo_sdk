@@ -14,7 +14,7 @@
 #include "usbd_cdc_acm.h"
 #include "usbd_core.h"
 
-#if defined(BL616CL)
+#if defined(BL616CL) || defined(BL602P)
 #define USB_CONSOLE_EFUSE_VID_PID_OFFSET 0x78U
 #elif defined(BL618DG)
 #define USB_CONSOLE_EFUSE_VID_PID_OFFSET 0xF8U

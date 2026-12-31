@@ -20,36 +20,31 @@ BL618DG 在 5 GHz、40 MHz 下的四方向吞吐见
 
 | 芯片与拓扑 | Wi-Fi 频段 | 自动基础配置 | 可选 PS-PTA |
 |---|---|---|---|
-| BL616 / BL616CL combo | 2.4 GHz | 硬件 PTA | 已连接的单 STA |
-| BL618DG combo | 2.4 GHz | 硬件 PTA | 已连接的单 STA |
-| BL618DG standalone 单天线/SPDT | 2.4 GHz | 动态 PTA/SPDT | 已连接的单 STA |
-| BL618DG standalone 单天线/SPDT | 5 GHz | SPDT 固定 BT，5G channel-aware 配置 | 不使用 |
-| BL618DG standalone 双天线 | 2.4 / 5 GHz | 并行共存，需发布版 MACSW 库支持 | 不使用 |
+| BL616 / BL616CL Combo | 2.4 GHz | 硬件 PTA | 已连接的单 STA |
+| BL618DG Combo | 2.4 GHz、5 GHz | 硬件 PTA | 已连接的单 STA |
+| BL618DG Standalone 单天线/SPDT | 2.4 GHz | PTA 控制 SPDT 切换天线 | 已连接的单 STA |
+| BL618DG Standalone 单天线/SPDT | 5 GHz | SPDT 固定在蓝牙侧，Wi-Fi 使用 5 GHz 通路 | 不支持 |
+| BL618DG Standalone 双天线 | 2.4 GHz、5 GHz | Wi-Fi 和蓝牙各用一根天线，可并行工作 | 不支持 |
 
-应用链接预编译的发布版 MACSW 库。`CONFIG_COEX_BOARD_TOPOLOGY_STANDALONE_DUAL_ANT` 用于声明
-双天线板级拓扑，仅在所用发布版 MACSW 库支持双天线并行共存时选择。
-BL618DG combo 的当前共存配置限于 2.4 GHz。
+BL618DG 在 Combo 模式下，2.4 GHz 和 5 GHz 均支持硬件 PTA 和 PS-PTA。
+同一时间只能使用一个频段，切换频段无需更改拓扑或重新编译固件。
 
-基础硬件共存适用于上述配置的 STA、AP，以及使用相同完整信道配置的 STA+AP；不同信道的
-STA+AP 不支持。PS-PTA 只用于受支持的 2.4 GHz 单 STA，不用于 AP、STA+AP 或 5 GHz。
-Wi-Fi 同一时刻只使用一个频段，不支持 2.4 GHz 与 5 GHz 双频同时工作。
+基础硬件共存支持 STA、AP 和同信道的 STA+AP。STA 与 AP 同时工作时，主信道、带宽和中心频率
+必须一致。PS-PTA 仅适用于表中支持的单 STA 场景，不支持 AP 或 STA+AP。
 
 ### BL618DG 的 RF 模式与天线接线
 
-编译期通过 `Wi-Fi/Bluetooth coexistence` 菜单选择 RF 模式。combo 使用内部共享 RF 路径：
-单天线板、双天线板都可以选，不需要改接线、指定 SPDT GPIO 或开启双天线实验许可。
-只有选择 standalone 时才按实际接线区分单天线 SPDT 与双天线。运行期不通过 shell 切换：
+单天线板和双天线板都可以使用 Combo。使用独立的蓝牙射频引脚（BZ）时，
+请根据原理图中 BZ 与天线的连接方式选择 Standalone 单天线或双天线。
 
 | 拓扑 | RF 与天线连接 | Kconfig 拓扑 | 准备模式（SDK 自动） |
 |---|---|---|---|
-| Combo | 内部 combo/2G path，不配置外部 SPDT | `CONFIG_COEX_BOARD_TOPOLOGY_COMBO` | combo |
+| Combo | 蓝牙与 Wi-Fi 2.4 GHz 共用芯片内部射频通路，无需配置外部 SPDT | `CONFIG_COEX_BOARD_TOPOLOGY_COMBO` | combo |
 | Standalone 单天线 | BZ 与 Wi-Fi 2.4G 经 SPDT，5G 经 diplexer，合用一根天线 | `CONFIG_COEX_BOARD_TOPOLOGY_STANDALONE_SINGLE_ANT_SPDT` | standalone |
 | Standalone 双天线 | BZ 独立天线；Wi-Fi 使用另一根双频天线，无 SPDT | `CONFIG_COEX_BOARD_TOPOLOGY_STANDALONE_DUAL_ANT` | standalone |
 
-按原理图选择拓扑，不需要提前选择 Wi-Fi band，也不能把 SPDT 单天线板配置成双天线。
-拓扑决定 WIRELESS 记录准备的 RF 模式（combo 或 standalone）以及是否占用 SPDT GPIO；
-未选择拓扑则构建失败。仅 standalone 双天线须显式设置 `CONFIG_COEX_DUAL_ANT_EXPERIMENTAL=y`；
-此许可属于 SDK，三种模式使用同一份 BL618DG MACSW 库。
+选择 Standalone 双天线时，还需设置 `CONFIG_COEX_DUAL_ANT_EXPERIMENTAL=y`。
+双天线板使用 Combo 时无需开启此选项。
 
 仅单天线 SPDT 必须显式指定 `CONFIG_COEX_BOARD_SPDT_GPIO`（十进制 0–52），漏填不允许构建。
 双天线与 combo 不指定，也不占用 SPDT GPIO。
@@ -58,15 +53,11 @@ Wi-Fi 同一时刻只使用一个频段，不支持 2.4 GHz 与 5 GHz 双频同�
 
 ## 3. 上电初始化
 
-BL618DG 的拓扑和 RF 模式在编译期确定，启动顺序由 SDK 的 SYSINIT 完成，不需要 shell 命令：
+BL618DG 上电后自动初始化射频和 Wi-Fi，无需手动切换射频通路。
 
-1. 在 menuconfig 的 `Wi-Fi/Bluetooth coexistence` 菜单或工程 defconfig 中，选择与板卡匹配、
-   且由发布版 MACSW 库支持的拓扑。
-2. 编译、烧录并复位；
-3. SYSINIT 的 WIRELESS 记录在 `main()`/shell 之前发布板级配置并准备 RF，校验 RF 状态后启动
-   Wi-Fi 固件和 manager。失败时打印日志并中止启动。
-4. BL618DG 看到 `RF is ready` 和 shell 提示符后即可使用 Wi-Fi 命令。需要 Bluetooth 时，
-   执行一次 `wifi_bt_init` 并等到 `BD_ADDR` 日志。
+1. 在 menuconfig 的 `Wi-Fi/Bluetooth coexistence` 菜单或工程 defconfig 中，按第 2 节选择与板卡接线匹配的拓扑。
+2. 编译、烧录并复位。看到 `RF is ready` 和 shell 提示符后，即可使用 Wi-Fi 命令。
+3. 如需使用蓝牙，执行一次 `wifi_bt_init`，等待出现 `BD_ADDR` 日志。
 
 仅对原理图明确使用 GPIO18 的单天线板，其板型 defconfig 示例为：
 
@@ -124,6 +115,18 @@ wifi_ap_start -s COEX_2G_AP -a WPA2 -k <passphrase> -c 6 -b 0 -I 192.168.169.1
 BLE 广播、GATT 服务和对端连接由应用启动。两种 Wi-Fi 角色均不需要硬件 start；单 STA 可按
 第 5 节选择 PS-PTA。
 
+### BL618DG Combo：5 GHz STA
+
+选择 `CONFIG_COEX_BOARD_TOPOLOGY_COMBO`，按路由器的 5 GHz 主信道连接。开放网络省略密码：
+
+```text
+wifi_sta_connect -b <BSSID_5G> -c <primary_channel> <SSID_5G> [password]
+```
+
+取得 IP 后执行 `wifi_coex_status`。看到 `band=5g`、`hardware_configured=1`、`active=1` 和
+`runtime=hardware_only`，表示 5 GHz 硬件 PTA 已生效。仅需硬件共存时无需再执行命令；
+如需为 Wi-Fi 设置发送时间窗口，按第 5 节开启 PS-PTA。
+
 ### Standalone 单天线：5 GHz STA / AP + BT/BLE
 
 按第 3 节选择 `CONFIG_COEX_BOARD_TOPOLOGY_STANDALONE_SINGLE_ANT_SPDT` 并完成构建、
@@ -150,7 +153,7 @@ wifi_ap_start -s COEX_5G_AP -a WPA2 -k <passphrase> -c 36 -b 1 -I 192.168.169.1
 
 ### PS-PTA
 
-受支持的 2.4 GHz 单 STA 获得 IP 后，先关闭普通 STA 省电，再开启 PS-PTA。
+受支持的单 STA 获得 IP 后，先关闭普通 STA 省电，再开启 PS-PTA。
 
 ```text
 wifi_sta_ps_off
@@ -159,7 +162,8 @@ wifi_coex_start
 wifi_coex_status
 ```
 
-Duty 范围为 `10～90 ms`，表示每个 TBTT 周期内的 Wi-Fi active window，常见周期约 100 ms。
+Duty 范围为 `10～90 ms`，表示每个 TBTT 周期内的 Wi-Fi active window。Beacon 间隔为
+100 TU（102.4 ms）时，`50` 表示名义开窗 48.83%，并非保证另一侧获得一半空口时间。
 可以提前设置或运行中调整；未开启 PS-PTA 时仅保存该值。
 
 确认 `ps_pta_running=1`。PS-PTA 负责运行期间的 STA 省电控制。

@@ -73,8 +73,10 @@ The application enables the components it uses in `defconfig`. The Link BSP prov
 | 4-bit SD card | Enable `CONFIG_BSP_SDH_SD=y` and call `board_sdh_gpio_init()` before card initialization. For FatFs, also enable `CONFIG_FATFS=y` and `CONFIG_FATFS_SDH_SDCARD=y`, then call `fatfs_sdh_driver_register()` before mounting. |
 | SPI NOR | Call `board_spi0_gpio_init()`, then configure SPI0 as a master and use a SPI NOR driver suited to the fitted flash. |
 | UART1 | Call `board_uartx_gpio_init()` and configure `uart1` for the required baud rate and frame format. |
+| SDIO header | Call `board_sdio_gpio_init()` before using J14. |
+| USB pins | Applications using `BOARD_USB_VIA_GPIO` call `board_usb_gpio_init()` before starting USB. |
 
-If the Ethernet-only application does not initialize TCP/IP through SYSINIT, it can call `tcpip_init(NULL, NULL)` before `lwip_emac_start()` when `CONFIG_COMPAT_V2=y`. `tcpip_init()` is a deprecated compatibility API.
+For Ethernet-only applications, enable `CONFIG_LWIP_STANDALONE_INIT=y` to start TCP/IP through SYSINIT before application main. The [lwip_emac example](../../../examples/peripherals/emac/lwip_emac/README.md) enables this by default.
 
 ## Pin and peripheral sharing
 

@@ -3,8 +3,4 @@ CONFIG_POSIX = y
 CONFIG_SHELL = y
 CONFIG_PING = y
 
-ifeq ($(CHIP),bl618dg)
-    CONFIG_WRAM_FOR_AP_SIZE = 0x28000
-endif
-
 CONFIG_MQTT          =y

@@ -42,8 +42,6 @@ those variables.
 | BL616/BL616CL | `rv32imafc_zicsr_zifencei` | `ilp32f` | `rv32imafc_zicsr_zifencei/ilp32f` |
 | BL618DG b0 AP/NP | `rv32imafdc_zicsr_zifencei` | `ilp32d` | `rv32imafd_zicsr_zifencei/ilp32d` |
 | BL618DG b0 LP | `rv32emc_zicsr_zifencei` | `ilp32e` | `rv32emc_zicsr_zifencei/ilp32e` |
-| BL618DG a0 AP/NP | `rv32imafc_zicsr_zifencei` | `ilp32f` | `rv32imafc_zicsr_zifencei/ilp32f` |
-| BL618DG a0 LP | `rv32emc_zicsr_zifencei` | `ilp32e` | `rv32emc_zicsr_zifencei/ilp32e` |
 
 The `_zicsr_zifencei` suffix is part of the flags. The same `-march` /
 `-mabi` pair is used at both compile and link time.

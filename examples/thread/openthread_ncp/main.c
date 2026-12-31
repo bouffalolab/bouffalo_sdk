@@ -17,10 +17,6 @@
 #include <bflb_mtd.h>
 
 #include <lmac154.h>
-#if defined (BL616) || defined (BL702L)
-#include <lmac154_fpt.h>
-#endif
-#include <zb_timer.h>
 
 #include OPENTHREAD_PROJECT_CORE_CONFIG_FILE
 #include <openthread_port.h>
@@ -29,29 +25,6 @@
 #include <openthread/platform/logging.h>
 
 #include "board.h"
-
-void lmac154_app_init(void)
-{
-    lmac154_init();
-    lmac154_enableCoex();
-    lmac154_setStd2015Extra(true);
-    lmac154_setTxRetry(0);
-    lmac154_fptClear();
-    lmac154_setEnhAckWaitTime((LMAC154_AIFS + 10 + (6 + 42) * 2) << LMAC154_US_PER_SYMBOL_BITS);
-    lmac154_setRxStateWhenIdle(true);
-
-#if defined(BL702L)
-    lmac154_setTxRxTransTime(0xA0);
-#endif
-#if OPENTHREAD_FTD && (defined (BL616) || defined(BL702L))
-    lmac154_setFramePendingMode(LMAC154_FPT_ANY);
-#endif
-
-    zb_timer_cfg(bflb_mtimer_get_time_us() >> LMAC154_US_PER_SYMBOL_BITS);
-
-    bflb_irq_attach(M154_INT_IRQn, (irq_callback)lmac154_getInterruptCallback(), NULL);
-    bflb_irq_enable(M154_INT_IRQn);
-}
 
 #if defined(BL618DG) && defined(CONFIG_OT_RCP)
 static void app_raw_receive_done(otInstance *aInstance, otRadioFrame *aFrame, otError aError)
@@ -76,17 +49,15 @@ void otrInitUser(otInstance * instance)
               "rcp-fw built " __DATE__ " " __TIME__);
 }
 
+#if defined(BL616) && defined(CONFIG_LMAC154)
 void vApplicationTickHook( void )
 {
-#ifdef BL616
     lmac154_monitor(10000);
-#endif
 }
+#endif
 
 static void prvInitTask(void *pvParameters)
 {
-    lmac154_app_init();
-
     struct bflb_device_s *uart0 = bflb_device_get_by_name("uart0");
     ot_uart_init(uart0);
 

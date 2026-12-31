@@ -88,6 +88,16 @@ config WL80211
 
 endchoice
 
+config WIFI_HOTCODE_IN_RAM
+    bool "Run Wi-Fi hot paths in on-chip RAM"
+    depends on FHOST && CHIP = "bl618dg"
+    default y
+    select LWIP_IRAM_OPTIMIZATION
+    select FREERTOS_IRAM_OPTIMIZATION
+    help
+      Move selected FHOST, network adapter and MAC operations from Flash
+      to on-chip RAM. FreeRTOS and lwIP hot paths are configured separately.
+
 config LMAC154
     bool "IEEE 802.15.4 MAC"
     default n
@@ -176,6 +186,15 @@ config MACSW_LOG_NO_PRINT
     default n
     help
       default n
+
+config MACSW_CACHE_AFFINITY
+    bool "Wi-Fi 6 MAC software cache-affinity code placement"
+    depends on WIFI6
+    default y
+    help
+      Place the Wi-Fi 6 hot-path TX/RX functions in a cache-affinity aware
+      layout inside the XIP text section (macsw_cache_affinity.ld.in).
+      Disable to fall back to the default link order.
 
 config BL_WPA_SUPPLICANT
     bool "Bouffalo WPA supplicant"
@@ -356,17 +375,16 @@ config OTBR_REST
     depends on OTBR
     default n
 
-config OT_RCP_HOST
+config OT_HOST
     bool "OpenThread host of a radio co-processor"
-    depends on THREAD && !OT_NCP && !OT_RCP
+    depends on THREAD && (CHIP = "bl616" || CHIP = "bl616cl" || CHIP = "bl618dg")
     default n
     help
       Run the OpenThread stack on this chip with the 802.15.4 radio on a
-      co-processor reached over spinel. The on-chip lmac154 port is not built.
-
+      co-processor reached over spinel.
 choice
     prompt "OpenThread co-processor mode"
-    depends on THREAD
+    depends on THREAD && !OT_HOST
     optional
 
 config OT_NCP

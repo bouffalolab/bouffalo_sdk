@@ -6,7 +6,7 @@ find_package(bouffalo_sdk REQUIRED HINTS $ENV{BL_SDK_BASE})
 # User
 
 target_sources(app PRIVATE
-                    ../common/multimedia_port_common.c
+                    multimedia_port_common.c
                     app/app_main.c
                     app/player/app_minialsa.c
                     app/player/audio_file.c

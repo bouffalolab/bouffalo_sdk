@@ -21,17 +21,10 @@ StackSize = 0x1000; /*  4KB */
 
 VerOffset = 0xC00;
 Boot2Size = 0xC000;
-#ifdef CPU_MODEL_A0
-Boot2XipBase = 0x80000000;
-Boot2PsramBase = 0x88000000;
-Boot2RamBase = 0x61000000;
-Boot2NocacheBase = 0x21000000;
-#else
 Boot2XipBase = 0xB0000000;
 Boot2PsramBase = 0xB8000000;
 Boot2RamBase = 0xA1000000;
 Boot2NocacheBase = 0x21000000;
-#endif
 /* Not pass para to app since it will get itself */
 PROVIDE(__boot2_pass_param_addr = 0);
 MEMORY

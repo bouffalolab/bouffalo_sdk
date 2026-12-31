@@ -1,43 +1,50 @@
-# SPI-NAND + FatFs
+# Raw SPI NAND
 
-Uses the Bouffalo SPI-NAND driver and Daniel Beer Dhara FTL from `components/spi_nand`.
-The example writes `/flash/spi_nand_test.bin`, overwrites an unaligned region,
-syncs/unmounts, reinitializes the NAND, then checks the stored file.
+This example uses CherryFlash directly to identify a SPI NAND and read the
+first 16 bytes of block 0/page 0. The default does not program or erase NAND.
+It does not use Dhara or a filesystem. For file operations, use
+`examples/fatfs`.
 
-The driver detects the model from its three-byte JEDEC ID:
+## Dependencies and wiring
 
-| Model | JEDEC ID | Main capacity | Main + spare bytes/page | Pages/block |
-| --- | --- | --- | --- | --- |
-| Winbond W25N01KVZEIR | EF AE 21 | 128 MiB | 2048 + 96 | 64 |
-| FORESEE F35SQA512M | CD 70 70 | 64 MiB | 2048 + 64 | 64 |
+CherryFlash sources are included in the FS repository at
+`components/fs/cherryflash`; no separate repository checkout is required.
+The Bouffalo port uses synchronous single-line SPI0, mode 0, and an active-low
+GPIO CS. WP/IO2 and HOLD/IO3 must be held high.
 
-Device profiles select geometry, writable feature bits, ECC error decoding and
-factory bad-block marker locations. F35SQA512M checks the first spare byte on
-both the first and second pages of each block; ECC status 10 and 11 both report
-uncorrectable errors. Its 64-byte spare area is host accessible, with ECC parity
-stored separately. Support follows the F35SQA512M datasheet Rev. 1.2.
-The example uses detected device information and the same FatFs flow for both
-models. Logical capacity is smaller than main capacity because Dhara reserves
-space for garbage collection, wear leveling and bad blocks.
+As in the other SPI examples, `main()` configures the SPI pins and obtains
+the SPI0 device. It then selects the CherryFlash port frequency and SPI mode,
+calls `chry_spi_init()`, identifies the NAND and reads one page prefix.
+`chry_spi_init()` initializes the SPI controller through LHAL; no second
+`bflb_spi_init()` call is needed. SYSINIT has already initialized the board
+clocks and timer before `main()` runs.
 
-BL618DGDK pinmux uses CS=16, CLK=17, MISO=18, MOSI=19. BL616CLDK uses
-CS=12, CLK=13, MISO=18, MOSI=19. Configure WP/IO2 and HOLD/IO3 high externally
-for SIO operation.
+`board_spi0_gpio_init()` supplies the SPI0 pinmux. The single driver setting
+`CONFIG_CHERRYFLASH_SPI_CS_PIN` selects the active-low software CS GPIO. Its
+default matches DK wiring (GPIO16 for BL618DG, GPIO12 otherwise); override this
+single driver setting for other boards or wiring layouts. The example uses
+8 MHz and has no separate application pin configuration.
 
 ```sh
-make CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap BUILD_DIR=build_bl618dg
-make CHIP=bl616cl BOARD=bl616cldk BUILD_DIR=build_bl616cl
+make CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap
 ```
 
-The default build does not format. For first use on a blank NAND, explicitly
-set `CONFIG_SPI_NAND_EXAMPLE_FORMAT=y` when building. This permits `f_mkfs`
-when mounting reports no filesystem, and may overwrite existing contents.
-Turn it off for later runs. No automatic whole-chip erase is performed.
+## Explicit destructive block test
 
-For a FreeRTOS build, also pass `CONFIG_FREERTOS=y` and use a separate build
-folder. NAND initialization runs in a task after scheduler start.
+`CONFIG_SPI_NAND_EXAMPLE_TEST=y` erases one selected physical block, programs
+one main page and reads it back for comparison. `TEST_BLOCK=-1` selects the
+last physical block; a nonnegative value selects an exact block. For example:
 
-The ID output depends on the detected device, for example `NAND ID ef ae21`
-for W25N01KV. Successful verification prints
-`NAND FatFs rewrite + reinitialize: PASS (0)`. This verifies reinitialization;
-physical power-cycle testing and actual-device measurements remain necessary.
+```sh
+make CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap BUILD_DIR=build_write \
+  CONFIG_SPI_NAND_EXAMPLE_TEST=y CONFIG_SPI_NAND_EXAMPLE_TEST_BLOCK=1023
+```
+
+Only use a disposable block outside all filesystem partitions. The test reads
+the chip-defined bad markers first and refuses an already-bad block or any
+marker read/ECC failure. It writes only the main page, leaving spare/ECC bytes
+untouched. It does not skip to a different block and does not erase the test
+page again on exit. A successful run prints `Raw NAND block ...: PASS`,
+`SPI NAND test success (0)` and `test end`.
+
+To flash, use the normal SDK `make flash CHIP=... COMX=...` target.

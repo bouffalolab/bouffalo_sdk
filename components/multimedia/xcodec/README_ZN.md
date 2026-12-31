@@ -18,6 +18,7 @@
 | ------------- | ---------------------- | ---------------------- | ---------------- |
 | BL616DK       | 模拟或 PDM AUADC       | 内置 AUDAC             | 独立 AUADC/AUDAC |
 | BL618DG Orion | JY6316 中的 JY6166 ADC | JY6316 中的 JY6311 DAC | 共享四槽 I2S     |
+| BL618DG Orion | JY6416 配置 | JY6416 配置 | 共享六槽 I2S |
 
 BL616DK 在 `CONFIG_AUDIO_MIC_PDM_MODE=y` 时使用 PDM，否则使用模拟输入。
 
@@ -25,9 +26,8 @@ BL616DK 在 `CONFIG_AUDIO_MIC_PDM_MODE=y` 时使用 PDM，否则使用模拟输�
 Orion 的 JY6316 适配沿用 BSP 的单实例限制，不代表任意 Codec 均可创建多个硬件实例。
 软件音量、自定义音量曲线和软件音量处理插件尚未实现。
 
-> **旧接口已弃用。** `CONFIG_XCODEC`、`include/xcodec.h` 及
-> `src/bl/codec/` 保留用于现有工程兼容。新工程使用 `CONFIG_XCODEC_IO` 和
-> `include/xcodec_dev.h`，迁移说明见[旧接口目录](./src/bl/codec/README.md)。
+> 使用 `CONFIG_XCODEC_IO` 和 [xcodec_dev.h](./include/xcodec_dev.h)。
+> 使用过 `xcodec.h` 的工程可参考[旧接口迁移](#旧接口迁移)。
 
 ## 架构
 
@@ -43,7 +43,6 @@ xcodec/
 │   ├── xcodec_data_auadc.c   # AUADC/PDM 数据输入
 │   ├── xcodec_ctrl_i2c.c     # I2C 寄存器通信
 │   └── codec_data.c/.h       # 固定 DMA 环形缓冲、进度管理与阻塞读写
-├── src/bl/codec/             # 原有 xcodec 接口使用的驱动
 └── device/
     ├── include/              # 控制实现的配置和工厂接口
     ├── audio_codec/          # 直接调用 BSP audio_codec 接口
@@ -54,10 +53,9 @@ xcodec/
 `include/xcodec_dev_defaults.h` 汇总平台数据接口与控制接口的工厂配置及默认初始化宏。
 数据接口通过 LHAL 收发 PCM；Codec 接口负责转换器控制，不参与数据搬运。
 
-`CONFIG_XCODEC_IO` 启用新接口，不需要启用 minialsa；数据驱动在 `platform/`
-中实现，不调用 `src/bl/codec/`。收发沿用固定循环 DMA 和环形缓冲的流程。
-旧接口与新接口不得同时占用同一个外设或 DMA 通道。
-新接口不依赖 `msp_i2s_*` 应用钩子。
+`CONFIG_XCODEC_IO` 以源码编译设备驱动，使用 FreeRTOS 任务、通知、信号量和 SDK 的
+`components/utils/ring_buffer`。DMA 中断唤醒工作任务，工作任务和应用通过每路独立的
+互斥锁访问 PCM 队列。这个路径无需启用 minialsa。
 
 ```mermaid
 flowchart LR
@@ -127,13 +125,6 @@ PDM 增益和 AUADC 输入静音不支持。JY6166/JY6316 当前不支持 dB 麦
 ## 使用与配置
 
 在工程配置中启用 `CONFIG_FREERTOS=y`、`CONFIG_XCODEC_IO=y`，并选择已适配的 Board。
-完整的录放音、CLI 和错误清理流程见 [xcodec_io](../../../examples/audio/xcodec_io/README.md)。
-例如在该例程目录构建：
-
-```sh
-make CHIP=bl616 BOARD=bl616dk
-make CHIP=bl618dg BOARD=bl618dg_orion CPU_ID=ap
-```
 
 1. 应用按需修改驱动的 `xcodec_channel_default_config`；默认使用每块 160 帧、8 块、1000 ms。
 2. `xcodec_dev_board_init()` 无参创建板级 GPIO、控制总线、Codec 及 I2S 或 AUADC/AUDAC 数据接口。
@@ -308,6 +299,14 @@ JY6166 及 JY6316 的 dB 麦克风增益和精确输入静音仍不支持。
 
 ## 旧接口迁移
 
-旧 `xcodec.h`、`xcodec_input_*`、`xcodec_output_*` 已弃用，参见
-[迁移说明](./src/bl/codec/README.md)。新接口不是旧结构体和回调 API 的直接替换；
-需要改为设备句柄和 `new/open/read/write/close/delete` 流程。
+旧版 `CONFIG_XCODEC` 实现已移除。请将 DMA、时钟与 Codec 初始化放在板级代码中。
+
+| 原操作 | 设备 API |
+| --- | --- |
+| 初始化 | 板级代码创建接口后调用 `xcodec_dev_new()` |
+| 配置及启动 | 将 `xcodec_dev_sample_info_t` 传给 `xcodec_dev_open()` |
+| 读写 | `xcodec_dev_read()` 或 `xcodec_dev_write()` |
+| 停止及释放 | 检查 `xcodec_dev_close()` 返回值，调用 `xcodec_dev_delete()`，最后释放板级接口 |
+
+读写长度以字节为单位，完整传输返回 0，错误返回负数。驱动可跨调用拼接不完整的 PCM 帧。
+原工程中的 HFP、EQ/DRC 或异步回调需另行处理。

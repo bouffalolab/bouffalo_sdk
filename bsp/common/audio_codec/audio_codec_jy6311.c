@@ -2745,10 +2745,15 @@ static int audio_codec_jy6311_configure(audio_codec_dev_t *dev, const audio_code
      * failures across this serialized configuration without changing them. */
     g_jy6311_ctx.transfer_failed = false;
     int result = jy6311_init(dev->i2c_addr, audio_codec_jy6311_get_init_mod(&active));
+    /* The codec can retain pad settings across an MCU reset. */
+    uint8_t pad_disable_mask = LRCK_PAD_DIS_Msk;
     if (active.enable_dac) {
-        /* SDIN may still be disabled after an MCU reset with the codec powered. */
-        __JY6311_I2S_SDIN_Pad_En(dev->i2c_addr);
+        pad_disable_mask |= SDIN_PAD_DIS_Msk;
     }
+    if (active.enable_adc) {
+        pad_disable_mask |= SDOUT_PAD_DIS_Msk;
+    }
+    result |= jy6311_update_bits(dev->i2c_addr, I2S_PAD_CTRL, pad_disable_mask, 0);
     result |= jy6311_i2s_cfg(dev->i2c_addr, &i2s);
     result |= jy6311_sysclk_cfg(dev->i2c_addr, &clock);
     if (active.enable_dac) {

@@ -44,11 +44,7 @@
 #define BL_SYS_CLK_PLL                        GLB_SYS_CLK_PLL160M
 #define BL_SFLASH_CLK                         GLB_SFLASH_CLK_80M
 #define HAL_PLL_CFG_MAGICCODE                 "PCFG"
-#if defined(CPU_MODEL_A0)
-#define HAL_BOOT2_BOOTROM_VERSION BL_RD_WORD(0x60F82800)
-#else
 #define HAL_BOOT2_BOOTROM_VERSION BL_RD_WORD(0xA0F82800)
-#endif
 
 #define HAL_BOOT2_PK_HASH_SIZE                256 / 8
 #define HAL_BOOT2_PK_HASH_SIZE_SHA384         384 / 8
@@ -61,7 +57,6 @@
 #define HAL_BOOT2_SIGN_MAXSIZE                (2048 / 8)
 #define HAL_BOOT2_SIGN_MAXSIZE_SHA384         (3072 / 8)
 #define HAL_BOOT2_DEADBEEF_VAL                0xdeadbeef
-#if !defined(CPU_MODEL_A0)
 #define HAL_BOOT2_PK_HASH_SLOT_COUNT          4U
 #define HAL_BOOT2_PK0_HASH_OFFSET             0x1CU
 #define HAL_BOOT2_PK0_HASH_EXT_OFFSET         0xC0U
@@ -72,7 +67,6 @@
 #define HAL_BOOT2_PK_HASH_REVOKE_POS          28U
 #define HAL_BOOT2_PK_HASH_REVOKE_MASK         0x0FU
 #define HAL_BOOT2_APP_PK0_HASH_OFFSET         0x1C0U
-#endif
 #define HAL_BOOT2_CPU0_MAGIC                  "BFNP"
 #define HAL_BOOT2_CPU1_MAGIC                  "BFAP"
 #define HAL_BOOT2_CP_FLAG                     0x02
@@ -147,12 +141,8 @@ struct __attribute__((packed, aligned(4))) boot_efuse_sw_cfg0_t {
     uint32_t pidvid_sel       : 1; /* ef_sw_usage_0 bit [7] */
 
     uint32_t dcache_disable : 1; /* ef_sw_usage_0 bit [8] */
-#if defined(CPU_MODEL_A0)
-    uint32_t jtag_cfg       : 3; /* ef_sw_usage_0 bit [11:9] */
-#else
     uint32_t jtag_cfg       : 2; /* ef_sw_usage_0 bit [10:9] */
     uint32_t sdio_vdd       : 1; /* ef_sw_usage_0 bit [11] */
-#endif
 
     uint32_t fix_key_sel : 1; /* ef_sw_usage_0 bit [12] */
 
@@ -189,22 +179,13 @@ struct __attribute__((packed, aligned(4))) boot_efuse_sw_cfg1_t {
     uint32_t sdu_pin_cfg  : 1; /* ef_sw_usage_1 bit [14] */
     uint32_t sdh_pin_cfg  : 1; /* ef_sw_usage_1 bit [15] */
     uint32_t isp_dgb_mode : 2; /* ef_sw_usage_1 bit [17:16] */
-#if defined(CPU_MODEL_A0)
-    uint32_t sign_cfg     : 2; /* ef_sw_usage_1 bit [19:18] */
-#else
     uint32_t reserved18   : 2; /* reserved [19:18] */
-#endif
     uint32_t sdio_sig1v8  : 1; /* ef_sw_usage_1 bit [20] */
     uint32_t sdio_fn2_en  : 1; /* ef_sw_usage_1 bit [21] */
 
     uint32_t uart_download_cfg : 1; /* ef_sw_usage_1 bit [22] */
-#if defined(CPU_MODEL_A0)
-    uint32_t flash_clk_type    : 3; /* ef_sw_usage_1 bit [25:23] */
-    uint32_t flash_clk_div     : 1; /* ef_sw_usage_1 bit [26] */
-#else
     uint32_t uart_baudrate_sel : 1; /* ef_sw_usage_1 bit [23] */
     uint32_t sign_cfg          : 3; /* ef_sw_usage_1 bit [26:24] */
-#endif
 
     uint32_t ldo18io_cfg_dis    : 1; /* ef_sw_usage_1 bit [27] */
     uint32_t bootlog_pin_cfg    : 1; /* ef_sw_usage_1 bit [28] */
@@ -222,11 +203,7 @@ typedef struct
     uint8_t hbn_check_sign;
     uint8_t app_encrypt_type;
     uint8_t app_sign_type;
-#if !defined(CPU_MODEL_A0)
     uint8_t pk_hash_revoke;
-#else
-    uint8_t rsvd[1];
-#endif
     uint8_t uart_download_cfg;
     uint8_t sf_pin_cfg;
     uint8_t keep_dbg_port_closed;
@@ -389,9 +366,7 @@ void hal_boot2_sw_system_reset(void);
 void hal_boot2_set_psmode_status(uint32_t flag);
 void hal_boot2_clr_user_fw(void);
 void hal_boot2_get_efuse_cfg(boot2_efuse_hw_config *efuse_cfg);
-#if !defined(CPU_MODEL_A0)
 uint32_t hal_boot2_is_pkhash_valid(const boot2_efuse_hw_config *efuse_cfg, const uint8_t *pkhash, uint8_t sign_type);
-#endif
 void hal_boot2_sboot_finish(void);
 void hal_boot2_uart_gpio_init(void);
 void hal_boot2_debug_uart_gpio_init(void);

@@ -35,6 +35,26 @@ static bool bflb_trng_clock_is_enabled(void)
     return (getreg32(BFLB_GLB_CGEN1_BASE) & SEC_ENG_CLOCK_GATE_MASK) == SEC_ENG_CLOCK_GATE_MASK;
 }
 
+static int bflb_trng_wait_ready(uint32_t ctrl_addr)
+{
+    uint64_t start_time = bflb_mtimer_get_time_ms();
+
+    for (;;) {
+        uint32_t status = getreg32(ctrl_addr);
+
+        /* Check the health alarm even when BUSY has already cleared. */
+        if (status & SEC_ENG_SE_TRNG_0_HT_ERROR) {
+            return -EIO;
+        }
+        if (!(status & SEC_ENG_SE_TRNG_0_BUSY)) {
+            return 0;
+        }
+        if (bflb_mtimer_get_time_ms() - start_time > 100) {
+            return -ETIMEDOUT;
+        }
+    }
+}
+
 int bflb_trng_read(struct bflb_device_s *dev, uint8_t data[32])
 {
 #ifdef romapi_bflb_trng_read
@@ -42,7 +62,8 @@ int bflb_trng_read(struct bflb_device_s *dev, uint8_t data[32])
 #else
     uint32_t regval;
     uint32_t reg_base;
-    uint64_t start_time;
+    uint32_t ctrl_addr;
+    int ret;
     uint8_t *p = (uint8_t *)data;
 
     /*
@@ -54,36 +75,35 @@ int bflb_trng_read(struct bflb_device_s *dev, uint8_t data[32])
     }
 
     reg_base = BFLB_SEC_ENG_BASE;
+    ctrl_addr = reg_base + SEC_ENG_SE_TRNG_0_CTRL_0_OFFSET;
 
     /* enable trng */
-    regval = getreg32(reg_base + SEC_ENG_SE_TRNG_0_CTRL_0_OFFSET);
+    regval = getreg32(ctrl_addr);
     regval |= SEC_ENG_SE_TRNG_0_EN;
-    putreg32(regval, reg_base + SEC_ENG_SE_TRNG_0_CTRL_0_OFFSET);
+    putreg32(regval, ctrl_addr);
 
-    regval = getreg32(reg_base + SEC_ENG_SE_TRNG_0_CTRL_0_OFFSET);
+    regval = getreg32(ctrl_addr);
     regval |= SEC_ENG_SE_TRNG_0_INT_CLR_1T;
-    putreg32(regval, reg_base + SEC_ENG_SE_TRNG_0_CTRL_0_OFFSET);
+    putreg32(regval, ctrl_addr);
 
-    /* busy will be set to 1 after trigger, the gap is 1T */
+    /* Allow BUSY to assert after enabling the TRNG. */
     __ASM volatile("nop");
     __ASM volatile("nop");
     __ASM volatile("nop");
     __ASM volatile("nop");
 
-    start_time = bflb_mtimer_get_time_ms();
-    while (getreg32(reg_base + SEC_ENG_SE_TRNG_0_CTRL_0_OFFSET) & SEC_ENG_SE_TRNG_0_BUSY) {
-        if ((bflb_mtimer_get_time_ms() - start_time) > 100) {
-            return -ETIMEDOUT;
-        }
+    ret = bflb_trng_wait_ready(ctrl_addr);
+    if (ret != 0) {
+        goto disable;
     }
 
-    regval = getreg32(reg_base + SEC_ENG_SE_TRNG_0_CTRL_0_OFFSET);
+    regval = getreg32(ctrl_addr);
     regval |= SEC_ENG_SE_TRNG_0_INT_CLR_1T;
-    putreg32(regval, reg_base + SEC_ENG_SE_TRNG_0_CTRL_0_OFFSET);
+    putreg32(regval, ctrl_addr);
 
-    regval = getreg32(reg_base + SEC_ENG_SE_TRNG_0_CTRL_0_OFFSET);
+    regval = getreg32(ctrl_addr);
     regval |= SEC_ENG_SE_TRNG_0_TRIG_1T;
-    putreg32(regval, reg_base + SEC_ENG_SE_TRNG_0_CTRL_0_OFFSET);
+    putreg32(regval, ctrl_addr);
 
     /* busy will be set to 1 after trigger, the gap is 1T */
     __ASM volatile("nop");
@@ -91,11 +111,9 @@ int bflb_trng_read(struct bflb_device_s *dev, uint8_t data[32])
     __ASM volatile("nop");
     __ASM volatile("nop");
 
-    start_time = bflb_mtimer_get_time_ms();
-    while (getreg32(reg_base + SEC_ENG_SE_TRNG_0_CTRL_0_OFFSET) & SEC_ENG_SE_TRNG_0_BUSY) {
-        if ((bflb_mtimer_get_time_ms() - start_time) > 100) {
-            return -ETIMEDOUT;
-        }
+    ret = bflb_trng_wait_ready(ctrl_addr);
+    if (ret != 0) {
+        goto disable;
     }
 
     /* copy trng value */
@@ -116,28 +134,29 @@ int bflb_trng_read(struct bflb_device_s *dev, uint8_t data[32])
     BFLB_PUT_LE32TOBYTES(p, getreg32(reg_base + SEC_ENG_SE_TRNG_0_DOUT_7_OFFSET));
     p += 4;
 
-    regval = getreg32(reg_base + SEC_ENG_SE_TRNG_0_CTRL_0_OFFSET);
+    regval = getreg32(ctrl_addr);
     regval &= ~SEC_ENG_SE_TRNG_0_TRIG_1T;
-    putreg32(regval, reg_base + SEC_ENG_SE_TRNG_0_CTRL_0_OFFSET);
+    putreg32(regval, ctrl_addr);
 
-    regval = getreg32(reg_base + SEC_ENG_SE_TRNG_0_CTRL_0_OFFSET);
+    regval = getreg32(ctrl_addr);
     regval |= SEC_ENG_SE_TRNG_0_DOUT_CLR_1T;
-    putreg32(regval, reg_base + SEC_ENG_SE_TRNG_0_CTRL_0_OFFSET);
+    putreg32(regval, ctrl_addr);
 
-    regval = getreg32(reg_base + SEC_ENG_SE_TRNG_0_CTRL_0_OFFSET);
+    regval = getreg32(ctrl_addr);
     regval &= ~SEC_ENG_SE_TRNG_0_DOUT_CLR_1T;
-    putreg32(regval, reg_base + SEC_ENG_SE_TRNG_0_CTRL_0_OFFSET);
+    putreg32(regval, ctrl_addr);
 
-    /* disable trng */
-    regval = getreg32(reg_base + SEC_ENG_SE_TRNG_0_CTRL_0_OFFSET);
-    regval &= ~SEC_ENG_SE_TRNG_0_EN;
-    putreg32(regval, reg_base + SEC_ENG_SE_TRNG_0_CTRL_0_OFFSET);
+disable:
+    /* Stop the TRNG on success, health failure, or timeout. */
+    regval = getreg32(ctrl_addr);
+    regval &= ~(SEC_ENG_SE_TRNG_0_EN | SEC_ENG_SE_TRNG_0_TRIG_1T);
+    putreg32(regval, ctrl_addr);
 
-    regval = getreg32(reg_base + SEC_ENG_SE_TRNG_0_CTRL_0_OFFSET);
+    regval = getreg32(ctrl_addr);
     regval |= SEC_ENG_SE_TRNG_0_INT_CLR_1T;
-    putreg32(regval, reg_base + SEC_ENG_SE_TRNG_0_CTRL_0_OFFSET);
+    putreg32(regval, ctrl_addr);
 
-    return 0;
+    return ret;
 #endif
 }
 
@@ -171,22 +190,6 @@ int bflb_trng_readlen(uint8_t *data, uint32_t len)
     }
 
     return 0;
-#endif
-}
-
-__WEAK long random(void)
-{
-#ifdef romapi_random
-    return romapi_random();
-#else
-    uint32_t data[8];
-    uintptr_t flag;
-
-    flag = bflb_irq_save();
-    bflb_trng_read(NULL, (uint8_t *)data);
-    bflb_irq_restore(flag);
-
-    return data[0];
 #endif
 }
 

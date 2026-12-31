@@ -7,6 +7,10 @@ void otPlatLog(otLogLevel aLogLevel, otLogRegion aLogRegion, const char *aFormat
 {
     va_list argp;
 
+    if (aLogLevel > otLoggingGetLevel()) {
+        return;
+    }
+
     va_start(argp, aFormat);
     otCliPlatLogv(aLogLevel, aLogRegion, aFormat, argp);
     va_end(argp);

@@ -471,6 +471,48 @@ int ATTR_TCM_SECTION bflb_xip_sflash_clear_status_register_need_lock(spi_flash_c
 }
 
 /****************************************************************************/ /**
+ * @brief  Clear the flash write enable latch while preserving XIP
+ *
+ * @param  p_flash_cfg: Flash configuration matching the active read mode
+ * @param  group: CPU group id 0 or 1
+ * @param  bank: Flash bank select
+ *
+ * @return 0 on success, otherwise an error code
+ *
+ * @note The caller must protect access to the flash controller.
+*******************************************************************************/
+__WEAK
+int ATTR_TCM_SECTION bflb_xip_sflash_write_disable_need_lock(spi_flash_cfg_type *p_flash_cfg, uint8_t group,
+                                                             uint8_t bank)
+{
+#ifdef romapi_bflb_xip_sflash_write_disable_need_lock
+    return romapi_bflb_xip_sflash_write_disable_need_lock(p_flash_cfg, group, bank);
+#else
+    int stat = 0;
+    uint32_t offset = 0;
+    uint8_t aes_enable = 0;
+    uint8_t io_mode = p_flash_cfg->io_mode & 0xf;
+
+    bflb_xip_sflash_opt_enter(&aes_enable);
+    stat = bflb_xip_sflash_state_save(p_flash_cfg, &offset, group, bank);
+
+    if (stat != 0) {
+        bflb_sflash_set_xip_cfg(p_flash_cfg, io_mode, 1, 0, 32, bank);
+    } else {
+        stat = bflb_sflash_write_disable(p_flash_cfg);
+        int restore_stat = bflb_xip_sflash_state_restore(p_flash_cfg, offset, group, bank);
+        if (restore_stat != 0) {
+            stat = restore_stat;
+        }
+    }
+
+    bflb_xip_sflash_opt_exit(aes_enable);
+
+    return stat;
+#endif
+}
+
+/****************************************************************************/ /**
  * @brief  Read data from flash via XIP
  *
  * @param  addr: flash read start address

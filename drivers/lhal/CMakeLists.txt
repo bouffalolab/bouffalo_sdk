@@ -84,7 +84,7 @@ elseif("${CHIP}" STREQUAL "bl616")
         src/bflb_sdh.c
         src/bflb_sec_gmac.c
     )
-elseif(("${CHIP}" STREQUAL "bl616cl" OR "${CHIP}" STREQUAL "bl602p"))
+elseif("${CHIP}" STREQUAL "bl616cl")
     sdk_library_add_sources(
         src/bflb_clock.c
         src/bflb_reset.c
@@ -103,6 +103,19 @@ elseif(("${CHIP}" STREQUAL "bl616cl" OR "${CHIP}" STREQUAL "bl602p"))
         src/bflb_ir.c
         src/bflb_sec_gmac.c
         src/bflb_touch_v2.c
+    )
+elseif("${CHIP}" STREQUAL "bl602p")
+    sdk_library_add_sources(
+        src/bflb_clock.c
+        src/bflb_reset.c
+        src/bflb_adc_v2.c
+        src/bflb_pwm_v2.c
+        src/bflb_sdio2.c
+        src/bflb_i2s.c
+        src/bflb_wo.c
+        src/bflb_sdh.c
+        src/bflb_ir.c
+        src/bflb_sec_gmac.c
     )
 elseif("${CHIP}" STREQUAL "bl618dg")
     sdk_library_add_sources(
@@ -152,7 +165,7 @@ sdk_add_include_directories(include)
 sdk_add_include_directories(include/arch)
 sdk_add_include_directories(include/arch/risc-v/t-head)
 sdk_add_include_directories(include/arch/risc-v/t-head/Core/Include)
-if(("${CHIP}" STREQUAL "bl618dg") AND (NOT("${CPU_MODEL}" STREQUAL "a0")) AND (NOT("${CPU_ID}" STREQUAL "lp")))
+if(("${CHIP}" STREQUAL "bl618dg") AND (NOT("${CPU_ID}" STREQUAL "lp")))
     sdk_add_include_directories(include/arch/risc-v/n900/Core/Include)
 endif()
 sdk_add_include_directories(config/${CHIP})
@@ -162,7 +175,7 @@ if((NOT ("${CHIP}" STREQUAL "bl702"))
    AND (NOT ("${CHIP}" STREQUAL "bl602"))
    AND (NOT ("${CHIP}" STREQUAL "bl702l"))
 )
-    if((NOT ("${CHIP}" STREQUAL "bl618dg")) OR ("${CPU_MODEL}" STREQUAL "a0") OR ("${CPU_ID}" STREQUAL "lp"))
+    if((NOT ("${CHIP}" STREQUAL "bl618dg")) OR ("${CPU_ID}" STREQUAL "lp"))
         sdk_library_add_sources(include/arch/risc-v/t-head/rv_hart.c)
         sdk_library_add_sources(include/arch/risc-v/t-head/rv_pmp.c)
         if((NOT ("${CPU_ID}" STREQUAL "d0")) AND (NOT ("${CPU_ID}" STREQUAL "lp")) AND (NOT(("${CHIP}" STREQUAL "bl616cl" OR "${CHIP}" STREQUAL "bl602p"))))
@@ -194,17 +207,13 @@ if(CPU_ID)
     sdk_add_compile_definitions(-DCPU_${CPU_ID_NAME})
 endif()
 
-if((NOT ("${CPU_ID}" STREQUAL "d0")) AND (NOT ("${CPU_ID}" STREQUAL "lp")) AND (NOT ("${CHIP}" STREQUAL "bl602p")))
-    if("${CPU_MODEL}" STREQUAL "b0")
-        sdk_add_static_library(src/pka/libpka_${CHIP}_b0.a)
-    else()
+if((NOT ("${CPU_ID}" STREQUAL "d0")) AND (NOT ("${CPU_ID}" STREQUAL "lp")))
         sdk_add_static_library(src/pka/libpka_${CHIP}.a)
-    endif()
 else()
     # add_subdirectory(src/pka)
 endif()
 
-if((("${CHIP}" STREQUAL "bl618dg") AND (NOT ("${CPU_ID}" STREQUAL "lp"))) OR (("${CHIP}" STREQUAL "bl616cl" OR "${CHIP}" STREQUAL "bl602p")))
+if(("${CHIP}" STREQUAL "bl618dg" AND NOT "${CPU_ID}" STREQUAL "lp") OR "${CHIP}" STREQUAL "bl616cl")
     if(CONFIG_MULTIMEDIA_VIDEO)
         add_subdirectory(src/multimedia)
     endif()

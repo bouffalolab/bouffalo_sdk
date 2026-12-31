@@ -77,16 +77,12 @@ int bflb_flash_read_mcs(uint32_t addr, uint8_t *data, uint32_t len)
 
 void bflb_sys_reboot_mcs(void)
 {
-
-    if (ipc_sync_send_wait_ack(IPC_SYNC_SUSPEND_CMD, IPC_SYNC_SUSPEND_ACK, 3000) != 0) {
-        printf("[SYSTEM REBOOT] Timeout waiting for IPC_SYNC_SUSPEND_ACK\n");
+    /* Wait for the other core to switch to RC32M, then proceed with POR even on timeout. */
+    if (ipc_sync_send_wait_ack(IPC_SYNC_REBOOT_CMD, IPC_SYNC_REBOOT_ACK, 100) != 0) {
+        printf("[SYSTEM REBOOT] Timeout waiting for IPC_SYNC_REBOOT_ACK\n");
     }
+    arch_delay_ms(10);
 
     bl_sys_reset_por();
-
-    if (ipc_sync_send_wait_ack(IPC_SYNC_RESUME_CMD, IPC_SYNC_RESUME_ACK, 3000) != 0) {
-        printf("[SYSTEM REBOOT] Timeout waiting for IPC_SYNC_RESUME_ACK\n");
-    }
-
 }
 #endif

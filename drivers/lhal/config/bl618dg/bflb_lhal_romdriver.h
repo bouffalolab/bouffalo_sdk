@@ -674,9 +674,11 @@ typedef enum {
     ROM_APITABLE[BFLB_LHAL_ROMAPI_INDEX_bflb_dac_set_value])
 #endif
 
+#if 0
 #define romapi_bflb_dbi_init \
     ((void (*)(struct bflb_device_s *dev, const struct bflb_dbi_config_s *config)) \
     ROM_APITABLE[BFLB_LHAL_ROMAPI_INDEX_bflb_dbi_init])
+#endif
 
 #define romapi_bflb_dbi_deinit \
     ((void (*)(struct bflb_device_s *dev)) \
@@ -922,9 +924,11 @@ typedef enum {
     ((int (*)(struct bflb_device_s *dev, int cmd, size_t arg)) \
     ROM_APITABLE[BFLB_LHAL_ROMAPI_INDEX_bflb_gpio_feature_control])
 
+#if 0
 #define romapi_bflb_i2c_init \
     ((void (*)(struct bflb_device_s *dev, uint32_t frequency)) \
     ROM_APITABLE[BFLB_LHAL_ROMAPI_INDEX_bflb_i2c_init])
+#endif
 
 #define romapi_bflb_i2c_deinit \
     ((void (*)(struct bflb_device_s *dev)) \
@@ -1491,6 +1495,7 @@ typedef enum {
     ((void (*)(struct bflb_device_s *dev, const uint8_t *key, uint16_t keybits)) \
     ROM_APITABLE[BFLB_LHAL_ROMAPI_INDEX_bflb_aes_setkey])
 
+#if 0
 #define romapi_bflb_aes_encrypt \
     ((int (*)(struct bflb_device_s *dev, const uint8_t *input, const uint8_t *iv, uint8_t *output, uint32_t len)) \
     ROM_APITABLE[BFLB_LHAL_ROMAPI_INDEX_bflb_aes_encrypt])
@@ -1498,6 +1503,7 @@ typedef enum {
 #define romapi_bflb_aes_decrypt \
     ((int (*)(struct bflb_device_s *dev, const uint8_t *input, const uint8_t *iv, uint8_t *output, uint32_t len)) \
     ROM_APITABLE[BFLB_LHAL_ROMAPI_INDEX_bflb_aes_decrypt])
+#endif
 
 #define romapi_bflb_aes_link_init \
     ((void (*)(struct bflb_device_s *dev)) \
@@ -1507,9 +1513,11 @@ typedef enum {
     ((void (*)(struct bflb_device_s *dev)) \
     ROM_APITABLE[BFLB_LHAL_ROMAPI_INDEX_bflb_aes_link_deinit])
 
+#if 0
 #define romapi_bflb_aes_link_update \
     ((int (*)(struct bflb_device_s *dev, uint32_t link_addr, const uint8_t *input, uint8_t *output, uint32_t len)) \
     ROM_APITABLE[BFLB_LHAL_ROMAPI_INDEX_bflb_aes_link_update])
+#endif
 
 #define romapi_bflb_group0_request_aes_access \
     ((int (*)(struct bflb_device_s *dev)) \
@@ -1547,6 +1555,7 @@ typedef enum {
     ((void (*)(struct bflb_device_s *dev, struct bflb_sha512_ctx_s *ctx)) \
     ROM_APITABLE[BFLB_LHAL_ROMAPI_INDEX_bflb_sha512_start])
 
+#if 0
 #define romapi_bflb_sha1_update \
     ((int (*)(struct bflb_device_s *dev, struct bflb_sha1_ctx_s *ctx, const uint8_t *input, uint32_t len)) \
     ROM_APITABLE[BFLB_LHAL_ROMAPI_INDEX_bflb_sha1_update])
@@ -1562,6 +1571,7 @@ typedef enum {
 #define romapi_bflb_sha512_update \
     ((int (*)(struct bflb_device_s *dev, struct bflb_sha512_ctx_s *ctx, const uint8_t *input, uint64_t len)) \
     ROM_APITABLE[BFLB_LHAL_ROMAPI_INDEX_bflb_sha512_update])
+#endif
 
 #define romapi_bflb_sha1_finish \
     ((void (*)(struct bflb_device_s *dev, struct bflb_sha1_ctx_s *ctx, uint8_t *output)) \
@@ -1595,6 +1605,7 @@ typedef enum {
     ((void (*)(struct bflb_device_s *dev, struct bflb_sha512_link_ctx_s *ctx, int is384)) \
     ROM_APITABLE[BFLB_LHAL_ROMAPI_INDEX_bflb_sha512_link_start])
 
+#if 0
 #define romapi_bflb_sha1_link_update \
     ((int (*)(struct bflb_device_s *dev, struct bflb_sha1_link_ctx_s *ctx, const uint8_t *input, uint32_t len)) \
     ROM_APITABLE[BFLB_LHAL_ROMAPI_INDEX_bflb_sha1_link_update])
@@ -1606,6 +1617,7 @@ typedef enum {
 #define romapi_bflb_sha512_link_update \
     ((int (*)(struct bflb_device_s *dev, struct bflb_sha512_link_ctx_s *ctx, const uint8_t *input, uint64_t len)) \
     ROM_APITABLE[BFLB_LHAL_ROMAPI_INDEX_bflb_sha512_link_update])
+#endif
 
 #if 0
 #define romapi_bflb_sha1_link_finish \
@@ -1637,9 +1649,11 @@ typedef enum {
     ((void (*)(struct bflb_device_s *dev)) \
     ROM_APITABLE[BFLB_LHAL_ROMAPI_INDEX_bflb_group1_release_sha_access])
 
+#if 0
 #define romapi_bflb_sha_crc32_link_work \
     ((int (*)(struct bflb_device_s *dev, uint32_t addr, const uint8_t *in, uint32_t len, uint8_t *out)) \
     ROM_APITABLE[BFLB_LHAL_ROMAPI_INDEX_bflb_sha_crc32_link_work])
+#endif
 
 #if 0
 #define romapi_bflb_trng_read \

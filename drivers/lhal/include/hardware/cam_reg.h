@@ -123,9 +123,7 @@
 #endif
 #define CAM_REG_DVP_MODE_SHIFT (8U)
 #define CAM_REG_DVP_MODE_MASK  (0x7 << CAM_REG_DVP_MODE_SHIFT)
-#if !defined(BL618DG) || !defined(CPU_MODEL_A0)
 #define CAM_REG_HW_MODE_FWRAP (1 << 11U)
-#endif
 #define CAM_REG_DROP_EN   (1 << 12U)
 #define CAM_REG_DROP_EVEN (1 << 13U)
 #if defined(BL702)
@@ -156,11 +154,7 @@
 /* 0x8 : dvp2axi_mem_bcnt */
 #if defined(BL618DG)
 #define CAM_REG_STRIDE_WIDTH_X8_SHIFT (0U)
-#if defined(CPU_MODEL_A0)
-#define CAM_REG_STRIDE_WIDTH_X8_MASK (0x3fff << CAM_REG_STRIDE_WIDTH_X8_SHIFT)
-#else
 #define CAM_REG_STRIDE_WIDTH_X8_MASK (0xffff << CAM_REG_STRIDE_WIDTH_X8_SHIFT)
-#endif
 #define CAM_REG_WRAP_LCNT_SHIFT (16U)
 #define CAM_REG_WRAP_LCNT_MASK  (0x3fff << CAM_REG_WRAP_LCNT_SHIFT)
 #else
@@ -243,11 +237,7 @@
 /* 0x10 : dvp2axi_frame_bcnt */
 #if defined(BL618DG)
 #define CAM_REG_FRAME_WIDTH_X8_SHIFT (0U)
-#if defined(CPU_MODEL_A0)
-#define CAM_REG_FRAME_WIDTH_X8_MASK (0x3fff << CAM_REG_FRAME_WIDTH_X8_SHIFT)
-#else
 #define CAM_REG_FRAME_WIDTH_X8_MASK (0xffff << CAM_REG_FRAME_WIDTH_X8_SHIFT)
-#endif
 #define CAM_REG_FRAME_HEIGHT_SHIFT (16U)
 #define CAM_REG_FRAME_HEIGHT_MASK  (0x3fff << CAM_REG_FRAME_HEIGHT_SHIFT)
 #else

@@ -7,6 +7,8 @@
 #include "hardware/ipc_reg.h"
 #if defined(BL618DG)
 #include "bl618dg_glb.h"
+#include "bl618dg_hbn.h"
+#include "bflb_mtimer.h"
 
 #define IPC_MASTER_REG_ADDR      0x20040008
 #define IPC_SLAVE_REG_ADDR       0x2004000c
@@ -136,6 +138,11 @@ int ipc_sync_send(uint16_t cmd_code)
 {
     uint8_t status = 0;
     static uint32_t dummy_data = 0xA5A5A5A5;
+
+    if (ipc_cpu0 == NULL || ipc_cpu1 == NULL || ipm_handle.data == NULL) {
+        return -1;
+    }
+
     g_ipc_sync_ack = 0;
     if (GLB_CORE_ID_AP == GLB_Get_Core_Type()) {
         *((volatile uint32_t *)IPC_MASTER_REG_ADDR) = cmd_code;
@@ -143,6 +150,7 @@ int ipc_sync_send(uint16_t cmd_code)
         *((volatile uint32_t *)IPC_SLAVE_REG_ADDR) = cmd_code;
     }
 
+    __asm__ volatile("fence iorw, iorw" ::: "memory");
     status = ipm_send(&ipm_handle, 0, IPC_CHANNEL_MCS, &dummy_data, sizeof(dummy_data));
     if (status != 0) {
         printf("ipm_send failed to notify: %d\r\n", status);
@@ -155,8 +163,27 @@ int ipc_sync_send_wait_ack(uint16_t cmd_code, uint16_t expected_ack, uint32_t ti
 {
     uint32_t start_time;
     uint32_t elapsed = 0;
+    volatile uint32_t *reboot_reply = NULL;
+
+    if (cmd_code == IPC_SYNC_REBOOT_CMD) {
+        reboot_reply = (volatile uint32_t *)(GLB_CORE_ID_AP == GLB_Get_Core_Type()
+                                                 ? IPC_SLAVE_REG_ADDR : IPC_MASTER_REG_ADDR);
+        *reboot_reply = 0;
+    }
 
     if (ipc_sync_send(cmd_code) != 0) {
+        return -1;
+    }
+
+    if (cmd_code == IPC_SYNC_REBOOT_CMD) {
+        /* The POR caller has IRQs masked, so poll the mailbox directly. */
+        uint64_t start_us = bflb_mtimer_get_time_us();
+        do {
+            if (*reboot_reply == expected_ack) {
+                return 0;
+            }
+        } while (bflb_mtimer_get_time_us() - start_us < (uint64_t)timeout_ms * 1000U);
+
         return -1;
     }
 
@@ -175,6 +202,41 @@ int ipc_sync_send_wait_ack(uint16_t cmd_code, uint16_t expected_ack, uint32_t ti
     return 0;
 }
 
+void ATTR_CLOCK_SECTION ipc_on_reboot_sync(void)
+{
+    uint32_t reply_addr;
+    BL_Err_Type xclk_status;
+    BL_Err_Type sysclk_status;
+
+    (void)bflb_irq_save();
+
+    if (GLB_CORE_ID_AP == GLB_Get_Core_Type()) {
+        reply_addr = IPC_MASTER_REG_ADDR;
+        xclk_status = HBN_Set_MCU_XCLK_Sel(HBN_MCU_XCLK_RC32M);
+        sysclk_status = GLB_Set_MCU_System_CLK(GLB_MCU_SYS_CLK_RC32M);
+    } else {
+        reply_addr = IPC_SLAVE_REG_ADDR;
+        xclk_status = GLB_Set_WL_XCLK_Sel(GLB_WL_MCU_XCLK_RC32M);
+        /* Switch the root clock to RC32M before removing the WL BCLK divider. */
+        sysclk_status = GLB_Set_WL_MCU_System_CLK(GLB_WL_MCU_SYS_CLK_RC32M, 0, 1);
+        if (sysclk_status == SUCCESS) {
+            sysclk_status = GLB_Set_WL_MCU_System_CLK(GLB_WL_MCU_SYS_CLK_RC32M, 0, 0);
+        }
+    }
+
+    if (xclk_status == SUCCESS && sysclk_status == SUCCESS) {
+        __asm__ volatile("fence iorw, iorw" ::: "memory");
+        *((volatile uint32_t *)reply_addr) = IPC_SYNC_REBOOT_ACK;
+    }
+
+    while (1) {
+        __asm__ volatile("nop");
+        __asm__ volatile("nop");
+        __asm__ volatile("nop");
+        __asm__ volatile("nop");
+    }
+}
+
 /* Publish SUSPEND_ACK only after execution has entered RAM. The whole interval
  * from that acknowledgement through RESUME_CMD must not fetch Flash code or
  * constants: the other core may switch the shared Flash controller at once.
@@ -185,7 +247,17 @@ static void ATTR_TCM_SECTION __attribute__((noinline)) ipc_park_until_resume(uin
     putreg32(IPC_SYNC_SUSPEND_ACK, outgoing);
     __asm__ volatile("fence rw, rw" ::: "memory");
     putreg32(1U << IPC_CHANNEL_MCS, trigger);
-    while (getreg32(incoming) != IPC_SYNC_RESUME_CMD) {
+    for (;;) {
+        uint32_t cmd = getreg32(incoming);
+
+        if (cmd == IPC_SYNC_RESUME_CMD) {
+            break;
+        }
+
+        if (cmd == IPC_SYNC_REBOOT_CMD) {
+            ipc_on_reboot_sync();
+        }
+
         __asm__ volatile("nop" ::: "memory");
     }
     __asm__ volatile("fence rw, rw" ::: "memory");
@@ -204,6 +276,8 @@ int ipc_sync_isr(void)
     }
 
     switch (cmd) {
+        case IPC_SYNC_REBOOT_CMD:
+            ipc_on_reboot_sync();
         case IPC_SYNC_SUSPEND_CMD: {
             uint32_t flag = bflb_irq_save();
             int is_np = GLB_CORE_ID_NP == GLB_Get_Core_Type();
@@ -241,35 +315,4 @@ int ipc_sync_isr(void)
     }
 
     return 0;
-}
-
-ATTR_TCM_SECTION
-int wait_for_resume(void)
-{
-    uint32_t ret;
-    static uint32_t loop_count = 0;
-
-    while (1) {
-        uint32_t temp_cmd;
-
-        if (GLB_CORE_ID_NP == GLB_Get_Core_Type()) {
-            temp_cmd = *((volatile uint32_t *)IPC_MASTER_REG_ADDR);
-        } else {
-            temp_cmd = *((volatile uint32_t *)IPC_SLAVE_REG_ADDR);
-        }
-
-        if (temp_cmd == IPC_SYNC_RESUME_CMD) {
-            ret = temp_cmd;
-            break;
-        }
-
-        loop_count++;
-        for (volatile int i = 0; i < 100; i++) {
-            __asm__ volatile("nop");
-            __asm__ volatile("nop");
-            __asm__ volatile("nop");
-            __asm__ volatile("nop");
-        }
-    }
-    return ret;
 }

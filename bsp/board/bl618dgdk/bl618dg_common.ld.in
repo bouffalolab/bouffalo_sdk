@@ -15,11 +15,7 @@
 
 /* 4M */
 #ifndef CONFIG_FLASH_XIP_ADDRESS
-#ifdef CPU_MODEL_A0
-#define CONFIG_FLASH_XIP_ADDRESS 0x80000000
-#else
 #define CONFIG_FLASH_XIP_ADDRESS 0xB0000000
-#endif
 #endif
 #ifndef CONFIG_FLASH_XIP_LENGTH
 #define CONFIG_FLASH_XIP_LENGTH 4096 * 1024
@@ -27,11 +23,7 @@
 
 /* 4M */
 #ifndef CONFIG_PSRAM_ADDRESS
-#ifdef CPU_MODEL_A0
-#define CONFIG_PSRAM_ADDRESS 0x88000000
-#else
 #define CONFIG_PSRAM_ADDRESS 0xB8000000
-#endif
 #endif
 #ifndef CONFIG_PSRAM_LENGTH
 #define CONFIG_PSRAM_LENGTH 4096 * 1024
@@ -42,33 +34,17 @@
 #endif
 
 /* 320K */
-#ifdef CPU_MODEL_A0
-#define CONFIG_WRAM_ADDRESS 0x21050000
-#else
 #define CONFIG_WRAM_ADDRESS 0x21070000
-#endif
 #define CONFIG_WRAM_LENGTH 320 * 1024
 
 #if(CONFIG_DVP_RASTER)
-#ifdef CPU_MODEL_A0
-/* 192K */
-#define CONFIG_RAM_ADDRESS 0x61020000
-#define CONFIG_RAM_LENGTH 192 * 1024
-#else
 /* 320K */
 #define CONFIG_RAM_ADDRESS 0xA1020000
-#define CONFIG_RAM_LENGTH 320 * 1024
-#endif
-#else
-#ifdef CPU_MODEL_A0
-/* 320K */
-#define CONFIG_RAM_ADDRESS 0x61000000
 #define CONFIG_RAM_LENGTH 320 * 1024
 #else
 /* 448K */
 #define CONFIG_RAM_ADDRESS 0xA1000000
 #define CONFIG_RAM_LENGTH 448 * 1024
-#endif
 #endif
 
 /* 0K */
@@ -111,9 +87,6 @@
 #define __LPFW_SIZE 64K
 
 /* The fixed OCRAM LPFW slot is supported by the BL618DG B0 AP layout. */
-#ifdef CPU_MODEL_A0
-#error "Fixed OCRAM LPFW slot is defined for BL618DG B0 only"
-#endif
 #ifndef CPU_AP
 #error "Fixed OCRAM LPFW layout requires CPU_AP"
 #endif
@@ -406,6 +379,21 @@ SECTIONS
 #endif
 
         *(.tcm_code*)
+
+        __wifi_hot_start = ABSOLUTE(.);
+#if defined(CONFIG_FREERTOS_IRAM_OPTIMIZATION)
+        INCLUDE freertos_hotcode.ld.in
+#endif
+#if defined(CONFIG_LWIP_IRAM_OPTIMIZATION)
+        INCLUDE lwip_hotcode.ld.in
+#endif
+#if defined(CONFIG_WIFI_HOTCODE_IN_RAM)
+        INCLUDE wifi_hotcode.ld.in
+#endif
+        __wifi_hot_end = ABSOLUTE(.);
+        ASSERT((__wifi_hot_end - __wifi_hot_start) < 18K,
+               "hot code optimization must be smaller than 18 KiB");
+
         *(.sclock_rlt_code*)
 
         *_udivdi3*.o*(.text*)
@@ -618,7 +606,9 @@ SECTIONS
 #if defined(CONFIG_FHOST)
         INCLUDE wifi6_lwip_cache_affinity.ld.in
 #endif
+#ifdef CONFIG_MACSW_CACHE_AFFINITY
         INCLUDE macsw_cache_affinity.ld.in
+#endif
 #endif
 
         *(.text*)

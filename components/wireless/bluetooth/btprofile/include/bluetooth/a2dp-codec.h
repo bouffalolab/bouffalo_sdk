@@ -65,6 +65,25 @@ extern "C" {
 #define A2DP_CODEC_ATRAC	0x04
 #define A2DP_CODEC_VENDOR	0xff
 
+/* MPEG-2/4 AAC codec information element length in bytes. */
+#define A2DP_AAC_CODEC_INFO_LEN    6
+
+/* Object Type (octet 0). */
+#define A2DP_AAC_OBJECT_MPEG2_LC   BIT(7)
+#define A2DP_AAC_OBJECT_MPEG4_LC   BIT(6)
+#define A2DP_AAC_DRC              BIT(0)
+
+/* Sampling Frequency (12-bit field spanning octets 1 and 2). */
+#define A2DP_AAC_FREQ_44100        BIT(4)
+#define A2DP_AAC_FREQ_48000        BIT(3)
+
+/* Channels (octet 2). */
+#define A2DP_AAC_CHANNEL_MONO      BIT(3)
+#define A2DP_AAC_CHANNEL_STEREO    BIT(2)
+
+/* Variable Bit Rate (octet 3). */
+#define A2DP_AAC_VBR               BIT(7)
+
 /** @brief SBC Codec */
 struct bt_a2dp_codec_sbc_params {
 	/** First two octets of configuration */

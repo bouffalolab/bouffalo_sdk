@@ -2,3 +2,29 @@ mainmenu "SDK Configuration"
 
 source "$BL_SDK_BASE/Kconfig"
 
+menu "NetHub demo options"
+
+config NETHUB_USB_MSC
+    bool "Enable USB SD card reader (MSC)"
+    default n
+    depends on NETHUB && NETHUB_PROFILE_USB
+    depends on CHIP = "bl618dg" && CPU_ID = "ap"
+    depends on !NETHUB_PROFILE_DUAL
+    select BSP_SDH_SD
+    help
+      Add a single MSC interface to the ECM + command ACM USB device.
+      Use the board SDH pins and a real SD card without mounting a file
+      system in firmware. Poll for media every second and treat two
+      consecutive health-check failures as removal. USB does not
+      re-enumerate when the SD card is inserted or removed.
+
+      Requires the BL618DG AP USB-only profile. Low power stops the complete
+      USB composite device and starts it again after wakeup.
+      The two 32 KiB transfer buffers consume 64 KiB of payload RAM.
+
+if NETHUB_USB_MSC
+source "$BL_SDK_BASE/examples/cherryusb/msc_card_reader_common/Kconfig"
+endif
+
+endmenu
+

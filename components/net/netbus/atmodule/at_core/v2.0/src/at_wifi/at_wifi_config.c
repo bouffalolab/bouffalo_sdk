@@ -154,14 +154,7 @@ int at_wifi_config_init(void)
     if (at_wifi_config->ap_info.max_conn > AT_WIFI_MAX_STA_NUM) {
         at_wifi_config->ap_info.max_conn = AT_WIFI_MAX_STA_NUM;
     }
-#if !(AT_WIFI_AP_AUTHMODE_MASK & (1U << AT_WIFI_ENC_WPA_PSK))
-    if (at_wifi_config->ap_info.ecn != AT_WIFI_ENC_OPEN) {
-        at_wifi_config->ap_info.ecn = AT_WIFI_ENC_WPA2_PSK;
-    }
-#endif
-#ifdef CONFIG_WL80211
-    at_wifi_config->ap_info.ssid_hidden = 0;
-#endif
+    at_wifi_mgmr_ap_config_prepare(&at_wifi_config->ap_info);
 
     memset(&at_wifi_config->ap_credential_cache, 0, sizeof(wifi_secure_credential_t));
     if (!at_config_read(AT_CONFIG_KEY_WIFI_AP_SEC_CRED, &at_wifi_config->ap_credential_cache, sizeof(wifi_secure_credential_t))
@@ -236,12 +229,13 @@ int at_wifi_config_init(void)
 #if defined(CONFIG_ATMODULE_CONFIG_STORAGE) && (CONFIG_ATMODULE_CONFIG_STORAGE)
     at_config_read(AT_CONFIG_KEY_WIFI_CONFIG, config, sizeof(config));
 #endif
-#if AT_WIFI_AP_INACTIVE_TIME_MAX
-    at_wifi_config->ap_inactive_time = 300;
-    if (config[0] >= 10 && config[0] <= AT_WIFI_AP_INACTIVE_TIME_MAX) {
-        at_wifi_config->ap_inactive_time = config[0];
+    uint16_t ap_max = at_wifi_mgmr_ap_inactive_time_max();
+    if (ap_max) {
+        at_wifi_config->ap_inactive_time = 300;
+        if (config[0] >= 10 && config[0] <= ap_max) {
+            at_wifi_config->ap_inactive_time = config[0];
+        }
     }
-#endif
     at_wifi_config->sta_inactive_time = 6;
     if (config[1] >= 3 && config[1] <= 600) {
         at_wifi_config->sta_inactive_time = config[1];

@@ -13,6 +13,7 @@ The source code of the kernel module driver is located in bsp/common/msg_router/
 | BL602/BL604 |        |
 | BL616/BL618 |        |
 | BL616CL     |        |
+| BL602P      |        |
 
 ## Compile
 
@@ -32,6 +33,12 @@ make CHIP=bl616 BOARD=bl616dk
 
 ```
 make CHIP=bl616cl BOARD=bl616cldk
+```
+
+- BL602P
+
+```
+make CHIP=bl602p BOARD=bl602pdk
 ```
 
 ## Flash

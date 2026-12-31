@@ -29,8 +29,13 @@ extern ipm_device_t ipm_handle;
 
 #define IPC_SYNC_SUSPEND_CMD 0x01
 #define IPC_SYNC_RESUME_CMD  0x02
+#define IPC_SYNC_REBOOT_CMD  0x03
 #define IPC_SYNC_SUSPEND_ACK 0x11
 #define IPC_SYNC_RESUME_ACK  0x12
+#define IPC_SYNC_REBOOT_ACK  0x13
+
+/* Switch this core to RC32M, publish the reboot ACK and wait for POR. */
+__NO_RETURN void ipc_on_reboot_sync(void);
 
 #define IPC_CHANNEL_RPMSG    0
 #define IPC_CHANNEL_MCS      1
@@ -47,12 +52,11 @@ int ipc_sync_send(uint16_t cmd_code);
 /*
  * @brief Send a sync command and wait for ACK
  *
- * @param cmd_code Command code (IPC_SYNC_SUSPEND_CMD, IPC_SYNC_RESUME_CMD)
- * @param expected_ack Expected ACK value (IPC_SYNC_SUSPEND_ACK or IPC_SYNC_RESUME_ACK)
+ * @param cmd_code Suspend, resume or reboot command
+ * @param expected_ack Corresponding suspend, resume or reboot ACK
  * @param timeout_ms Timeout in milliseconds
  * @retval 0 On success
- * @retval -1 On timeout
- * @retval -2 On wrong ACK
+ * @retval -1 On send failure or timeout
  */
 int ipc_sync_send_wait_ack(uint16_t cmd_code, uint16_t expected_ack, uint32_t timeout_ms);
 
@@ -168,8 +172,6 @@ uint32_t ipm_max_id_val_get(ipm_device_t *ipmdev);
 int ipm_set_enabled(ipm_device_t *ipmdev, int enable);
 
 int ipm_init(ipm_device_t *dev);
-
-int wait_for_resume(void);
 
 /**
  * @brief Signal asynchronous command completion

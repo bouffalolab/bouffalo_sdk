@@ -165,7 +165,7 @@ void bflb_aes_setkey(struct bflb_device_s *dev, const uint8_t *key, uint16_t key
  * @param [in] input pointer to plaintext
  * @param [in] iv input iv, if NULL, means use last iv.
  * @param [in] output pointer to ciphertext
- * @param [in] len encrypt length, muse be multiple of 16
+ * @param [in] len Input length in bytes, a multiple of 16 from 16 to 1048560.
  * @return A negated errno value on failure.
  */
 int bflb_aes_encrypt(struct bflb_device_s *dev,
@@ -181,7 +181,7 @@ int bflb_aes_encrypt(struct bflb_device_s *dev,
  * @param [in] input pointer to ciphertext
  * @param [in] iv input iv, if NULL, means use last iv.
  * @param [in] output pointer to plaintext
- * @param [in] len decrypt length, muse be multiple of 16
+ * @param [in] len Input length in bytes, a multiple of 16 from 16 to 1048560.
  * @return A negated errno value on failure.
  */
 int bflb_aes_decrypt(struct bflb_device_s *dev,
@@ -211,7 +211,7 @@ void bflb_aes_link_deinit(struct bflb_device_s *dev);
  * @param [in] link_addr link struct pointer address, must be located in 0x2xxxxxxx
  * @param [in] input pointer to plaintext or ciphertext
  * @param [in] output pointer to plaintext or ciphertext
- * @param [in] len update length, muse be multiple of 16
+ * @param [in] len Input length in bytes, a multiple of 16 from 16 to 1048560.
  * @return A negated errno value on failure.
  */
 int bflb_aes_link_update(struct bflb_device_s *dev,

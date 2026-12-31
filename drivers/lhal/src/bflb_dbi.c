@@ -113,24 +113,24 @@ void bflb_dbi_init(struct bflb_device_s *dev, const struct bflb_dbi_config_s *co
     /* clock phase and polarity cfg */
     switch (config->clk_mode) {
         case DBI_CLOCK_MODE_0:
-            /* CPOL=0 CHPHA=0 */
+            /* CPOL=0 CPHA=0 */
             regval &= ~DBI_CR_DBI_SCL_POL;
-            regval |= DBI_CR_DBI_SCL_PH;
+            regval &= ~DBI_CR_DBI_SCL_PH;
             break;
         case DBI_CLOCK_MODE_1:
-            /* CPOL=0 CHPHA=1 */
+            /* CPOL=0 CPHA=1 */
             regval &= ~DBI_CR_DBI_SCL_POL;
-            regval &= ~DBI_CR_DBI_SCL_PH;
-            break;
-        case DBI_CLOCK_MODE_2:
-            /* CPOL=1 CHPHA=0 */
-            regval |= DBI_CR_DBI_SCL_POL;
             regval |= DBI_CR_DBI_SCL_PH;
             break;
-        case DBI_CLOCK_MODE_3:
-            /* CPOL=1 CHPHA=1 */
+        case DBI_CLOCK_MODE_2:
+            /* CPOL=1 CPHA=0 */
             regval |= DBI_CR_DBI_SCL_POL;
             regval &= ~DBI_CR_DBI_SCL_PH;
+            break;
+        case DBI_CLOCK_MODE_3:
+            /* CPOL=1 CPHA=1 */
+            regval |= DBI_CR_DBI_SCL_POL;
+            regval |= DBI_CR_DBI_SCL_PH;
             break;
         default:
             break;

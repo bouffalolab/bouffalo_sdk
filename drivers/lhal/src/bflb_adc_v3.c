@@ -551,18 +551,8 @@ int bflb_adc_channel_config_external(struct bflb_device_s *dev, struct bflb_adc_
         regval = getreg32(reg_base + AON_GPADC1_REG_CONFIG2_OFFSET);
         regval &= ~AON_GPADC1_EXT_POS_SEL_MASK;
         regval &= ~AON_GPADC1_EXT_NEG_SEL_MASK;
-#if defined(CPU_MODEL_A0)
-        if (dev->idx == 0) {
-            regval |= (chan->pos_chan << AON_GPADC1_EXT_POS_SEL_SHIFT);
-            regval |= (chan->neg_chan << AON_GPADC1_EXT_NEG_SEL_SHIFT);
-        } else {
-            regval |= (chan->pos_chan << AON_GPADC1_EXT_NEG_SEL_SHIFT);
-            regval |= (chan->neg_chan << AON_GPADC1_EXT_POS_SEL_SHIFT);
-        }
-#else
         regval |= (chan->pos_chan << AON_GPADC1_EXT_POS_SEL_SHIFT);
         regval |= (chan->neg_chan << AON_GPADC1_EXT_NEG_SEL_SHIFT);
-#endif
         putreg32(regval, reg_base + AON_GPADC1_REG_CONFIG2_OFFSET);
     } else {
         if (channels == 0) {
@@ -578,18 +568,8 @@ int bflb_adc_channel_config_external(struct bflb_device_s *dev, struct bflb_adc_
                 regval |= (0xF << (i * 4));
                 regval2 |= (0xF << (i * 4));
             }
-#if defined(CPU_MODEL_A0)
-            if (dev->idx == 0) {
-                putreg32(regval, reg_base + AON_GPADC1_REG_SCAN_0_OFFSET);
-                putreg32(regval2, reg_base + AON_GPADC1_REG_SCAN_2_OFFSET);
-            } else {
-                putreg32(regval, reg_base + AON_GPADC1_REG_SCAN_2_OFFSET);
-                putreg32(regval2, reg_base + AON_GPADC1_REG_SCAN_0_OFFSET);
-            }
-#else
             putreg32(regval, reg_base + AON_GPADC1_REG_SCAN_0_OFFSET);
             putreg32(regval2, reg_base + AON_GPADC1_REG_SCAN_2_OFFSET);
-#endif
         } else if (channels <= 16) {
             regval = 0;
             regval2 = 0;
@@ -597,18 +577,8 @@ int bflb_adc_channel_config_external(struct bflb_device_s *dev, struct bflb_adc_
                 regval |= (chan[i].pos_chan << (i * 4));
                 regval2 |= (chan[i].neg_chan << (i * 4));
             }
-#if defined(CPU_MODEL_A0)
-            if (dev->idx == 0) {
-                putreg32(regval, reg_base + AON_GPADC1_REG_SCAN_0_OFFSET);
-                putreg32(regval2, reg_base + AON_GPADC1_REG_SCAN_2_OFFSET);
-            } else {
-                putreg32(regval, reg_base + AON_GPADC1_REG_SCAN_2_OFFSET);
-                putreg32(regval2, reg_base + AON_GPADC1_REG_SCAN_0_OFFSET);
-            }
-#else
             putreg32(regval, reg_base + AON_GPADC1_REG_SCAN_0_OFFSET);
             putreg32(regval2, reg_base + AON_GPADC1_REG_SCAN_2_OFFSET);
-#endif
 
             regval = 0;
             regval2 = 0;
@@ -620,18 +590,8 @@ int bflb_adc_channel_config_external(struct bflb_device_s *dev, struct bflb_adc_
                 regval |= (0xF << (i * 4));
                 regval2 |= (0xF << (i * 4));
             }
-#if defined(CPU_MODEL_A0)
-            if (dev->idx == 0) {
-                putreg32(regval, reg_base + AON_GPADC1_REG_SCAN_1_OFFSET);
-                putreg32(regval2, reg_base + AON_GPADC1_REG_SCAN_3_OFFSET);
-            } else {
-                putreg32(regval, reg_base + AON_GPADC1_REG_SCAN_3_OFFSET);
-                putreg32(regval2, reg_base + AON_GPADC1_REG_SCAN_1_OFFSET);
-            }
-#else
             putreg32(regval, reg_base + AON_GPADC1_REG_SCAN_1_OFFSET);
             putreg32(regval2, reg_base + AON_GPADC1_REG_SCAN_3_OFFSET);
-#endif
         } else {
             return -EINVAL;
         }
@@ -707,18 +667,8 @@ int bflb_adc_channel_config_external_inject(struct bflb_device_s *dev, struct bf
 
         regval = 0;
         for (uint8_t i = 0; i < channels; i++) {
-#if defined(CPU_MODEL_A0)
-            if (dev->idx == 0) {
-                regval |= (chan[i].pos_chan << (i * 4));
-                regval |= (chan[i].neg_chan << (i * 4 + 16));
-            } else {
-                regval |= (chan[i].neg_chan << (i * 4));
-                regval |= (chan[i].pos_chan << (i * 4 + 16));
-            }
-#else
             regval |= (chan[i].pos_chan << (i * 4));
             regval |= (chan[i].neg_chan << (i * 4 + 16));
-#endif
         }
         for (uint8_t i = channels; i < 4; i++) {
             regval |= (0xF << (i * 4));
@@ -848,27 +798,11 @@ uint32_t bflb_adc_read_raw(struct bflb_device_s *dev)
 #ifdef romapi_bflb_adc_read_raw
     return romapi_bflb_adc_read_raw(dev);
 #else
-#if defined(CPU_MODEL_A0)
-    uint32_t data, pos_sel, neg_sel;
-    if ((dev->idx == 1) && bflb_adc_fifo1_is_enabled()) {
-        data = getreg32(ADC_GPIP_BASE + GPIP_GPADC_REGULAR_FIFO2_OFFSET) & GPIP_GPADC_RGLR_FIFO2_RDATA_MASK;
-    } else {
-        data = getreg32(ADC_GPIP_BASE + GPIP_GPADC_REGULAR_FIFO_OFFSET) & GPIP_GPADC_RGLR_FIFO_RDATA_MASK;
-    }
-    if (data & (1 << 29)) {
-        pos_sel = (data >> 20) & 0xF;
-        neg_sel = (data >> 16) & 0xF;
-        data &= ~((0xF << 20) | (0xF << 16));
-        data |= (pos_sel << 16) | (neg_sel << 20);
-    }
-    return data;
-#else
     if ((dev->idx == 1) && bflb_adc_fifo1_is_enabled()) {
         return getreg32(ADC_GPIP_BASE + GPIP_GPADC_REGULAR_FIFO2_OFFSET) & GPIP_GPADC_RGLR_FIFO2_RDATA_MASK;
     } else {
         return getreg32(ADC_GPIP_BASE + GPIP_GPADC_REGULAR_FIFO_OFFSET) & GPIP_GPADC_RGLR_FIFO_RDATA_MASK;
     }
-#endif
 #endif
 }
 
@@ -884,19 +818,7 @@ uint32_t bflb_adc_read_raw_inject(struct bflb_device_s *dev, uint8_t idx)
     } else {
         reg_addr = ADC_GPIP_BASE + GPIP_GPADC_INJECTION_FIFO0_OFFSET;
     }
-#if defined(CPU_MODEL_A0)
-    uint32_t data, pos_sel, neg_sel;
-    data = getreg32(reg_addr + idx * 4) & GPIP_GPADC_IJCT_FIFO0_RDATA_MASK;
-    if (data & (1 << 29)) {
-        pos_sel = (data >> 20) & 0xF;
-        neg_sel = (data >> 16) & 0xF;
-        data &= ~((0xF << 20) | (0xF << 16));
-        data |= (pos_sel << 16) | (neg_sel << 20);
-    }
-    return data;
-#else
     return getreg32(reg_addr + idx * 4) & GPIP_GPADC_IJCT_FIFO0_RDATA_MASK;
-#endif
 #endif
 }
 

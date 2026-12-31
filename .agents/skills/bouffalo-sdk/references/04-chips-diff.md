@@ -10,10 +10,10 @@
 | BL702/BL704/BL706 | `drivers/soc/bl702/`、`bsp/board/bl702dk/` | 以所选芯片和示例确认无线协议及外设 |
 | BL702L | `drivers/soc/bl702l/`、`bsp/board/bl702ldk/` | 查看独立的芯片驱动、设备表和示例配置 |
 | BL616/BL618 | `drivers/soc/bl616/`、`bsp/board/bl616dk/` | WiFi 6、BLE 及所选板级配置 |
-| BL616CL | `drivers/soc/bl616cl/`、`bsp/board/bl616cldk/` | WiFi、BLE、板级配置；WiFi/BLE 共存示例含 BL616CL 分支 |
+| BL616CL | `drivers/soc/bl616cl/`、`bsp/board/bl616cldk/` | Wi-Fi 6、BLE（不支持 BT、Zigbee、Thread）、板级配置；WiFi/BLE 共存示例含 BL616CL 分支 |
 | BL618DG | `drivers/soc/bl618dg/`、`bsp/board/bl618dgdk/` | 多核配置及相应核心的示例 |
 
-BL616CL 不是仅支持 BLE；`examples/wifi/coex/wifi_ble/defconfig` 和 `examples/wifi/nethub/defconfig` 含 BL616CL 分支。这是源码配置证据，不代表所有示例或组合均已在硬件上验证。
+BL616CL 支持 Wi-Fi 6 和 BLE，但不支持 BT（经典蓝牙）、Zigbee 和 Thread；`examples/wifi/coex/wifi_ble/defconfig` 和 `examples/wifi/nethub/defconfig` 含 BL616CL 分支。这是源码配置证据，不代表所有示例或组合均已在硬件上验证。
 
 查询可用芯片、板子和配置的示例：
 

@@ -32,8 +32,9 @@
 #include "shell.h"
 #include "pm_manager.h"
 #include "pm_helper_cli.h"
+#include "tickless.h"
 
-#if defined(BL618DG) && defined(CFG_BLE_ENABLE) && defined(CONFIG_BLE_PDS)
+#if defined(TICKLESS_BLE_LPFW)
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
@@ -43,7 +44,6 @@
 #include "conn.h"
 #include "btble_lib_api.h"
 #include "bl618dg_ble_directed.h"
-#include "tickless_hook.h"
 
 #define DIR_APP_SCHEDULE_LEAD_US 5000U
 #define DIR_APP_WAKE_LEAD_US     (2U * DIR_APP_SCHEDULE_LEAD_US)
@@ -60,15 +60,12 @@ typedef struct {
     int *result;
 } directed_command_t;
 static QueueHandle_t directed_queue;
-static TaskHandle_t directed_task_handle;
-static uint32_t directed_seq, directed_generation, directed_missed;
+static tickless_ble_directed_t *directed;
+static uint32_t directed_seq, directed_generation;
 static volatile uint32_t directed_ack_seq;
 static volatile uint32_t directed_skipped;
 static volatile int directed_ack_result, directed_fault;
 static struct bt_conn *directed_conn;
-static struct tickless_ble_schedule directed_schedule;
-static uint32_t directed_prepared_generation;
-static volatile uint32_t directed_sleep_generation;
 
 static uint64_t directed_rtc_us(void)
 {
@@ -109,7 +106,7 @@ static void directed_notify(uint32_t generation, uint32_t seq, int result, void 
         }
         /* This port's FromISR API does not mask IRQs itself. Also use it for
          * PM's scheduler-suspended path so readiness is deferred until resume. */
-        xTaskNotifyFromISR(directed_task_handle, 1U, eSetBits, &wake);
+        xTaskNotifyFromISR(directed->task_handle, 1U, eSetBits, &wake);
     }
     bflb_irq_restore(flags);
     if (xPortIsInsideInterrupt()) {
@@ -134,8 +131,11 @@ static void directed_command_complete(directed_command_t *command, int result)
 static int directed_controller_request(uint8_t op, uint32_t seq, uint64_t next)
 {
     btble_controller_directed_request_t request = {
-        .op = op, .seq = seq, .generation = directed_generation,
-        .missed = directed_missed, .done = directed_notify,
+        .op = op,
+        .seq = seq,
+        .generation = directed_generation,
+        .missed = directed->missed,
+        .done = directed_notify,
     };
     if (op == BTBLE_DIR_WINDOW || op == BTBLE_DIR_PREPARE) {
         uint64_t rtc = directed_rtc_us();
@@ -155,7 +155,7 @@ static void directed_host_finish(bool connected)
     directed_conn = NULL;
     if (connected) {
         pm_disable_tickless();
-        directed_sleep_generation = 0;
+        directed->sleep_generation = 0;
     }
     if (conn) {
         if (!connected) {
@@ -210,26 +210,6 @@ static int directed_host_start(const directed_command_t *command)
     return -EIO;
 }
 
-static bool directed_get_sleep_schedule(uint32_t generation, struct tickless_ble_schedule *schedule)
-{
-    if (generation != directed_prepared_generation) {
-        return false;
-    }
-    *schedule = directed_schedule;
-    return true;
-}
-
-static bool directed_resume(void *arg)
-{
-    const lp_fw_ble_para_t *ble = iot2lp_para->ble_parameter;
-    (void)arg;
-    if (directed_prepared_generation && ble->directed_generation == directed_prepared_generation) {
-        directed_schedule.next_rtc_us = ble->directed_next_rtc_us;
-        directed_missed = ble->directed_missed;
-    }
-    return true;
-}
-
 static TickType_t directed_wait_ticks(uint64_t us)
 {
     uint64_t ticks = (us * configTICK_RATE_HZ + 999999U) / 1000000U;
@@ -237,32 +217,14 @@ static TickType_t directed_wait_ticks(uint64_t us)
     return ticks >= portMAX_DELAY ? portMAX_DELAY - 1U : (TickType_t)ticks;
 }
 
-/* Idle can run during an APP window but fail to run in the gap after it.
- * Remember the request so the task can prepare on the controller's EOF. */
-static bool directed_allow_sleep(void *arg)
-{
-    btble_controller_directed_status_t status;
-    BaseType_t wake = pdFALSE;
-    (void)arg;
-    btble_controller_directed_status_get(&status);
-    if (!status.owner || status.state == BTBLE_DIR_CONNECTED) return true;
-    if (status.owner == BTBLE_DIR_PREPARED && status.state == BTBLE_DIR_IDLE)
-        return directed_prepared_generation == status.generation;
-    if (status.owner == BTBLE_DIR_APP && directed_sleep_generation != status.generation) {
-        directed_sleep_generation = status.generation;
-        xTaskNotifyFromISR(directed_task_handle, 1U, eSetBits, &wake);
-    }
-    return false;
-}
-
 static bool directed_take_command(directed_command_t *command, const btble_controller_directed_status_t *status)
 {
     if (xQueueReceive(directed_queue, command, 0) == pdPASS) return true;
     if (directed_fault || status->owner != BTBLE_DIR_APP || status->state != BTBLE_DIR_IDLE ||
-        directed_sleep_generation != status->generation ||
-        directed_schedule.next_rtc_us <= directed_rtc_us() + BL_DIR_LEAD_US) return false;
+        directed->sleep_generation != status->generation || directed->next_rtc_us <= directed_rtc_us() + BL_DIR_LEAD_US)
+        return false;
 
-    directed_sleep_generation = 0;
+    directed->sleep_generation = 0;
     *command = (directed_command_t){
         .op = DIR_PREPARE, .generation = status->generation, .seq = directed_next_seq(),
     };
@@ -276,7 +238,7 @@ static void directed_task(void *arg)
     uint32_t pending = 0, notification;
     uint8_t pending_op = 0;
     uint64_t watchdog = 0;
-    uint64_t *next = &directed_schedule.next_rtc_us;
+    uint64_t *next = &directed->next_rtc_us;
     bool frozen = false;
     bool prepare_retried = false;
     (void)arg;
@@ -285,7 +247,7 @@ static void directed_task(void *arg)
         uint32_t skipped = directed_skipped;
         directed_skipped = 0U;
         bflb_irq_restore(flags);
-        directed_missed += skipped;
+        directed->missed += skipped;
         btble_controller_directed_status_get(&status);
         if (pending && directed_ack_seq == pending) {
             int result = directed_ack_result;
@@ -294,7 +256,7 @@ static void directed_task(void *arg)
             if (pending_op == BTBLE_DIR_PREPARE) {
                 prepare_retried = false;
                 frozen = result == 0;
-                directed_prepared_generation = frozen ? status.generation : 0;
+                directed->prepared_generation = frozen ? status.generation : 0;
             }
             if (pending_op != BTBLE_DIR_WINDOW) directed_command_complete(&command, result);
             if (result < 0) directed_fault = result;
@@ -312,12 +274,12 @@ static void directed_task(void *arg)
             if (pending && pending_op == BTBLE_DIR_PREPARE && !prepare_retried &&
                 btble_controller_directed_cancel_queued_prepare(status.generation, pending)) {
                 /* As for an imminent APP window, defer preparation to the
-                 * next idle hook. It rechecks ownership before entering PDS. */
+                 * next idle check. It rechecks ownership before entering PDS. */
                 /* Bound queued messages if the controller stops consuming them. */
                 prepare_retried = true;
                 pending = 0;
                 watchdog = 0;
-                directed_sleep_generation = 0;
+                directed->sleep_generation = 0;
                 directed_command_complete(&command, 0);
                 continue;
             }
@@ -340,7 +302,7 @@ static void directed_task(void *arg)
         if (!pending && !status.owner && directed_conn) directed_host_finish(false);
         /* Restore/rollback updates owner and phase before notifying us. */
         if (frozen && status.owner == BTBLE_DIR_APP && status.state == BTBLE_DIR_IDLE && !pending) {
-            directed_prepared_generation = 0;
+            directed->prepared_generation = 0;
             frozen = false;
         }
         if (!pending && directed_take_command(&command, &status)) {
@@ -351,13 +313,13 @@ static void directed_task(void *arg)
                     prepare_retried = false;
                     directed_generation = command.generation;
                     directed_fault = 0;
-                    directed_missed = 0;
-                    directed_prepared_generation = 0;
-                    directed_sleep_generation = 0;
+                    directed->missed = 0;
+                    directed->prepared_generation = 0;
+                    directed->sleep_generation = 0;
                     ret = directed_host_start(&command);
                     if (!ret) {
-                        directed_schedule.period_us = command.period_us;
-                        directed_schedule.window_us = command.window_us;
+                        directed->period_us = command.period_us;
+                        directed->window_us = command.window_us;
                         *next = directed_rtc_us() + 2U * BL_DIR_LEAD_US;
                         frozen = false;
                     }
@@ -371,8 +333,8 @@ static void directed_task(void *arg)
             } else if (command.op == DIR_STOP) {
                 ret = directed_host_stop();
                 if (ret >= 0) {
-                    directed_prepared_generation = 0;
-                    directed_sleep_generation = 0;
+                    directed->prepared_generation = 0;
+                    directed->sleep_generation = 0;
                     directed_fault = 0;
                     frozen = true;
                 }
@@ -381,7 +343,8 @@ static void directed_task(void *arg)
                 directed_command_complete(&command, 0);
             } else if (status.state == BTBLE_DIR_ACTIVE || *next <= directed_rtc_us() + BL_DIR_LEAD_US) {
                 /* Let APP finish its current or imminent window before handing off. */
-                if (!command.done) directed_sleep_generation = status.generation;
+                if (!command.done)
+                    directed->sleep_generation = status.generation;
                 directed_command_complete(&command, 0);
             } else {
                 /* No new APP window may be submitted after accepting prepare. */
@@ -406,9 +369,9 @@ static void directed_task(void *arg)
              * Keep the nominal phase and skip only windows too old to run. */
             if (now > *next && now - *next > DIR_APP_MAX_LATE_US) {
                 uint64_t elapsed = now - *next - DIR_APP_MAX_LATE_US;
-                uint64_t missed = 1U + (elapsed - 1U) / directed_schedule.period_us;
-                *next += missed * directed_schedule.period_us;
-                directed_missed += missed > UINT32_MAX ? UINT32_MAX : (uint32_t)missed;
+                uint64_t missed = 1U + (elapsed - 1U) / directed->period_us;
+                *next += missed * directed->period_us;
+                directed->missed += missed > UINT32_MAX ? UINT32_MAX : (uint32_t)missed;
             }
             /* Leave the gap after the previous window open for LPFW. */
             if (*next <= now + DIR_APP_WAKE_LEAD_US) {
@@ -421,7 +384,7 @@ static void directed_task(void *arg)
                 if (!ret) {
                     pending = seq;
                     watchdog = target + status.window_us + 20000U;
-                    *next += directed_schedule.period_us;
+                    *next += directed->period_us;
                 } else directed_fault = ret;
                 continue;
             }
@@ -440,7 +403,8 @@ static int directed_submit(directed_command_t *command)
 {
     int result;
     directed_command_t queued = *command;
-    if (!directed_task_handle) return -ENODEV;
+    if (!directed->task_handle)
+        return -ENODEV;
     queued.seq = directed_next_seq();
     queued.done = xSemaphoreCreateBinary();
     queued.result = &result;
@@ -449,7 +413,7 @@ static int directed_submit(directed_command_t *command)
         vSemaphoreDelete(queued.done);
         return -EBUSY;
     }
-    xTaskNotify(directed_task_handle, 1U, eSetBits);
+    xTaskNotify(directed->task_handle, 1U, eSetBits);
     /* The stack result/semaphore remain valid through the matching completion. */
     xSemaphoreTake(queued.done, portMAX_DELAY);
     vSemaphoreDelete(queued.done);
@@ -472,7 +436,7 @@ static void cmd_ble_directed(int argc, char **argv)
     btble_controller_directed_status_get(&status);
     if (argc == 2 && !strcmp(argv[1], "status")) {
         printf("directed gen=%lu owner=%u state=%u next=%llu windows=%lu missed=%lu fault=%d\r\n",
-               (unsigned long)status.generation, status.owner, status.state, (unsigned long long)directed_schedule.next_rtc_us,
+               (unsigned long)status.generation, status.owner, status.state, (unsigned long long)directed->next_rtc_us,
                (unsigned long)status.windows, (unsigned long)status.missed, directed_fault);
         return;
     }
@@ -554,8 +518,8 @@ static void timerCallback(TimerHandle_t timer)
     (void)timer;
 
     pm_disable_tickless();
-#if defined(BL618DG) && defined(CFG_BLE_ENABLE) && defined(CONFIG_BLE_PDS)
-    directed_sleep_generation = 0;
+#if defined(TICKLESS_BLE_LPFW)
+    directed->sleep_generation = 0;
 #endif
     pwr_info_get();
 }
@@ -563,7 +527,7 @@ static void timerCallback(TimerHandle_t timer)
 static int wl_ble_tickless_start(void *arg)
 {
     (void)arg;
-#if defined(BL618DG) && defined(CFG_BLE_ENABLE) && defined(CONFIG_BLE_PDS)
+#if defined(TICKLESS_BLE_LPFW)
     int ret = directed_prepare_sync();
     if (ret) return ret;
 #endif
@@ -613,18 +577,16 @@ int wl_ble_cmd_init(void)
         .arp_period_seconds = 55U,
     };
 
-#if defined(BL618DG) && defined(CFG_BLE_ENABLE) && defined(CONFIG_BLE_PDS)
+#if defined(TICKLESS_BLE_LPFW)
+    directed = tickless_ble_directed_get();
     directed_queue = xQueueCreate(8, sizeof(directed_command_t));
     if (!directed_queue) return -ENOMEM;
-    if (xTaskCreate(directed_task, "ble_directed", 1536, NULL, 12,
-                    &directed_task_handle) != pdPASS) {
+    if (xTaskCreate(directed_task, "ble_directed", 1536, NULL, 12, &directed->task_handle) != pdPASS) {
         vQueueDelete(directed_queue);
         directed_queue = NULL;
         return -ENOMEM;
     }
     btble_controller_directed_callback_set(directed_notify, NULL);
-    tickless_hooks_register(directed_allow_sleep, NULL, NULL, NULL, directed_resume, NULL);
-    tickless_ble_schedule_register(directed_get_sleep_schedule);
 #endif
     return pm_helper_cli_init(&cfg);
 }

@@ -37,10 +37,13 @@
     } while (0);
 
 #ifdef CONFIG_HIGH_ISR_STACK
+extern int32_t TrapNetCounter;
+#endif
+
+#ifdef MACSW_USE_CLIC_THRESHOLD
 extern volatile int GLOBAL_INT_DISABLE_has_lock;
 extern volatile uint32_t critical_nesting_level;
 //extern volatile void *GLOBAL_INT_task_handle;
-extern int32_t TrapNetCounter; /* Someone actually called 'GLOBAL_INT_DISABLE' in the interrupt, check TrapNetCounter only avoid this */
 #define GLOBAL_INT_DISABLE()                                                        \
     do {                                                                            \
     int irq_rest = 0;                                                               \
@@ -59,7 +62,7 @@ extern int32_t TrapNetCounter; /* Someone actually called 'GLOBAL_INT_DISABLE' i
 #define GLOBAL_INT_DISABLE() GLOBAL_INT_DISABLE_LONG_TIME()
 #endif
 
-#ifdef CONFIG_HIGH_ISR_STACK
+#ifdef MACSW_USE_CLIC_THRESHOLD
 #define GLOBAL_INT_RESTORE()                                                        \
         if(!TrapNetCounter) {                                                       \
         critical_nesting_level--;                                                   \
@@ -130,6 +133,9 @@ void wifi_task_resume(bool isr);
  ****************************************************************************************
  */
 uint32_t wifi_sys_now_ms(bool isr);
+
+/* Busy-wait independently of the MAC timer, including during timer restore. */
+void macsw_platform_delay_us(uint32_t us);
 
 #if defined(MACSW_TWT) && MACSW_TWT && defined(CFG_WIFI_TWT_PDS15_ENABLE)
 int macsw_platform_get_time_us(uint64_t *time_us);

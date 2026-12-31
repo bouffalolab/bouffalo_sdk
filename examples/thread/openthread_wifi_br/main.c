@@ -1,9 +1,19 @@
+
+#include <assert.h>
+
 #include <FreeRTOS.h>
 #include <task.h>
 
-#if defined(BL616) || defined(BL616CL)
+#include <bl_sys.h>
+#include <log.h>
+#include <mm.h>
+
+#if defined(BL616)
 #include <rfparam_adapter.h>
 #include "bl616.h"
+#elif defined(BL616CL)
+#include <rfparam_adapter.h>
+#include "bl616cl_glb.h"
 #elif defined(BL618DG)
 #include <rfparam_adapter.h>
 #include "bl618dg_glb.h"
@@ -11,31 +21,25 @@
 #include "bl702l.h"
 #endif
 
-#include <assert.h>
-
-#include <bl_sys.h>
 #include <bflb_wdg.h>
-#include <bflb_mtd.h>
 
-#include <log.h>
-#include <mm.h>
-
+#ifndef CONFIG_OT_HOST
 #include <lmac154.h>
-#if defined (BL616) || defined (BL702L)
-#include <lmac154_fpt.h>
 #endif
-#include <zb_timer.h>
+
+#include <wifi_mgmr_ext.h>
+#if !defined(CONFIG_OT_HOST) && defined(CONFIG_LMAC154)
+#include <wifi_mgmr_coex.h>
+#endif
+#include <wifi_mgmr.h>
+#if defined(CONFIG_WL80211)
+#include <wl80211.h>
+#endif
 
 #include <lwip/tcpip.h>
 #include <lwip/dhcp6.h>
-
-#include <wifi_mgmr_ext.h>
-#include <wifi_mgmr_coex.h>
-#include <wifi_mgmr.h>
-
-#include <rfparam_adapter.h>
-#include <bl_sys.h>
-#include <bflb_mtd.h>
+#include <lwip/igmp.h>
+#include <lwip/nd6.h>
 
 #include OPENTHREAD_PROJECT_CORE_CONFIG_FILE
 #include <openthread/thread.h>
@@ -54,9 +58,10 @@
 /****************************************************************************
  * Pre-processor Definitions
  ****************************************************************************/
-#define OT_APP_NOTIFY_WIFI_INIT_EVENT   0x01000000
-#define OT_APP_NOTIFY_WIFI_IP_EVENT     0x02000000
-#define OT_APP_NOTIFY_WIFI_DISCONNECT_EVENT 0x03000000
+#define OT_APP_NOTIFY_WIFI_INIT_EVENT       0x01000000
+#define OT_APP_NOTIFY_WIFI_CONNECTED_EVENT  0x02000000
+#define OT_APP_NOTIFY_WIFI_IP_EVENT         0x04000000
+#define OT_APP_NOTIFY_WIFI_DISCONNECT_EVENT 0x08000000
 
 /****************************************************************************
  * Private Data
@@ -71,30 +76,55 @@ static char otbr_wifi_pass[65];
  ****************************************************************************/
 extern void shell_init_with_task(struct bflb_device_s *shell);
 
-static void lmac154_app_init(void)
+otbr_lwip_netif_type_t otbr_getInfraNetif(void)
 {
-    irq_callback lmac154_isr_callback;
-
-    lmac154_init();
-    lmac154_enableCoex();
-    lmac154_setStd2015Extra(true);
-    lmac154_setTxRetry(0);
-    lmac154_fptClear();
-    lmac154_setEnhAckWaitTime((LMAC154_AIFS + 10 + (6 + 42) * 2) << LMAC154_US_PER_SYMBOL_BITS);
-    lmac154_setRxStateWhenIdle(true);
-
-#if defined(BL702L)
-    lmac154_setTxRxTransTime(0xA0);
+#if defined(CONFIG_WL80211)
+    extern struct netif vif2netif[];
+    return (otbr_lwip_netif_type_t)&vif2netif[WL80211_VIF_STA];
+#else
+    return (otbr_lwip_netif_type_t)wifi_mgmr_netif_get(MGMR_VIF_STA);
 #endif
-#if (defined (BL616) || defined(BL702L))
-    lmac154_setFramePendingMode(LMAC154_FPT_ANY);
-#endif
-    zb_timer_cfg(bflb_mtimer_get_time_us() >> LMAC154_US_PER_SYMBOL_BITS);
-    lmac154_disableRx();
+}
 
-    lmac154_isr_callback = (irq_callback)lmac154_getInterruptCallback();
-    bflb_irq_attach(M154_INT_IRQn, lmac154_isr_callback, NULL);
-    bflb_irq_enable(M154_INT_IRQn);
+static void wifi_netif_init_callback(void *arg)
+{
+    struct netif *staNetif = (struct netif *)arg;
+
+    if (staNetif) {
+        if (!(staNetif->flags & NETIF_FLAG_IGMP))
+        {
+            staNetif->flags |= NETIF_FLAG_IGMP;
+            const err_t error = igmp_start(staNetif);
+            if (error != ERR_OK)
+            {
+                staNetif->flags &= ~NETIF_FLAG_IGMP;
+                LOG_E("Failed to start IGMP: %d", error);
+            }
+        }
+
+        bool restartNd6 = false;
+        if (ip6_addr_isany(netif_ip6_addr(staNetif, 0)))
+        {
+            netif_create_ip6_linklocal_address(staNetif, 1);
+            restartNd6 = true;
+        }
+
+        if (!staNetif->ip6_autoconfig_enabled)
+        {
+            netif_set_ip6_autoconfig_enabled(staNetif, 1);
+            restartNd6 = true;
+        }
+
+        if (restartNd6)
+        {
+            const err_t error = dhcp6_enable_stateless(staNetif);
+            if (error != ERR_OK)
+            {
+                LOG_E("Failed to enable stateless DHCPv6: %d", error);
+            }
+            nd6_restart_netif(staNetif);
+        }
+    }
 }
 
 static void wifi_event_handler(async_input_event_t ev, void *priv)
@@ -103,59 +133,34 @@ static void wifi_event_handler(async_input_event_t ev, void *priv)
 
      switch (code) {
         case CODE_WIFI_ON_INIT_DONE: {
-            LOG_I("[APP] [EVT] %s, CODE_WIFI_ON_INIT_DONE\r\n", __func__);
-
-            struct netif *sta = wifi_mgmr_netif_get(MGMR_VIF_STA);
-            if (sta) {
-                netif_create_ip6_linklocal_address(sta, 1);
-                sta->ip6_autoconfig_enabled = 1;
-            }
         } break;
         case CODE_WIFI_ON_MGMR_DONE: {
-            LOG_I("[APP] [EVT] %s, CODE_WIFI_ON_MGMR_DONE\r\n", __func__);
         } break;
         case CODE_WIFI_ON_SCAN_DONE: {
-            LOG_I("[APP] [EVT] %s, CODE_WIFI_ON_SCAN_DONE\r\n", __func__);
-            wifi_mgmr_sta_scanlist();
         } break;
         case CODE_WIFI_ON_CONNECTED: {
-            LOG_I("[APP] [EVT] %s, CODE_WIFI_ON_CONNECTED\r\n", __func__);
-            void mm_sec_keydump();
-            mm_sec_keydump();
+            LOG_I("Wi-Fi connected\r\n");
+            OT_APP_NOTIFY(OT_APP_NOTIFY_WIFI_CONNECTED_EVENT);
         } break;
         #ifdef CODE_WIFI_ON_GOT_IP_ABORT
         case CODE_WIFI_ON_GOT_IP_ABORT: {
-            LOG_I("[APP] [EVT] %s, CODE_WIFI_ON_GOT_IP_ABORT\r\n", __func__);
+            LOG_W("Wi-Fi IP acquisition aborted\r\n");
         } break;
         #endif
         #ifdef CODE_WIFI_ON_GOT_IP_TIMEOUT
         case CODE_WIFI_ON_GOT_IP_TIMEOUT: {
-            LOG_I("[APP] [EVT] %s, CODE_WIFI_ON_GOT_IP_TIMEOUT\r\n", __func__);
+            LOG_W("Wi-Fi IP acquisition timed out\r\n");
         } break;
         #endif
         case CODE_WIFI_ON_GOT_IP: {
-            LOG_I("[APP] [EVT] %s, CODE_WIFI_ON_GOT_IP\r\n", __func__);
-            LOG_I("[SYS] Memory left is %d Bytes\r\n", kfree_size(0));
+            LOG_I("Wi-Fi IP acquired; free heap=%u bytes\r\n", (unsigned)kfree_size(0));
             OT_APP_NOTIFY(OT_APP_NOTIFY_WIFI_IP_EVENT);
         } break;
         case CODE_WIFI_ON_DISCONNECT: {
-            LOG_I("[APP] [EVT] %s, CODE_WIFI_ON_DISCONNECT\r\n", __func__);
+            LOG_W("Wi-Fi disconnected\r\n");
             OT_APP_NOTIFY(OT_APP_NOTIFY_WIFI_DISCONNECT_EVENT);
         } break;
-        case CODE_WIFI_ON_AP_STARTED: {
-            LOG_I("[APP] [EVT] %s, CODE_WIFI_ON_AP_STARTED\r\n", __func__);
-        } break;
-        case CODE_WIFI_ON_AP_STOPPED: {
-            LOG_I("[APP] [EVT] %s, CODE_WIFI_ON_AP_STOPPED\r\n", __func__);
-        } break;
-        case CODE_WIFI_ON_AP_STA_ADD: {
-            LOG_I("[APP] [EVT] [AP] [ADD] %lld\r\n", xTaskGetTickCount());
-        } break;
-        case CODE_WIFI_ON_AP_STA_DEL: {
-            LOG_I("[APP] [EVT] [AP] [DEL] %lld\r\n", xTaskGetTickCount());
-        } break;
         default: {
-            LOG_I("[APP] [EVT] Unknown code %u \r\n", code);
         }
     }
 }
@@ -164,11 +169,8 @@ static void prvInitTask(void *pvParameters)
 {
     uint16_t valueLength;
 
-    lmac154_app_init();
-
     LOG_I("Starting wifi ...\r\n");
 
-    memset(otbr_getThreadNetif(), 0, sizeof(struct netif));
     otPlatSettingsInit(NULL, NULL, 0);
 
     memset(otbr_wifi_ssid, 0, sizeof(otbr_wifi_ssid));
@@ -178,64 +180,106 @@ static void prvInitTask(void *pvParameters)
     otPlatSettingsGet(NULL, 0xff01, 0, (uint8_t *)otbr_wifi_ssid, &valueLength);
     valueLength = sizeof(otbr_wifi_pass);
     otPlatSettingsGet(NULL, 0xff02, 0, (uint8_t *)otbr_wifi_pass, &valueLength);
-    printf("Load Wi-Fi AP SSID & password [%s]:[%s]\r\n", otbr_wifi_ssid, otbr_wifi_pass);
+    LOG_I("Loaded Wi-Fi credentials (SSID length %u)\r\n",
+          (unsigned)strlen(otbr_wifi_ssid));
 
-    memset(otbr_getThreadNetif(), 0, sizeof(struct netif));
     async_register_event_filter(EV_WIFI, wifi_event_handler, NULL);
 
-    LOG_I("Starting Thread ...\r\n");
+    memset(otbr_getThreadNetif(), 0, sizeof(struct netif));
+    LOG_I("Starting OpenThread task ...\r\n");
     otrStart();
 
     vTaskDelete(NULL);
 }
 
-otbr_lwip_netif_type_t otbr_getInfraNetif(void)
-{
-    return (otbr_lwip_netif_type_t)wifi_mgmr_netif_get(MGMR_VIF_STA);
-}
-
 void otrAppProcess(ot_system_event_t sevent) 
 {
     if (OT_APP_NOTIFY_WIFI_INIT_EVENT & sevent) {
+#if !defined (CONFIG_OT_HOST) && defined (CONFIG_LMAC154)
         int iret = wifi_mgmr_coex_duty_set(30);
         if (iret != 0) {
             LOG_E("Failed to set coexistence duty cycle with error code: %d\r\n", iret);
             return;
         }
 
+        iret = wifi_mgmr_coex_protection_set(true);
+        if (iret != WIFI_MGMR_COEX_OK) {
+            LOG_E("Failed to enable Wi-Fi coexistence protection: %d\r\n", iret);
+        } 
+
+#endif
+
         if (strlen(otbr_wifi_ssid) > 0) {
+#if defined(CONFIG_WL80211)
+            wifi_mgmr_sta_connect_params_t conn_param = { 0 };
+            snprintf(conn_param.ssid, sizeof(conn_param.ssid), "%s", otbr_wifi_ssid);
+            snprintf(conn_param.key, sizeof(conn_param.key), "%s", otbr_wifi_pass);
+            conn_param.use_dhcp = 1;
+            conn_param.quick_connect = 1;
+            int iret = wifi_mgmr_sta_connect(&conn_param);
+#else
             int iret = wifi_mgmr_sta_quickconnect(otbr_wifi_ssid, otbr_wifi_pass, 0, 0);
-            LOG_I("[APP] [EVT] connect AP [%s]:[%s] with result %d\r\n", otbr_wifi_ssid, otbr_wifi_pass, iret);
+#endif
+            if (iret != 0) {
+                LOG_E("Wi-Fi connection request failed: %d\r\n", iret);
+            }
         }
 
-        if (false == otIp6IsEnabled(otrGetInstance())) {
-            otIp6SetEnabled(otrGetInstance(), true);
-            otThreadSetEnabled(otrGetInstance(), true);
-        }
     }
 
     if (OT_APP_NOTIFY_WIFI_DISCONNECT_EVENT & sevent) {
+#if !defined (CONFIG_OT_HOST) && defined (CONFIG_LMAC154)
         /* Runs in the OT task: blocking coex control is safe here. */
         int iret = wifi_mgmr_coex_stop();
         if (iret != WIFI_MGMR_COEX_OK) {
             LOG_W("Coexistence stop on disconnect: %d\r\n", iret);
         }
+#endif
+    }
+
+    if (OT_APP_NOTIFY_WIFI_CONNECTED_EVENT & sevent) {
+        struct netif *sta = (struct netif *)otbr_getInfraNetif();
+        if (sta) {
+            err_t err = tcpip_callback(wifi_netif_init_callback, sta);
+            if (err != ERR_OK) {
+                LOG_E("Failed to schedule Wi-Fi netif initialization: %d\r\n", err);
+            }
+        }
     }
 
     if (OT_APP_NOTIFY_WIFI_IP_EVENT & sevent) {
+#if !defined (CONFIG_OT_HOST) && defined (CONFIG_LMAC154)
         struct wifi_mgmr_coex_board_config board;
+        uint8_t channel;
         int iret = wifi_mgmr_coex_board_config_get(&board);
 
         if (iret != WIFI_MGMR_COEX_BOARD_CONFIG_OK) {
             LOG_E("Coexistence board config is not available: %d\r\n", iret);
-            return;
+        } else if (wifi_mgmr_sta_channel_get(&channel) != 0) {
+            LOG_E("Cannot read the connected Wi-Fi channel for coexistence\r\n");
+        } else if (board.topology ==
+                   WIFI_MGMR_COEX_BOARD_STANDALONE_DUAL_ANT) {
+            /* The SDK applies the dual-antenna hardware profile automatically. */
+        } else if (channel >= 1 && channel <= 14) {
+            /* Start PS-PTA only after DHCP reports a bound IP address. */
+            iret = wifi_mgmr_sta_ps_exit();
+            if (iret != 0) {
+                LOG_E("Failed to disable STA power save before PS-PTA: %d\r\n", iret);
+            } else {
+                iret = wifi_mgmr_coex_start();
+                if (iret != WIFI_MGMR_COEX_OK) {
+                    LOG_E("Failed to start 2.4 GHz PS-PTA: %d\r\n", iret);
+                }
+            }
+        } else if (channel >= 36 &&
+                   board.topology == WIFI_MGMR_COEX_BOARD_COMBO_SHARED_PATH) {
+            LOG_W("BL618DG combo coexistence currently supports 2.4 GHz only\r\n");
+        } else if (channel >= 36) {
+            LOG_I("5 GHz coexistence uses the automatic hardware profile\r\n");
+        } else {
+            LOG_E("Unsupported Wi-Fi channel %u for coexistence\r\n", channel);
         }
-
-        iret = wifi_mgmr_coex_start();
-        if (iret != WIFI_MGMR_COEX_OK) {
-            LOG_E("Failed to start coexistence with error code: %d\r\n", iret);
-            return;
-        }
+#endif
 
         wifi_mgmr_sta_autoconnect_enable();
 
@@ -268,7 +312,20 @@ void otrInitUser(otInstance * instance)
 
         if (OT_ERROR_NONE != otDatasetSetActive(otrGetInstance(), &ds)) {
             printf("Failed to set active dataset\r\n");
+            return;
         }
+    }
+
+    otError error = otIp6SetEnabled(otrGetInstance(), true);
+    if (error != OT_ERROR_NONE && error != OT_ERROR_ALREADY) {
+        LOG_E("Failed to enable Thread IPv6: %d\r\n", error);
+        return;
+    }
+    error = otThreadSetEnabled(otrGetInstance(), true);
+    if (error != OT_ERROR_NONE && error != OT_ERROR_ALREADY) {
+        LOG_E("Failed to start Thread: %d\r\n", error);
+    } else {
+        LOG_I("Thread auto-started\r\n");
     }
 
     otbr_netif_init();
@@ -281,12 +338,12 @@ void otrInitUser(otInstance * instance)
     OT_APP_NOTIFY(OT_APP_NOTIFY_WIFI_INIT_EVENT);
 }
 
+#if defined(BL616) && defined(CONFIG_LMAC154)
 void vApplicationTickHook( void )
 {
-#ifdef BL616
     lmac154_monitor(10000);
-#endif
 }
+#endif
 
 int main(void)
 {

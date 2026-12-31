@@ -12,6 +12,9 @@
 #include "usbd_cdc.h"
 #include "usbd_cdc_acm.h"
 #include "usbd_cdc_ecm.h"
+#ifdef CONFIG_NETHUB_USB_MSC
+#include "app_msc_dynamic_media.h"
+#endif
 
 #ifndef CONFIG_USBDEV_ADVANCE_DESC
 #error "NetHub USB composite expects CONFIG_USBDEV_ADVANCE_DESC"
@@ -22,7 +25,13 @@
 #define APP_USB_PID                  0xFFFFU
 #define APP_USB_MAX_POWER            100U
 #define APP_USB_MAC_STRING_INDEX     4U
+#ifdef CONFIG_NETHUB_USB_MSC
+#define APP_USB_INTERFACE_COUNT      0x05U
+#define APP_USB_MSC_IN_EP            0x87U
+#define APP_USB_MSC_OUT_EP           0x08U
+#else
 #define APP_USB_INTERFACE_COUNT      0x04U
+#endif
 
 #define APP_USB_ECM_IN_EP            0x81U
 #define APP_USB_ECM_OUT_EP           0x02U
@@ -37,7 +46,12 @@
 #define APP_USB_CDC_MAX_MPS 64U
 #endif
 
+#ifdef CONFIG_NETHUB_USB_MSC
+#define APP_USB_CONFIG_DESCRIPTOR_SZ \
+    (9U + CDC_ECM_DESCRIPTOR_LEN + CDC_ACM_DESCRIPTOR_LEN + MSC_DESCRIPTOR_LEN)
+#else
 #define APP_USB_CONFIG_DESCRIPTOR_SZ (9U + CDC_ECM_DESCRIPTOR_LEN + CDC_ACM_DESCRIPTOR_LEN)
+#endif
 
 static bool g_app_usb_configured;
 static bool g_app_usb_started;
@@ -45,6 +59,9 @@ static struct usbd_interface g_app_ecm_intf0;
 static struct usbd_interface g_app_ecm_intf1;
 static struct usbd_interface g_app_cmd_acm_intf0;
 static struct usbd_interface g_app_cmd_acm_intf1;
+#ifdef CONFIG_NETHUB_USB_MSC
+static struct usbd_interface g_app_msc_intf;
+#endif
 static nethub_usb_device_cdc_cbs_t g_app_ecm_cbs;
 static nethub_usb_device_cdc_cbs_t g_app_cmd_acm_cbs;
 
@@ -67,7 +84,14 @@ static const uint8_t g_app_usb_config_descriptor[] = {
                             APP_USB_CDC_MAX_MPS, APP_USB_MAC_STRING_INDEX),
     CDC_ACM_DESCRIPTOR_INIT(0x02, APP_USB_CMD_ACM_INT_EP, APP_USB_CMD_ACM_OUT_EP, APP_USB_CMD_ACM_IN_EP,
                             APP_USB_CDC_MAX_MPS, USB_STRING_PRODUCT_INDEX),
+#ifdef CONFIG_NETHUB_USB_MSC
+    MSC_DESCRIPTOR_INIT(0x04, APP_USB_MSC_OUT_EP, APP_USB_MSC_IN_EP,
+                        APP_USB_CDC_MAX_MPS, USB_STRING_PRODUCT_INDEX),
+#endif
 };
+
+_Static_assert(sizeof(g_app_usb_config_descriptor) == APP_USB_CONFIG_DESCRIPTOR_SZ,
+               "USB configuration descriptor length mismatch");
 
 #ifdef CONFIG_USB_HS
 static const uint8_t g_app_usb_device_qualifier_descriptor[] = {
@@ -109,7 +133,11 @@ static const char *app_usb_string_descriptor_cb(uint8_t speed, uint8_t index)
         case USB_STRING_MFC_INDEX:
             return "BouffaloLab";
         case USB_STRING_PRODUCT_INDEX:
+#ifdef CONFIG_NETHUB_USB_MSC
+            return "Bouffalo Nethub ECM ACM MSC";
+#else
             return "Bouffalo Nethub ECM";
+#endif
         case USB_STRING_SERIAL_INDEX:
             return "0000000001";
         case APP_USB_MAC_STRING_INDEX:
@@ -213,6 +241,12 @@ static void app_usb_register_functions(void)
     g_app_cmd_acm_in_ep.ep_cb = app_usb_cmd_acm_in_done_cb;
     usbd_add_endpoint(APP_USB_BUSID, &g_app_cmd_acm_out_ep);
     usbd_add_endpoint(APP_USB_BUSID, &g_app_cmd_acm_in_ep);
+#ifdef CONFIG_NETHUB_USB_MSC
+    usbd_add_interface(APP_USB_BUSID,
+                       app_msc_init_intf(APP_USB_BUSID, &g_app_msc_intf,
+                                          APP_USB_MSC_OUT_EP,
+                                          APP_USB_MSC_IN_EP));
+#endif
 }
 
 static void app_usb_event_cb(uint8_t busid, uint8_t event)
@@ -291,7 +325,11 @@ int app_usb_composite_start(void)
     }
 
     g_app_usb_started = true;
+#ifdef CONFIG_NETHUB_USB_MSC
+    LOG_I("USB composite started: ECM if=0/1, CMD ACM if=2/3, MSC if=4\r\n");
+#else
     LOG_I("USB composite started: ECM if=0/1, CMD ACM if=2/3\r\n");
+#endif
     return 0;
 }
 
@@ -310,3 +348,15 @@ int app_usb_composite_stop(void)
 
     return ret;
 }
+
+#ifdef CONFIG_NETHUB_USB_MSC
+bool app_usb_composite_msc_idle(void)
+{
+    /* A stopped or not-yet-configured device has no MSC transfer to drain. */
+    if (!g_app_usb_started || !usb_device_is_configured(APP_USB_BUSID)) {
+        return true;
+    }
+
+    return app_msc_is_idle(APP_USB_BUSID);
+}
+#endif

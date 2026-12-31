@@ -5,6 +5,7 @@
 
 #include "bl_lp.h"
 #include "tickless.h"
+#include "tickless_debug.h"
 
 #if defined(BL616)
 #include "bl616.h"
@@ -24,6 +25,10 @@
 #include "btble_lib_api.h"
 #include "btblecontroller_port.h"
 #include "bl618dg_ble_directed.h"
+
+#ifndef LPFW_BLE_MIN_PDS_US
+#define LPFW_BLE_MIN_PDS_US 12000U
+#endif
 #endif
 #endif
 
@@ -33,13 +38,6 @@
 
 #include "wifi_mgmr_ext.h"
 #include "macsw.h"
-#include "tickless_hook.h"
-
-#ifdef TICKLESS_DEBUG
-#define tickless_debugf(fmt, ...) printf("[TICKLESS]: " fmt "\r\n", ##__VA_ARGS__)
-#else
-#define tickless_debugf(...)
-#endif
 
 extern int macswl_ps_sleep_common_check(void);
 extern int macswl_ps_sleep_check(void);
@@ -64,12 +62,6 @@ static inline TickType_t rtc_diff_to_tick(uint64_t before, uint64_t after)
 static bool tickless_ringbuffer_is_empty(void)
 {
     return *(volatile uint32_t *)(HW2CPU(0x24B081D0)) == *(volatile uint32_t *)(HW2CPU(0x24B081D4));
-}
-
-static void tickless_abort_wait_for_interrupt(void)
-{
-    __WFI();
-    portENABLE_INTERRUPTS();
 }
 
 #ifdef TICKLESS_DEBUG
@@ -182,6 +174,45 @@ static bool check_system_ready_for_LowPower(uint32_t connected)
 }
 
 #if defined(TICKLESS_BLE_LPFW)
+static tickless_ble_directed_t directed_ctx;
+
+tickless_ble_directed_t *tickless_ble_directed_get(void)
+{
+    return &directed_ctx;
+}
+
+static bool directed_allow_sleep(void)
+{
+    btble_controller_directed_status_t status;
+
+    if (directed_ctx.task_handle == NULL) {
+        return true;
+    }
+    btble_controller_directed_status_get(&status);
+    if (status.owner == BTBLE_DIR_OFF || status.state == BTBLE_DIR_CONNECTED) {
+        return true;
+    }
+    if (status.owner == BTBLE_DIR_PREPARED && status.state == BTBLE_DIR_IDLE) {
+        return directed_ctx.prepared_generation == status.generation;
+    }
+    /* Idle may run during an APP window but miss the gap after it. Keep the
+     * request pending so the task can prepare when the window completes. */
+    if (status.owner == BTBLE_DIR_APP && directed_ctx.sleep_generation != status.generation) {
+        BaseType_t wake = pdFALSE;
+        directed_ctx.sleep_generation = status.generation;
+        xTaskNotifyFromISR(directed_ctx.task_handle, 1U, eSetBits, &wake);
+    }
+    return false;
+}
+
+static void directed_resume(const lp_fw_ble_para_t *ble)
+{
+    if (directed_ctx.prepared_generation && ble->directed_generation == directed_ctx.prepared_generation) {
+        directed_ctx.next_rtc_us = ble->directed_next_rtc_us;
+        directed_ctx.missed = ble->directed_missed;
+    }
+}
+
 /* -1 keeps the state defaults; an explicit setting survives sleep and state changes. */
 static volatile int8_t ble_rc32k_trigger_override = -1;
 
@@ -321,7 +352,8 @@ int bl_lp_prepare_ble_parameter_before_sleep(void)
         ble->con_prio            = c->current_prio;
         ble->con_state           = BTBLE_LPFW_CON_STATE_WAIT_NEXT_PROG;
         ble->con_proged_in_lpfw   = 0U;
-        ble->con_rsvd0           = 0U;
+        ble->con_rx_first_err    = 0U;
+        ble->con_rx_anchor_valid = 0U;
         ble->con_early_us        = 0U;
         ble->con_wake_cause      = 0U;
         ble->con_out_next_ts     = 0U;
@@ -333,13 +365,19 @@ int bl_lp_prepare_ble_parameter_before_sleep(void)
         /* Preserve RX ppm history across APP/LPFW handoffs. */
         memset(ble->con_dbg, 0, sizeof(ble->con_dbg));
         memset(ble->con_elog, 0, sizeof(ble->con_elog));
-        ble->con_sync_evt_cnt    = c->evt_cnt;   /* latency applied => the last event synced */
+        ble->con_sync_evt_cnt    = c->last_sync_evt_cnt;
+        ble->con_anchor_ts       = c->anchor_ts;
         ble->con_retry_max       = 4U;
         ble->con_retries         = 0U;
         ble->con_rsvd1           = 0U;
         ble->con_chmap_instant   = c->instant;
         ble->con_chmap_pending   = c->instant_type == 2U && !c->instant_done;
         ble->con_chmap_rsvd      = 0U;
+        ble->con_chmap_accept    = c->chmap_accept;
+        ble->con_rx_encrypted    = c->encrypted;
+        ble->con_chmap_received  = 0U;
+        ble->con_chmap_applied   = 0U;
+        memset(ble->con_chmap_current, 0, sizeof(ble->con_chmap_current));
         memcpy(ble->con_chmap_expected, c->pending_chmap, sizeof(ble->con_chmap_expected));
         if (rx_ppm_state_valid) {
             ble->con_rx_ppm_rtc_hus = rx_ppm_state.rtc_hus;
@@ -361,18 +399,15 @@ int bl_lp_prepare_ble_parameter_before_sleep(void)
 
     const btble_controller_directed_status_t *directed = &info->adv.directed;
     if (directed->generation) {
-        struct tickless_ble_schedule schedule;
-        const struct tickless_hooks *hooks = tickless_hooks_get();
         if (directed->owner != BTBLE_DIR_PREPARED || directed->state != BTBLE_DIR_IDLE ||
-            !hooks->ble_schedule || !hooks->ble_schedule(directed->generation, &schedule) ||
-            schedule.window_us != directed->window_us ||
-            !bl_dir_config_valid(schedule.period_us, schedule.window_us)) {
+            directed_ctx.prepared_generation != directed->generation || directed_ctx.window_us != directed->window_us ||
+            !bl_dir_config_valid(directed_ctx.period_us, directed_ctx.window_us)) {
             return -8;
         }
         ble->directed_generation = directed->generation;
-        ble->directed_period_us = schedule.period_us;
-        ble->directed_window_us = schedule.window_us;
-        ble->directed_next_rtc_us = schedule.next_rtc_us;
+        ble->directed_period_us = directed_ctx.period_us;
+        ble->directed_window_us = directed_ctx.window_us;
+        ble->directed_next_rtc_us = directed_ctx.next_rtc_us;
         ble->directed_windows = directed->windows;
         ble->directed_missed = directed->missed;
         ble->directed_owner = BTBLE_DIR_PREPARED;
@@ -470,16 +505,22 @@ static bool ble_lp_controller_wake_publish(uint64_t start_rtc_cnt, uint32_t slee
     }
     rtc_sleep_us = (sleep_us * (uint64_t)(1000000LL + ppm) + 500000U) / 1000000U;
     target_rtc_us = BL_PDS_CNT_TO_US(start_rtc_cnt) + rtc_sleep_us;
+    uint64_t now_us = BL_PDS_CNT_TO_US(bflb_rtc_get_time(NULL));
     if (ble->wakeup_app) {
+        const uint32_t app_return_lead_us = 9000U;
         const uint32_t entry_guard_us = 2000U;
-        uint64_t now_us = BL_PDS_CNT_TO_US(bflb_rtc_get_time(NULL));
 
-        wake_lead_us += LPFW_BLE_APP_RETURN_EARLY_US;
+        wake_lead_us += app_return_lead_us;
         /* Leave time for APP entry work and the minimum hardware PDS interval. */
         if (target_rtc_us <= now_us + wake_lead_us + iot2lp_para->wake_sched.mcu_init_lead_us +
                                  entry_guard_us + BL_PDS_CNT_TO_US(PDS_WARMUP_LATENCY_CNT + 2U)) {
             return false;
         }
+    }
+
+    /* Keep short BLE windows in the APP before publishing the LPFW schedule. */
+    if (target_rtc_us <= now_us + wake_lead_us + iot2lp_para->wake_sched.mcu_init_lead_us + LPFW_BLE_MIN_PDS_US) {
+        return false;
     }
 
     lpfw_cfg.ble_pds_sleep_us = (uint32_t)sleep_us;
@@ -533,22 +574,18 @@ void vApplicationSleep(TickType_t xExpectedIdleTime)
     int32_t ble_sleep_pds_timer = 0;
     bool ble_controller_sleeping = false;
 #endif
-    const struct tickless_hooks *hooks = tickless_hooks_get();
-
     if (unlikely(!enable_tickless)) {
         __WFI();
         return;
     }
 
-    /* Enter a critical section that will not effect interrupts bringing the MCU
-     * out of sleep mode. */
-    portDISABLE_INTERRUPTS();
+    /* Keep IRQs masked when FreeRTOS APIs enter and exit nested critical sections. */
+    taskENTER_CRITICAL();
 
 #if defined(CFG_BLE_ENABLE) && defined(BL618DG) && !defined(CONFIG_BLE_PDS)
     /* An initialized controller cannot hand its activity to LPFW without BLE PDS. */
     if (rw_main_task_hdl != 0) {
-        tickless_abort_wait_for_interrupt();
-        return;
+        goto sleep_wait;
     }
 #endif
 
@@ -562,10 +599,8 @@ void vApplicationSleep(TickType_t xExpectedIdleTime)
          * executed, or a context siwth is being held pending.  Do not enter a
          * sleep state.  Restart the tick and exit the critical section. */
         /* fixup mtimecmp */
-        portENABLE_INTERRUPTS();
-
         tickless_debugf("Sleep Abort!, reason: %d", debug_abort_tickless);
-        return;
+        goto sleep_exit;
     }
 
     /* check wifi connected whether or not */
@@ -585,22 +620,19 @@ void vApplicationSleep(TickType_t xExpectedIdleTime)
 #if defined(TICKLESS_BLE_LPFW)
         ble_lp_controller_sleep_abort(&ble_controller_sleeping);
 #endif
-        portENABLE_INTERRUPTS();
-        return;
-    }
-
-    if (hooks->allow_enter != NULL && !hooks->allow_enter(hooks->allow_enter_arg)) {
-        /* A hook can wake a task while the scheduler is suspended. Let it
-         * run immediately. Otherwise wait for an IRQ instead of polling. */
-        if (eTaskConfirmSleepModeStatus() == eAbortSleep) {
-            portENABLE_INTERRUPTS();
-        } else {
-            tickless_abort_wait_for_interrupt();
-        }
-        return;
+        goto sleep_exit;
     }
 
 #if defined(TICKLESS_BLE_LPFW)
+    if (!directed_allow_sleep()) {
+        /* Let the directed task run immediately if we woke it while the
+         * scheduler was suspended. Otherwise wait for an IRQ. */
+        if (eTaskConfirmSleepModeStatus() == eAbortSleep) {
+            goto sleep_exit;
+        }
+        goto sleep_wait;
+    }
+
 extern void btblecontroller_rc32k_xtal_count_trigger(void);
 extern uint16_t btblecontroller_rc32k_xtal_count_wait_result(void);
     lpfw_cfg.ble_wakeup_en = 0U;
@@ -616,8 +648,7 @@ extern uint16_t btblecontroller_rc32k_xtal_count_wait_result(void);
         ble_sleep_pds_timer = btble_controller_sleep(0);
         if (ble_sleep_pds_timer < 0) {
             ble_lp_controller_sleep_abort(&ble_controller_sleeping);
-            tickless_abort_wait_for_interrupt();
-            return;
+            goto sleep_wait;
         }
         ble_controller_sleeping = true;
 
@@ -626,8 +657,7 @@ extern uint16_t btblecontroller_rc32k_xtal_count_wait_result(void);
             btble_controller_directed_status_get(&status);
             if (status.owner == BTBLE_DIR_PREPARED) {
                 ble_lp_controller_sleep_abort(&ble_controller_sleeping);
-                portENABLE_INTERRUPTS();
-                return;
+                goto sleep_exit;
             }
             bl_lp_ble_parameter_invalidate();
             tickless_debugf("BLE has no wakeup deadline");
@@ -636,14 +666,12 @@ extern uint16_t btblecontroller_rc32k_xtal_count_wait_result(void);
             if (ble_para_ret != 0) {
                 tickless_debugf("[TIME] ble_parameter prepare ret=%d, abort this sleep", ble_para_ret);
                 ble_lp_controller_sleep_abort(&ble_controller_sleeping);
-                tickless_abort_wait_for_interrupt();
-                return;
+                goto sleep_wait;
             }
 
             if (!ble_lp_controller_wake_publish(ble_sleep_pre_rtc_cnt, (uint32_t)ble_sleep_pds_timer)) {
                 ble_lp_controller_sleep_abort(&ble_controller_sleeping);
-                tickless_abort_wait_for_interrupt();
-                return;
+                goto sleep_wait;
             }
             lpfw_cfg.ble_wakeup_en = 1;
             tickless_debugf("ble sleep duration: %d", lpfw_cfg.ble_pds_sleep_us);
@@ -676,30 +704,19 @@ extern uint16_t btblecontroller_rc32k_xtal_count_wait_result(void);
     lpfw_cfg.mtimer_timeout_max_us = 12000;
     lpfw_cfg.dtim_num = lpfw_cfg.dtim_origin;
 
-    if (hooks->allow_enter != NULL && !hooks->allow_enter(hooks->allow_enter_arg)) {
 #if defined(TICKLESS_BLE_LPFW)
+    if (!directed_allow_sleep()) {
         ble_lp_controller_sleep_abort(&ble_controller_sleeping);
-#endif
-        tickless_abort_wait_for_interrupt();
-        return;
+        goto sleep_wait;
     }
+#endif
 
     /* Recheck after the early screening in case ringbuffer data arrives during the setup window. */
     if (!tickless_ringbuffer_is_empty()) {
 #if defined(TICKLESS_BLE_LPFW)
         ble_lp_controller_sleep_abort(&ble_controller_sleeping);
 #endif
-        tickless_abort_wait_for_interrupt();
-        return;
-    }
-
-    if (hooks->prepare_enter != NULL && !hooks->prepare_enter(hooks->prepare_enter_arg)) {
-        tickless_debugf("Sleep Abort! prepare_enter");
-#if defined(TICKLESS_BLE_LPFW)
-        ble_lp_controller_sleep_abort(&ble_controller_sleeping);
-#endif
-        tickless_abort_wait_for_interrupt();
-        return;
+        goto sleep_wait;
     }
 
     lpfw_cfg.wifi_rx_buff = export_get_rx_buffer1_addr();
@@ -709,8 +726,7 @@ extern uint16_t btblecontroller_rc32k_xtal_count_wait_result(void);
         if (!lpfw_cfg.ble_wakeup_en ||
             btble_controller_directed_owner_set(BTBLE_DIR_PREPARED, BTBLE_DIR_LP)) {
             ble_lp_controller_sleep_abort(&ble_controller_sleeping);
-            portENABLE_INTERRUPTS();
-            return;
+            goto sleep_exit;
         }
         directed_ble->directed_owner = BTBLE_DIR_LP;
         __asm volatile("fence rw, rw" ::: "memory");
@@ -722,8 +738,7 @@ extern uint16_t btblecontroller_rc32k_xtal_count_wait_result(void);
 #if defined(TICKLESS_BLE_LPFW)
         ble_lp_controller_sleep_abort(&ble_controller_sleeping);
 #endif
-        portENABLE_INTERRUPTS();
-        return;
+        goto sleep_exit;
     }
 
     ulLowPowerTimeAfterSleep = bflb_rtc_get_time(NULL);
@@ -815,15 +830,31 @@ extern uint16_t btblecontroller_rc32k_xtal_count_wait_result(void);
             .con_prog_hus          = ble->con_prog_hus,
             .con_last_sync_ts      = ble->con_last_sync_ts,
             .con_last_sync_bit_off = ble->con_last_sync_bit_off,
+            .last_sync_evt_cnt     = ble->con_sync_evt_cnt,
+            .con_anchor_ts         = ble->con_anchor_ts,
             .con_last_crc_ok_ts    = ble->con_last_crc_ok_ts,
             .con_last_cs_ch_idx    = ble->con_last_cs_ch_idx,
             .con_rx_desc_addr      = ble->rx_desc_off,
+            .con_chmap_received    = ble->con_chmap_received,
+            .con_chmap_applied     = ble->con_chmap_applied,
+            .con_chmap_pending     = ble->con_chmap_pending,
+            .con_chmap_current     = {ble->con_chmap_current[0],
+                                      ble->con_chmap_current[1],
+                                      ble->con_chmap_current[2]},
+            .con_rx_synced         = ble->con_rx_anchor_valid != 0U,
+            .con_rx_first_err      = ble->con_rx_first_err != 0U,
+            .con_rx_no_latency     = ble->con_latency_applied == 0U,
+            .con_chmap_instant     = ble->con_chmap_instant,
+            .con_chmap             = {ble->con_chmap_expected[0],
+                                      ble->con_chmap_expected[1],
+                                      ble->con_chmap_expected[2]},
         };
         int ret = btble_controller_lp_fw_activity_restore(&restore);
         if (ret != 0) {
             tickless_debugf("[BLE_LP][restore] activity state=%u ret=%d", restore.state, ret);
         }
     }
+    directed_resume(ble);
 #endif
 
     if (wake_reason & LPFW_WAKEUP_TIME_OUT) {
@@ -842,10 +873,6 @@ extern uint16_t btblecontroller_rc32k_xtal_count_wait_result(void);
         tickless_debugf("wakeup OTHERS.\r\n");
     }
 
-    if (hooks->after_resume != NULL && !hooks->after_resume(hooks->after_resume_arg)) {
-        tickless_debugf("after_resume reported failure");
-    }
-
     tickless_debugf("E:%ld, R:%ld, O:%ld W:0x%lx", xExpectedIdleTime, real_rtc_tick,
                     pds_wakeup_overhead, wake_reason);
 
@@ -860,5 +887,10 @@ extern uint16_t btblecontroller_rc32k_xtal_count_wait_result(void);
     bflb_irq_enable(MSOFT_IRQn);
     bflb_irq_enable(WIFI_IRQn);
 
-    portENABLE_INTERRUPTS();
+    goto sleep_exit;
+
+sleep_wait:
+    __WFI();
+sleep_exit:
+    taskEXIT_CRITICAL();
 }

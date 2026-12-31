@@ -229,21 +229,27 @@
 #define GPIO_FUNC_SDH       (0 << GPIO_FUNC_SHIFT)
 #define GPIO_FUNC_SPI0      (1 << GPIO_FUNC_SHIFT)
 #define GPIO_FUNC_I2S       (3 << GPIO_FUNC_SHIFT)
+#if defined(BL616) || defined(BL616CL)
 #define GPIO_FUNC_PDM       (4 << GPIO_FUNC_SHIFT)
+#endif
 #define GPIO_FUNC_I2C0      (5 << GPIO_FUNC_SHIFT)
 #define GPIO_FUNC_I2C1      (6 << GPIO_FUNC_SHIFT)
+#if defined(BL616) || defined(BL616CL)
 #define GPIO_FUNC_EMAC      (8 << GPIO_FUNC_SHIFT)
 #define GPIO_FUNC_CAM       (9 << GPIO_FUNC_SHIFT)
+#endif
 #define GPIO_FUNC_GPIO      (11 << GPIO_FUNC_SHIFT)
 #define GPIO_FUNC_SDU       (12 << GPIO_FUNC_SHIFT)
 #define GPIO_FUNC_PWM0      (16 << GPIO_FUNC_SHIFT)
 #if (defined(BL616CL) || defined(BL602P))
 #define GPIO_FUNC_SPI1      (20 << GPIO_FUNC_SHIFT)
 #endif
+#if defined(BL616) || defined(BL616CL)
 #define GPIO_FUNC_DBI_B     (22 << GPIO_FUNC_SHIFT)
 #define GPIO_FUNC_DBI_C     (23 << GPIO_FUNC_SHIFT)
 #define GPIO_FUNC_DBI_QSPI  (24 << GPIO_FUNC_SHIFT)
 #define GPIO_FUNC_AUDAC_PWM (25 << GPIO_FUNC_SHIFT)
+#endif
 #define GPIO_FUNC_JTAG      (26 << GPIO_FUNC_SHIFT)
 #define GPIO_FUNC_CLKOUT    (31 << GPIO_FUNC_SHIFT)
 #elif 0 
@@ -308,9 +314,6 @@
 #define GPIO_FUNC_PWM       (16 << GPIO_FUNC_SHIFT)
 #define GPIO_FUNC_PWM0      (16 << GPIO_FUNC_SHIFT)
 #define GPIO_FUNC_PWM1      (16 << GPIO_FUNC_SHIFT)
-#if defined(CPU_MODEL_A0)
-#define GPIO_FUNC_JTAG_M1   (17 << GPIO_FUNC_SHIFT)
-#endif
 #define GPIO_FUNC_JTAG_LP   (17 << GPIO_FUNC_SHIFT)
 #define GPIO_FUNC_UART3     (18 << GPIO_FUNC_SHIFT)
 #define GPIO_FUNC_KEY_SCAN_IN    (19 << GPIO_FUNC_SHIFT)

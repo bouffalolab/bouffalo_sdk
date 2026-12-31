@@ -465,7 +465,10 @@ void Logger::LogSpinelFrame(const uint8_t *aFrame, uint16_t aLength, bool aTx)
             start += Snprintf(start, static_cast<uint32_t>(end - start), ", len:%u, rssi:%d ...", frame.mLength,
                               frame.mInfo.mRxInfo.mRssi);
             OT_UNUSED_VARIABLE(start); // Avoid static analysis error
-            LogDebg("%s", buf);
+            if (buf[0] != '\0')
+            {
+                LogDebg("%s", buf);
+            }
 
             start = buf;
             start += Snprintf(start, static_cast<uint32_t>(end - start),
@@ -501,7 +504,10 @@ void Logger::LogSpinelFrame(const uint8_t *aFrame, uint16_t aLength, bool aTx)
                               ", len:%u, channel:%u, maxbackoffs:%u, maxretries:%u ...", frame.mLength, frame.mChannel,
                               frame.mInfo.mTxInfo.mMaxCsmaBackoffs, frame.mInfo.mTxInfo.mMaxFrameRetries);
             OT_UNUSED_VARIABLE(start); // Avoid static analysis error
-            LogDebg("%s", buf);
+            if (buf[0] != '\0')
+            {
+                LogDebg("%s", buf);
+            }
 
             start = buf;
             start += Snprintf(start, static_cast<uint32_t>(end - start),
@@ -748,7 +754,7 @@ void Logger::LogSpinelFrame(const uint8_t *aFrame, uint16_t aLength, bool aTx)
 
 exit:
     OT_UNUSED_VARIABLE(start); // Avoid static analysis error
-    if (error == OT_ERROR_NONE)
+    if (error == OT_ERROR_NONE && buf[0] != '\0')
     {
         LogDebg("%s", buf);
     }

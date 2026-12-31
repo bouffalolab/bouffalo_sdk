@@ -16,7 +16,7 @@
 
 void otPlatReset(otInstance *aInstance) 
 {
-    bl_sys_reset_system();
+    bl_sys_reset_por();
 }
 
 otPlatResetReason otPlatGetResetReason(otInstance *aInstance)

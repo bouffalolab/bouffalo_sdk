@@ -54,10 +54,10 @@ cmake_definition+= -DCROSS_COMPILE=$(CROSS_COMPILE)
 
 $(BUILD_DIR): Makefile cmake_cache
 	$(LIBRARY_BUILD)
-	$(CMAKE) --build "$(BUILD_DIR)" --parallel --target pre_build
-	$(CMAKE) --build "$(BUILD_DIR)" --parallel
-	$(CMAKE) --build "$(BUILD_DIR)" --parallel --target post_build
-	$(CMAKE) --build "$(BUILD_DIR)" --parallel --target combine
+	$(CMAKE) --build "$(BUILD_DIR)" --parallel $(JOBS) --target pre_build
+	$(CMAKE) --build "$(BUILD_DIR)" --parallel $(JOBS)
+	$(CMAKE) --build "$(BUILD_DIR)" --parallel $(JOBS) --target post_build
+	$(CMAKE) --build "$(BUILD_DIR)" --parallel $(JOBS) --target combine
 
 cmake_cache_ninja: config
 	$(LIBRARY_CMAKE_CACHE)
@@ -112,7 +112,7 @@ puncover:
 	$(command_puncover)
 
 size:
-	$(CMAKE) --build "$(BUILD_DIR)" --parallel --target size_report
+	$(CMAKE) --build "$(BUILD_DIR)" --parallel $(JOBS) --target size_report
 
 .PHONY: $(BUILD_DIR) clean clean-build ninja flash ram whole efuse puncover size \
         config-info savedefconfig
@@ -128,6 +128,7 @@ LIBRARY_MAKE = $(MAKE) -f $(BL_SDK_BASE)/library.mk \
 	BUILD_DIR="$(BUILD_DIR)" \
 	CHIP="$(CHIP)" CPU_ID="$(CPU_ID)" CPU_MODEL="$(CPU_MODEL)" \
 	CMAKE="$(CMAKE)" cmake_generator='$(cmake_generator)' \
+	JOBS="$(JOBS)" \
 	cmake_definition="$(cmake_definition)" \
 	CPU_COMPILE_OPTION="$(CPU_COMPILE_OPTION)" \
 	CROSS_COMPILE="$(CROSS_COMPILE)"

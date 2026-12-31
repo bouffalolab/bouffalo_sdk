@@ -379,9 +379,7 @@ static int at_setup_cmd_ble_scan_param(int argc, const char **argv)
         return AT_RESULT_WITH_SUB_CODE(AT_SUB_NOT_INIT);
     if (scan_type != 0 && scan_type != 1)
         return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
-    if (own_addr_type != 0 && own_addr_type != 1 && own_addr_type != 2 && own_addr_type != 3)
-        return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
-    if (filter_policy != 0 && filter_policy != 1 && filter_policy != 2 && filter_policy != 3)
+    if (!at_ble_scan_params_supported(own_addr_type, filter_policy))
         return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
     if (scan_interval < 0x4 || scan_interval > 0x4000)
         return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);

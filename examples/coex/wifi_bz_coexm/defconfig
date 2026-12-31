@@ -6,14 +6,11 @@ CONFIG_PING = y
 CONFIG_WIFI_IPERF=y
 
 ifeq ($(CHIP),bl618dg)
-    CONFIG_WRAM_FOR_AP_SIZE = 0x28000
     CONFIG_ROMAPI             =n
     CONFIG_DUALCORE_DISABLE   =y
     CONFIG_BT_PATH            =y
     CONFIG_COEX               =y
     # bl618dgdk covers different RF wirings. Select the actual board per README.
-    # Allocate 320 KiB of WRAM to the AP core for Wi-Fi AP and STA modes.
-    CONFIG_WRAM_FOR_AP_SIZE   = 0x50000
 endif
 
 # ============ BT ============

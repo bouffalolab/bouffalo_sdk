@@ -115,12 +115,16 @@ int mbedtls_sha512_starts_ret( mbedtls_sha512_context *ctx, int is384 )
         ctx->sha = bflb_device_get_by_name(BFLB_NAME_SEC_SHA);
     }
 
-    bflb_sec_sha_mutex_take();
+    if (bflb_sec_sha_mutex_take() != 0) {
+        return MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED;
+    }
     bflb_sha_link_init(ctx->sha);
     memcpy(&link_ctx_temp, &ctx->link_ctx, sizeof(struct bflb_sha512_link_ctx_s));
     bflb_sha512_link_start(ctx->sha, &link_ctx_temp, is384);
     memcpy(&ctx->link_ctx, &link_ctx_temp, sizeof(struct bflb_sha512_link_ctx_s));
-    bflb_sec_sha_mutex_give();
+    if (bflb_sec_sha_mutex_give() != 0) {
+        return MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED;
+    }
     return( 0 );
 }
 
@@ -156,12 +160,16 @@ int mbedtls_sha512_update_ret( mbedtls_sha512_context *ctx,
         return( 0 );
 
     bflb_l1c_dcache_clean_range((void *)input, ilen);
-    bflb_sec_sha_mutex_take();
+    if (bflb_sec_sha_mutex_take() != 0) {
+        return MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED;
+    }
     bflb_sha_link_init(ctx->sha);
     memcpy(&link_ctx_temp, &ctx->link_ctx, sizeof(struct bflb_sha512_link_ctx_s));
     ret = bflb_sha512_link_update(ctx->sha, &link_ctx_temp, input, ilen);
     memcpy(&ctx->link_ctx, &link_ctx_temp, sizeof(struct bflb_sha512_link_ctx_s));
-    bflb_sec_sha_mutex_give();
+    if (bflb_sec_sha_mutex_give() != 0 && ret == 0) {
+        ret = MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED;
+    }
 
     if( ret != 0 )
         return( MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED );
@@ -199,12 +207,15 @@ int mbedtls_sha512_finish_ret( mbedtls_sha512_context *ctx,
     SHA512_VALIDATE_RET( ctx != NULL );
     SHA512_VALIDATE_RET( (unsigned char *)output != NULL );
 
-    bflb_sec_sha_mutex_take();
+    if (bflb_sec_sha_mutex_take() != 0) {
+        return MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED;
+    }
     bflb_sha_link_init(ctx->sha);
     memcpy(&link_ctx_temp, &ctx->link_ctx, sizeof(struct bflb_sha512_link_ctx_s));
-    ret = 0;
-    bflb_sha512_link_finish(ctx->sha, &link_ctx_temp, output);
-    bflb_sec_sha_mutex_give();
+    ret = bflb_sha512_link_finish(ctx->sha, &link_ctx_temp, output);
+    if (bflb_sec_sha_mutex_give() != 0 && ret == 0) {
+        ret = MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED;
+    }
 
     if( ret != 0 )
         return( MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED );

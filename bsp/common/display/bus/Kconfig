@@ -23,7 +23,7 @@ config DISPLAY_BUS_DBI
 config DISPLAY_DBI_CLK_MODE
     int "Clock polarity and phase (DBI_CLOCK_MODE_x) of the DBI peripheral"
     range 0 3
-    default 1
+    default 0
     depends on DISPLAY_BUS_DBI
 
 config DISPLAY_BUS_SOFT_DBI_C

@@ -45,7 +45,9 @@
 #include "at_kv.h"
 #include "wifi_mgmr_ext.h"
 #ifdef CONFIG_LPAPP
+#include "bl_lp.h"
 #include "pm_manager.h"
+#include "tickless.h"
 #endif
 
 //extern uint32_t kfree_size(uint32_t heap_id);
@@ -730,6 +732,14 @@ static int at_setup_cmd_sleep(int argc, const char **argv)
     return AT_RESULT_CODE_OK;
 }
 
+#ifdef CONFIG_LPAPP
+static void at_sleep_wakeup_callback(uint64_t wakeup_io_bits)
+{
+    (void)wakeup_io_bits;
+    tickless_exit();
+}
+#endif
+
 static int at_setup_cmd_sleepwkcfg(int argc, const char **argv)
 {
     int wakeup_source, gpio, level;
@@ -748,6 +758,7 @@ static int at_setup_cmd_sleepwkcfg(int argc, const char **argv)
     if (at_port_sleep_wakeup_config(gpio, level) != 0) {
         return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
     }
+    bl_lp_wakeup_io_int_register(at_sleep_wakeup_callback);
     return AT_RESULT_CODE_OK;
 #else
     return AT_RESULT_WITH_SUB_CODE(AT_SUB_UNSUPPORT_CMD);

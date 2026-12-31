@@ -1,8 +1,15 @@
-mainmenu "SPI NAND Example"
+mainmenu "Raw SPI NAND Example"
 source "$BL_SDK_BASE/Kconfig"
-config SPI_NAND_EXAMPLE_FORMAT
-    bool "Format an unformatted /flash volume"
+
+config SPI_NAND_EXAMPLE_TEST
+    bool "Erase, program and verify one disposable physical block"
     default n
     help
-      Explicitly allow f_mkfs when no filesystem is detected. Existing NAND
-      contents may be overwritten. Leave disabled when checking stored data.
+      Destructive opt-in. Factory-bad blocks are refused. The selected block
+      must not overlap a filesystem partition or contain data that is needed.
+
+config SPI_NAND_EXAMPLE_TEST_BLOCK
+    int "Disposable physical block (-1: last block)"
+    range -1 65535
+    default -1
+    depends on SPI_NAND_EXAMPLE_TEST

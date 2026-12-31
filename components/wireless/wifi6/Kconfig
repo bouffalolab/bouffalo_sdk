@@ -4,6 +4,76 @@
 # Kconfig lives next to the implementation.
 #
 
+menu "Wi-Fi capabilities"
+    depends on WIFI && FHOST
+
+config WIFI_INTERNAL_WFA
+    bool
+
+choice WIFI_BW_PROFILE
+    prompt "Wi-Fi bandwidth profile"
+    depends on CHIP = "bl616" || CHIP = "bl618dg"
+    default WIFI_BW_PROFILE_40 if CHIP = "bl618dg"
+    default WIFI_BW_PROFILE_20
+
+config WIFI_BW_PROFILE_20
+    bool "20 MHz"
+
+config WIFI_BW_PROFILE_40
+    bool "40 MHz"
+
+config WIFI_BW_PROFILE_80
+    bool "5 GHz 80 MHz"
+    depends on CHIP = "bl618dg"
+
+config WIFI_BW_PROFILE_WFA
+    bool "WFA (HT40, VHT20 and HE20)"
+    depends on WIFI_INTERNAL_WFA
+
+endchoice
+
+config WIFI_HT40_2G4
+    int
+    depends on CHIP = "bl616" || CHIP = "bl618dg"
+    default 0 if WIFI_BW_PROFILE_20
+    default 1
+
+config WIFI_BW_MAX_2G4
+    int
+    depends on CHIP = "bl616" || CHIP = "bl618dg"
+    default 40 if WIFI_BW_PROFILE_40 || WIFI_BW_PROFILE_80
+    default 20
+
+config WIFI_HT40_5G
+    int
+    depends on CHIP = "bl618dg"
+    default 0 if WIFI_BW_PROFILE_20
+    default 1
+
+config WIFI_BW_MAX_5G
+    int
+    depends on CHIP = "bl618dg"
+    default 80 if WIFI_BW_PROFILE_80
+    default 40 if WIFI_BW_PROFILE_40
+    default 20
+
+config WIFI_VHT_BW_MAX_5G
+    int
+    default WIFI_BW_MAX_5G if CHIP = "bl618dg"
+    default 20
+
+config WIFI_HE_MCS_MAX
+    hex "Maximum HE MCS encoding"
+    depends on WIFI && FHOST && (CHIP = "bl616" || CHIP = "bl618dg")
+    range 0x0 0x2
+    default 0x1
+    help
+      Select the HE MCS limit at startup. The two-bit encoding is
+      0x0 for MCS7, 0x1 for MCS9, and 0x2 for MCS11.
+      MCS11 requires LDPC. The bandwidth configuration is unchanged.
+
+endmenu
+
 menu "Wi-Fi/Bluetooth coexistence"
 
 config COEX

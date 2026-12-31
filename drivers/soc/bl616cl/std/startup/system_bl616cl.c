@@ -1,4 +1,5 @@
 #include "bl616cl_clock.h"
+#include "bl616cl_common.h"
 #include "bl616cl_pds.h"
 #include "bl616cl_hbn.h"
 #include "bl616cl_psram.h"
@@ -112,6 +113,23 @@ static void flash_bank2_access_init(void)
     putreg32(regval, reg_base + SF_CTRL_2_OFFSET);
 }
 
+/* Shared by cold boot (before start_load) and LPFW wakeup. */
+void System_EM_Init(void)
+{
+    extern uint8_t __LD_CONFIG_EM_SEL;
+    const uintptr_t em_size = (uintptr_t)&__LD_CONFIG_EM_SEL;
+    uint32_t em_sel = 0; /* 160 KiB WRAM, no EM */
+
+    if (em_size == 16 * 1024) {
+        em_sel = 0x01; /* 144 KiB WRAM */
+    } else if (em_size == 32 * 1024) {
+        em_sel = 0x03; /* 128 KiB WRAM */
+    }
+
+    uint32_t cfg = BL_RD_REG(GLB_BASE, GLB_SRAM_CFG3);
+    BL_WR_REG(GLB_BASE, GLB_SRAM_CFG3, BL_SET_REG_BITS_VAL(cfg, GLB_EM_SEL, em_sel));
+}
+
 void SystemInit(void)
 {
     uint32_t i = 0;
@@ -176,23 +194,7 @@ void SystemInit(void)
     tmpVal &= ~(1 << 16U);
     *(volatile uint32_t *)0x2000f014 = tmpVal;
 
-    extern uint8_t __LD_CONFIG_EM_SEL;
-    volatile uint32_t em_size;
-
-    em_size = (uint32_t)&__LD_CONFIG_EM_SEL;
-
-    tmpVal = BL_RD_REG(GLB_BASE, GLB_SRAM_CFG3);
-
-    if (em_size == 0) {
-        tmpVal = BL_SET_REG_BITS_VAL(tmpVal, GLB_EM_SEL, 0x00); // GLB_WRAM160KB_EM0KB
-    } else if (em_size == 16 * 1024) {
-        tmpVal = BL_SET_REG_BITS_VAL(tmpVal, GLB_EM_SEL, 0x01); // GLB_WRAM144KB_EM16KB
-    } else if (em_size == 32 * 1024) {
-        tmpVal = BL_SET_REG_BITS_VAL(tmpVal, GLB_EM_SEL, 0x03); // GLB_WRAM128KB_EM32KB
-    } else {
-        tmpVal = BL_SET_REG_BITS_VAL(tmpVal, GLB_EM_SEL, 0x00); // GLB_WRAM160KB_EM0KB
-    }
-    BL_WR_REG(GLB_BASE, GLB_SRAM_CFG3, tmpVal);
+    System_EM_Init();
 }
 
 void System_Post_Init(void)

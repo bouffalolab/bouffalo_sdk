@@ -3875,6 +3875,8 @@ load_relocation_section(const uint8 *buf, const uint8 *buf_end,
             relocation->symbol_name = symbols[symbol_index];
         }
 
+        AOT_RELOC_RESET_CACHE();
+
         if (!strcmp(group->section_name, ".rel.text")
             || !strcmp(group->section_name, ".rela.text")
             || !strcmp(group->section_name, ".rel.ltext")
@@ -3901,6 +3903,8 @@ load_relocation_section(const uint8 *buf, const uint8 *buf_end,
             if (!do_data_relocation(module, group, error_buf, error_buf_size))
                 goto fail;
         }
+
+        AOT_RELOC_RESET_CACHE();
     }
 
     /* Set read only for AOT code and some data sections */
@@ -3940,6 +3944,7 @@ load_relocation_section(const uint8 *buf, const uint8 *buf_end,
     ret = true;
 
 fail:
+    AOT_RELOC_RESET_CACHE();
     if (symbols) {
         wasm_runtime_free(symbols);
     }

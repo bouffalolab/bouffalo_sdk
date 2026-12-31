@@ -1096,9 +1096,6 @@ __INLINE struct co_list_hdr *co_list_next(const struct co_list_hdr *const list_h
 #include "mac_types.h"
 #include "ieee80211.h"
 
-#include "phy.h"
-#include "wl_api.h"
-
 #if defined(CFG_CSIDMA_CLI) && CFG_CSIDMA_CLI
 #include "csidma_cmd.h"
 #endif
@@ -1199,7 +1196,7 @@ extern const struct llc_snap_short llc_bridge_tunnel_hdr;
 
 /// Default passive scan time on each channel, in us, when the scan duration
 /// is 0 and the channel is passive, NO_IR, or radar.
-#define SCAN_PASSIVE_DURATION   110000
+#define SCAN_PASSIVE_DURATION   220000
 
 /// Minimum spacing between Probe Requests on a channel, in us.
 #define SCAN_PROBE_MIN_INTERVAL 20000
@@ -2324,8 +2321,8 @@ struct me_config_req
     struct mac_hecapability he_cap;
     /// Lifetime of packets sent under a BlockAck agreement (expressed in TUs)
     uint16_t tx_lft;
-    /// Maximum supported BW
-    uint8_t phy_bw_max;
+    /// Effective local bandwidth limit after applying startup settings
+    uint8_t bw_max;
     /// Boolean indicating if HT is supported or not
     bool ht_supp;
     /// Boolean indicating if VHT is supported or not
@@ -2346,13 +2343,25 @@ struct me_config_req
     /// Chip version
     uint8_t chip_version;
     #endif
+    uint8_t bw_max_2g4;
+    uint8_t bw_max_5g;
+    uint8_t ht_bw_2g4;
+    uint8_t ht_bw_5g;
+    uint8_t vht_bw_5g;
+    uint8_t he_bw_2g4;
+    uint8_t he_bw_5g;
+};
+
+/* Opaque startup words carried by MM_START_REQ. */
+struct macsw_phy_start_config {
+    uint32_t parameters[16];
 };
 
 /// Structure containing the parameters of the @ref MM_START_REQ message
 struct mm_start_req
 {
     /// PHY configuration
-    struct phy_cfg_tag phy_cfg;
+    struct macsw_phy_start_config phy_cfg;
     /// UAPSD timeout
     uint32_t uapsd_timeout;
     /// Local LP clock accuracy (in ppm)
@@ -3533,6 +3542,11 @@ enum
     ME_DATA_PATH_FLUSHED_IND,
 };
 
+enum {
+    ME_GET_CAPABILITIES_REQ = ME_DATA_PATH_FLUSHED_IND + 1,
+    ME_GET_CAPABILITIES_CFM,
+};
+
 // TODO Remove
 enum dbg_msg_tag
 {
@@ -3806,13 +3820,24 @@ struct rx_vector {
   uint32_t statinfo;
 };
 
+/* Channel metadata shared with the firmware RX descriptor. */
+struct macsw_rx_channel_info {
+    uint32_t info1;
+    uint32_t info2;
+};
+
+static inline uint16_t macsw_rx_primary_freq(struct macsw_rx_channel_info info)
+{
+    return (uint16_t)(info.info1 >> 16);
+}
+
 /// Structure containing the information about the received payload
 struct rx_info {
   /// Rx header descriptor (this element MUST be the first of the structure)
   struct rx_vector vect;
   /// Structure containing the information about the PHY channel that was used
   /// for this RX
-  struct phy_channel_info phy_info;
+  struct macsw_rx_channel_info phy_info;
 #if MACSW_UMAC_PRESENT
   /// Word containing some SW flags about the RX packet
   uint32_t flags;
@@ -4440,8 +4465,6 @@ __INLINE uint16_t mac_ie_len(uint32_t addr)
 
 #define WLAN_CODE_NOTUSED 0xFFFF
 
-void bl_tpc_update_power_table(int8_t *power_table);
-void bl_tpc_power_table_get(int8_t *power_table);
 /**
  ****************************************************************************************
  * @brief Set keep alive time for sta mode
@@ -4491,7 +4514,6 @@ void mac_vif_get_channel(void *macif, struct mac_chan_op* chan);
 int mac_vif_get_chan_ctxt_index(void *macif);
 void mac_vif_get_sta_status(void *macif, struct mac_addr *bssid, uint16_t *aid, int8_t *rssi);
 void mac_vif_get_mac_addr(void *macif, struct mac_addr *mac_addr);
-void mac_vif_get_txq_params(void *macif, uint32_t *txq_params);
 
 uint8_t mm_channel_pre_switch_ind_get_chan_index(void *param);
 uint8_t mm_channel_switch_ind_get_chan_index(void *param);
@@ -4548,7 +4570,146 @@ int get_time_SINCE_EPOCH(uint32_t *sec, uint32_t *usec);
 uint8_t inline_macsw_mac_tkip_getf(void);
 uint8_t inline_macsw_mac_ccmp_getf(void);
 uint8_t inline_macsw_mac_gcmp_getf(void);
-bool inline_hal_machw_he_support(void);
+/* Hardware capabilities before applying driver or application limits. */
+struct macsw_hw_caps {
+    uint8_t max_bw; /* enum mac_chan_bandwidth */
+    uint8_t nss;    /* Number of spatial streams */
+    bool vht;
+    bool he;
+    bool phy_he;
+    bool ldpc_rx;
+    bool bfmee;
+    bool bfmer;
+    bool mu_rx;
+    bool mu_tx;
+};
+
+void macsw_get_hw_caps(struct macsw_hw_caps *caps);
+uint8_t macsw_get_rx_chain_count(void);
+
+/* RF regulatory limits, in dBm. */
+struct macsw_rf_power_limit {
+    bool enabled;
+    int8_t b_dsss, b_cck, g;
+    int8_t n20, n40;
+    int8_t ac20, ac40, ac80;
+    int8_t ax20, ax40, ax80;
+};
+
+uint16_t macsw_rf_country_code_get(void);
+void macsw_rf_country_code_set(const char *country_code);
+uint8_t macsw_rf_tx_power_get(uint8_t format, uint8_t rate);
+/* Update only the complete WLAN target power table. */
+int macsw_rf_target_power_set(const void *table, size_t size);
+int macsw_rf_target_power_get(void *table, size_t size);
+bool macsw_rf_power_table_ready(void);
+/* Return the number of 20 MHz subchannels, or zero for an invalid channel.
+ * If limit is provided, also read the regulatory limit for the channel.
+ */
+uint8_t macsw_rf_power_channel_get(uint8_t channel, struct macsw_rf_power_limit *limit);
+
+#define MACSW_FREQ_5G 5000
+
+int macsw_freq_to_channel(uint8_t band, uint16_t freq);
+uint16_t macsw_channel_to_freq(uint8_t band, int channel);
+uint8_t me_11ac_mcs_max(uint16_t mcs_map);
+uint8_t me_11ax_mcs_max(uint16_t mcs_map);
+
+enum macsw_startup_profile {
+    MACSW_STARTUP_FHOST,
+    MACSW_STARTUP_WL80211,
+};
+
+enum macsw_startup_disable {
+    MACSW_STARTUP_DISABLE_HT = 1U << 0,
+    MACSW_STARTUP_DISABLE_VHT = 1U << 1,
+    MACSW_STARTUP_DISABLE_HE = 1U << 2,
+    MACSW_STARTUP_DISABLE_BW40 = 1U << 3,
+    MACSW_STARTUP_DISABLE_BW80 = 1U << 4,
+    MACSW_STARTUP_DISABLE_SGI = 1U << 5,
+    MACSW_STARTUP_DISABLE_SGI80 = 1U << 6,
+    MACSW_STARTUP_DISABLE_LDPC = 1U << 7,
+    MACSW_STARTUP_DISABLE_STBC = 1U << 8,
+    MACSW_STARTUP_DISABLE_BFMEE = 1U << 9,
+    MACSW_STARTUP_DISABLE_BFMER = 1U << 10,
+    MACSW_STARTUP_DISABLE_MU_RX = 1U << 11,
+    MACSW_STARTUP_DISABLE_MU_TX = 1U << 12,
+    MACSW_STARTUP_DISABLE_DCM = 1U << 13,
+    MACSW_STARTUP_USE_WIFI_CAPS = 1U << 14,
+};
+
+/* Startup bandwidth encoding. Bits 11 through 15 are reserved for protocol profiles. */
+#define MACSW_WIFI_CAPS_HE_MCS_MASK     0x3U
+#define MACSW_WIFI_CAPS_HT_2G4_SHIFT    2
+#define MACSW_WIFI_CAPS_HE_2G4_SHIFT    3
+#define MACSW_WIFI_CAPS_HT_5G_SHIFT     4
+#define MACSW_WIFI_CAPS_VHT_5G_SHIFT    5
+#define MACSW_WIFI_CAPS_HE_5G_SHIFT     8
+#define MACSW_WIFI_CAPS_WIDE_BW_MASK    0x7U
+
+/* Driver overrides. A zero NSS limit uses the hardware limit. */
+struct macsw_me_startup_config {
+    enum macsw_startup_profile profile;
+    uint16_t disabled;
+    uint16_t tx_lft;
+    uint8_t nss_limit;
+    uint8_t vht_mcs;
+    uint8_t he_mcs;
+    bool ps_on;
+    bool dpsm;
+    bool ant_div_on;
+    bool wfa;
+#ifdef CFG_LPM
+    uint8_t chip_version;
+#endif
+    uint16_t wifi_caps;
+};
+
+enum macsw_phy_start_profile {
+    MACSW_PHY_START_TRIDENT,
+    MACSW_PHY_START_KARST,
+};
+
+struct macsw_mm_startup_config {
+    uint32_t uapsd_timeout;
+    uint16_t lp_clk_accuracy;
+    struct macsw_phy_start_config phy_override;
+};
+
+void macsw_set_phy_startup_override(struct macsw_mm_startup_config *config, enum macsw_phy_start_profile profile,
+                                    const void *data, size_t size);
+/* Pass NULL for the default MM parameters. The driver sends MM_START_REQ. */
+void macsw_prepare_mm_start(const struct macsw_mm_startup_config *config, struct mm_start_req *req);
+
+/* Payload returned by ME_GET_CAPABILITIES_CFM. */
+struct macsw_me_capabilities {
+    struct mac_htcapability ht_cap;
+    struct mac_vhtcapability vht_cap;
+    struct mac_hecapability he_cap;
+    uint8_t bw_max;
+    bool ht_supp;
+    bool vht_supp;
+    bool he_supp;
+};
+
+struct macsw_me_startup_result {
+    uint8_t nss;
+    uint8_t hw_max_bw;
+    /// Effective local bandwidth limit after applying startup settings
+    uint8_t bw_max;
+    uint8_t vht_mcs;
+    uint8_t he_mcs;
+    bool ldpc_rx;
+    bool ht_supp;
+    bool vht_supp;
+    bool he_supp;
+    uint8_t bw_max_2g4;
+    uint8_t bw_max_5g;
+};
+
+/* Fill the request for the driver to send as ME_CONFIG_REQ. */
+void macsw_prepare_me_startup(const struct macsw_me_startup_config *config, struct me_config_req *req,
+                              struct macsw_me_startup_result *result);
 
 uint32_t *export_get_rx_buffer1_addr(void);
 
@@ -4585,6 +4746,9 @@ struct macsw_rx_rate {
 int export_stats_get_rx_rate(uint8_t sta_idx, struct macsw_rx_rate *out);
 
 /** Last hardware-completed unicast data attempt for one associated peer.
+ * For A-MPDUs with Block Ack confirmed members, the snapshot comes from
+ * acknowledged members. Skip updating when the whole aggregate is unacked
+ * or the retry path is ambiguous (!known) so a valid rate is not overwritten with 0.
  * STATINFO contains retries/BW/result, not MCS/GI. The PHY rate is reconstructed
  * from this transmission's retained policy/aggregate PHY snapshot, never the current peer RC
  * table. rate_kbps=0 means the completion cannot identify the rate safely.

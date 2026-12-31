@@ -14,6 +14,7 @@
 #include "utils/wpa_uuid.h"
 #include "common/ieee802_11_defs.h"
 #include "common/wpa_ctrl.h"
+#include "common/hw_features_common.h"
 #include "eapol_supp/eapol_supp_sm.h"
 #include "wpa_crypto/dh_group5.h"
 #include "ap/hostapd.h"
@@ -53,24 +54,27 @@ static void wpas_wps_ap_pin_timeout(void *eloop_data, void *user_ctx);
 
 
 #ifdef CONFIG_P2P
-static bool is_chanwidth160_supported(struct hostapd_hw_modes *mode,
-				      struct hostapd_config *conf)
+static bool is_wide_chanwidth_supported(struct hostapd_hw_modes *mode,
+					struct hostapd_config *conf,
+					int oper_chwidth)
 {
+	u32 vht_mask = VHT_CAP_SUPP_CHAN_WIDTH_160_80PLUS80MHZ;
+
 #ifdef CONFIG_IEEE80211AX
 	if (conf->ieee80211ax) {
 		struct he_capabilities *he_cap;
+		u8 he_mask = HE_PHYCAP_CHANNEL_WIDTH_SET_80PLUS80MHZ_IN_5G;
 
+		if (oper_chwidth == CHANWIDTH_160MHZ)
+			he_mask |= HE_PHYCAP_CHANNEL_WIDTH_SET_160MHZ_IN_5G;
 		he_cap = &mode->he_capab[IEEE80211_MODE_AP];
-		if (he_cap->phy_cap[HE_PHYCAP_CHANNEL_WIDTH_SET_IDX] &
-		    (HE_PHYCAP_CHANNEL_WIDTH_SET_80PLUS80MHZ_IN_5G |
-		     HE_PHYCAP_CHANNEL_WIDTH_SET_160MHZ_IN_5G))
-			return true;
+		return !!(he_cap->phy_cap[HE_PHYCAP_CHANNEL_WIDTH_SET_IDX] &
+			  he_mask);
 	}
 #endif /* CONFIG_IEEE80211AX */
-	if (mode->vht_capab & (VHT_CAP_SUPP_CHAN_WIDTH_160MHZ |
-			       VHT_CAP_SUPP_CHAN_WIDTH_160_80PLUS80MHZ))
-		return true;
-	return false;
+	if (oper_chwidth == CHANWIDTH_160MHZ)
+		vht_mask |= VHT_CAP_SUPP_CHAN_WIDTH_160MHZ;
+	return !!(mode->vht_capab & vht_mask);
 }
 #endif /* CONFIG_P2P */
 
@@ -83,20 +87,60 @@ void wpas_conf_ap_vht(struct wpa_supplicant *wpa_s,
 #ifdef CONFIG_P2P
 	u8 center_chan = 0;
 	u8 channel = conf->channel;
+	u8 initial_op_class = conf->op_class;
 #endif /* CONFIG_P2P */
 	u8 freq_seg_idx;
+	int oper_chwidth = ssid->max_oper_chwidth;
 
 	if (!conf->secondary_channel)
 		goto no_vht;
 
+#ifdef CONFIG_P2P
+	/* Explicit 20/40 MHz requests must not enter automatic VHT widening. */
+	if (ssid->p2p_group && !is_6ghz_freq(ssid->frequency) &&
+	    (ssid->p2p_oper_chwidth == P2P_CHWIDTH_20 ||
+	     ssid->p2p_oper_chwidth == P2P_CHWIDTH_40))
+		goto no_vht;
+#endif
+
+#ifdef CONFIG_P2P
+	if (ssid->p2p_group && !is_6ghz_freq(ssid->frequency)) {
+		struct hostapd_channel_data *chan;
+		bool allow_160;
+
+		if (mode->mode != HOSTAPD_MODE_IEEE80211A)
+			goto no_vht;
+
+		chan = hw_get_channel_chan(mode, channel, NULL);
+		if (!chan || !chan_pri_allowed(chan) ||
+		    !(chan->allowed_bw & HOSTAPD_CHAN_WIDTH_80))
+			goto no_vht;
+
+		allow_160 = (chan->allowed_bw & HOSTAPD_CHAN_WIDTH_160) &&
+			is_wide_chanwidth_supported(mode, conf, CHANWIDTH_160MHZ);
+		if ((oper_chwidth == CHANWIDTH_160MHZ && !allow_160) ||
+		    (oper_chwidth == CHANWIDTH_80P80MHZ &&
+		     !is_wide_chanwidth_supported(mode, conf,
+						  CHANWIDTH_80P80MHZ)))
+			goto no_vht;
+
+		/* Use driver-advertised channel limits for automatic widening.
+		 * The common switch validates the complete channel block. */
+		if (oper_chwidth == CHANWIDTH_USE_HT && !allow_160)
+			oper_chwidth = CHANWIDTH_80MHZ;
+	}
+#endif
+
 	/* Use the maximum oper channel width if it's given. */
-	if (ssid->max_oper_chwidth)
-		hostapd_set_oper_chwidth(conf, ssid->max_oper_chwidth);
-	if (hostapd_get_oper_chwidth(conf))
-		ieee80211_freq_to_channel_ext(ssid->frequency, 0,
-					      hostapd_get_oper_chwidth(conf),
-					      &conf->op_class,
-					      &conf->channel);
+	if (oper_chwidth)
+		hostapd_set_oper_chwidth(conf, oper_chwidth);
+	if (hostapd_get_oper_chwidth(conf) &&
+	    ieee80211_freq_to_channel_ext(ssid->frequency, 0,
+					  hostapd_get_oper_chwidth(conf),
+					  &conf->op_class,
+					  &conf->channel) == NUM_HOSTAPD_MODES &&
+	    ssid->p2p_group)
+		goto no_vht;
 
 #ifndef CONFIG_NO_HIGHER_40M_OR_NON_24G
 	if (hostapd_get_oper_chwidth(conf) == CHANWIDTH_80P80MHZ) {
@@ -150,7 +194,7 @@ void wpas_conf_ap_vht(struct wpa_supplicant *wpa_s,
 					      &conf->channel);
 		center_chan = wpas_p2p_get_vht160_center(wpa_s, mode, channel,
 							 conf->op_class);
-		if (center_chan && is_chanwidth160_supported(mode, conf)) {
+		if (center_chan && is_wide_chanwidth_supported(mode, conf, CHANWIDTH_160MHZ)) {
 			wpa_printf(MSG_DEBUG,
 				   "VHT center channel %u for auto-selected 160 MHz bandwidth",
 				   center_chan);
@@ -179,11 +223,18 @@ void wpas_conf_ap_vht(struct wpa_supplicant *wpa_s,
 #endif /* CONFIG_P2P */
 
 no_vht:
+#ifdef CONFIG_P2P
+	if (ssid->p2p_group && !is_6ghz_freq(ssid->frequency)) {
+		conf->op_class = initial_op_class;
+		conf->channel = channel;
+	}
+#endif
 	wpa_printf(MSG_DEBUG,
 		   "No VHT higher bandwidth support for the selected channel %d",
 		   conf->channel);
 	hostapd_set_oper_centr_freq_seg0_idx(
 		conf, conf->channel + conf->secondary_channel * 2);
+	hostapd_set_oper_centr_freq_seg1_idx(conf, 0);
 	hostapd_set_oper_chwidth(conf, CHANWIDTH_USE_HT);
 }
 
@@ -412,6 +463,12 @@ int wpa_supplicant_conf_ap_ht(struct wpa_supplicant *wpa_s,
 					   "HT secondary channel offset %d for AP",
 					   conf->secondary_channel);
 			}
+
+#ifdef CONFIG_P2P
+			if (ssid->p2p_group &&
+			    ssid->p2p_oper_chwidth == P2P_CHWIDTH_20)
+				conf->secondary_channel = 0;
+#endif
 
 			if (conf->secondary_channel)
 				conf->ht_capab |=

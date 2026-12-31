@@ -1695,6 +1695,7 @@ void PSram_Ctrl_Init(PSRAM_ID_Type PSRAM_ID, PSRAM_Ctrl_Cfg_Type *psramCtrlCfg) 
     return RomDriver_PSram_Ctrl_Init(PSRAM_ID, psramCtrlCfg);
 }
 
+#if 0
 __ALWAYS_INLINE ATTR_TCM_SECTION
 BL_Err_Type PSram_Ctrl_Winbond_Read_Reg(PSRAM_ID_Type PSRAM_ID, PSRAM_Ctrl_Winbond_Cfg_Reg_Type reg_addr, uint16_t *regVal) {
     return RomDriver_PSram_Ctrl_Winbond_Read_Reg(PSRAM_ID, reg_addr, regVal);
@@ -1714,6 +1715,7 @@ __ALWAYS_INLINE ATTR_TCM_SECTION
 BL_Err_Type PSram_Ctrl_ApMem_Write_Reg(PSRAM_ID_Type PSRAM_ID, PSRAM_Ctrl_ApMem_Cfg_Reg_Type reg_addr, PSRAM_APMemory_Cfg_Type *reg_cfg) {
     return RomDriver_PSram_Ctrl_ApMem_Write_Reg(PSRAM_ID, reg_addr, reg_cfg);
 }
+#endif
 
 __ALWAYS_INLINE ATTR_TCM_SECTION
 void PSram_Ctrl_ApMem_Reset(PSRAM_ID_Type PSRAM_ID) {

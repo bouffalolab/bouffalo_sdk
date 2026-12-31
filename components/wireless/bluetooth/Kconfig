@@ -25,11 +25,1613 @@ config BTBLECONTROLLER_LIB
       wlanif); the build aborts on unknown values or when the remaining
       options conflict with the selected library.
 
+# Controller and host-stack defaults required by the selected prebuilt
+# controller library.
+
+if (CHIP = "bl602" || CHIP = "bl702") && BLECONTROLLER_LIB = "m1s1"
+config BT_CONN
+    default 1
+config BLE_TX_BUFF_DATA
+    default 2
+config BT_MESH_SUPPORTED
+    bool
+    default y
+config BT_ALLROLES
+    bool
+    default y
+config BT_CENTRAL
+    bool
+    default y
+config BT_PERIPHERAL
+    bool
+    default y
+config BT_OBSERVER
+    bool
+    default y
+config BT_BROADCASTER
+    bool
+    default y
+config DISABLE_BT_HOST_PRIVACY
+    bool
+    default y
+config DISABLE_BLE_CONTROLLER_PHY_UPDATE
+    default y
+config DISABLE_BLE_CONTROLLER_TEST_MODE
+    default y
+endif
+
+if (CHIP = "bl602" || CHIP = "bl702") && BLECONTROLLER_LIB = "m0s1"
+config BT_CONN
+    default 1
+config BLE_TX_BUFF_DATA
+    default 2
+config BT_MESH_SUPPORTED
+    bool
+    default n
+config BT_ALLROLES
+    default n
+config BT_CENTRAL
+    default n
+config BT_PERIPHERAL
+    default y
+config BT_OBSERVER
+    default n
+config BT_BROADCASTER
+    default n
+config DISABLE_BT_SMP
+    default y
+config DISABLE_BT_HOST_PRIVACY
+    default y
+config DISABLE_BT_ECC
+    default y
+config DISABLE_BLE_CONTROLLER_PHY_UPDATE
+    default y
+config DISABLE_BLE_CONTROLLER_TEST_MODE
+    default y
+config DISABLE_BLE_CONTROLLER_SEC_CON
+    default y
+endif
+
+if (CHIP = "bl602" || CHIP = "bl702") && BLECONTROLLER_LIB = "m0s1s"
+config BT_CONN
+    default 1
+config BLE_TX_BUFF_DATA
+    default 2
+config BT_MESH_SUPPORTED
+    bool
+    default y
+config BT_ALLROLES
+    default n
+config BT_CENTRAL
+    default n
+config BT_PERIPHERAL
+    default y
+config BT_OBSERVER
+    default y
+config BT_BROADCASTER
+    default n
+config DISABLE_BT_SMP
+    default y
+config DISABLE_BT_HOST_PRIVACY
+    default y
+config DISABLE_BT_ECC
+    default y
+config DISABLE_BLE_CONTROLLER_PHY_UPDATE
+    default y
+config DISABLE_BLE_CONTROLLER_TEST_MODE
+    default y
+config DISABLE_BLE_CONTROLLER_SEC_CON
+    default y
+endif
+
+if (CHIP = "bl602" || CHIP = "bl702") && BLECONTROLLER_LIB = "m0s1p"
+config BLE_PDS
+    bool
+    default y
+config BT_CONN
+    default 1
+config BLE_TX_BUFF_DATA
+    default 2
+config BT_MESH_SUPPORTED
+    bool
+    default y
+config BT_ALLROLES
+    default n
+config BT_CENTRAL
+    default n
+config BT_PERIPHERAL
+    default y
+config BT_OBSERVER
+    default n
+config BT_BROADCASTER
+    default n
+config DISABLE_BT_SMP
+    default y
+config DISABLE_BT_HOST_PRIVACY
+    default y
+config DISABLE_BLE_CONTROLLER_TEST_MODE
+    default y
+endif
+
+if (CHIP = "bl602" || CHIP = "bl702") && BLECONTROLLER_LIB = "m0s0sp"
+config BLE_PDS
+    default y
+config BT_CONN
+    default 0
+config BLE_TX_BUFF_DATA
+    default 2
+config BT_MESH_SUPPORTED
+    bool
+    default n
+config BT_ALLROLES
+    default n
+config BT_CENTRAL
+    default n
+config BT_PERIPHERAL
+    default n
+config BT_OBSERVER
+    default y
+config BT_BROADCASTER
+    default n
+config DISABLE_BT_SMP
+    default y
+config DISABLE_BT_HOST_PRIVACY
+    default y
+endif
+
+if (CHIP = "bl602" || CHIP = "bl702") && BLECONTROLLER_LIB = "m2s1"
+config BT_MESH_SUPPORTED
+    bool
+    default y
+config BT_CONN
+    default 2
+config BLE_TX_BUFF_DATA
+    default 4
+config BT_ALLROLES
+    default y
+config BT_CENTRAL
+    default y
+config BT_PERIPHERAL
+    default y
+config BT_OBSERVER
+    default y
+config BT_BROADCASTER
+    default y
+config DISABLE_BT_HOST_PRIVACY
+    default y
+config DISABLE_BLE_CONTROLLER_PHY_UPDATE
+    default y
+config DISABLE_BLE_CONTROLLER_TEST_MODE
+    default y
+endif
+
+if (CHIP = "bl602" || CHIP = "bl702") && BLECONTROLLER_LIB = "m8s1"
+config BT_MESH_SUPPORTED
+    bool
+    default y
+config BT_CONN
+    default 8
+config BLE_TX_BUFF_DATA
+    default 8
+config BT_ALLROLES
+    default y
+config BT_CENTRAL
+    default y
+config BT_PERIPHERAL
+    default y
+config BT_OBSERVER
+    default y
+config BT_BROADCASTER
+    default y
+config DISABLE_BT_HOST_PRIVACY
+    default y
+config DISABLE_BLE_CONTROLLER_PHY_UPDATE
+    default y
+config DISABLE_BLE_CONTROLLER_TEST_MODE
+    default y
+endif
+
+if (CHIP = "bl602" || CHIP = "bl702") && BLECONTROLLER_LIB = "m16s1"
+config BT_MESH_SUPPORTED
+    bool
+    default n
+config BT_CONN
+    default 16
+config BLE_TX_BUFF_DATA
+    default 16
+config BT_ALLROLES
+    default n
+config BT_CENTRAL
+    default y
+config BT_PERIPHERAL
+    default y
+config BT_OBSERVER
+    default y
+config BT_BROADCASTER
+    default n
+config BLE_STACK_DBG_PRINT
+    bool
+    default n
+config DISABLE_BT_SMP
+    default y
+config SIMPLE_MASTER
+    bool
+    default y
+config EM_16K
+    bool
+    default y
+endif
+
+
+if (CHIP = "bl702l") && BTBLECONTROLLER_LIB = "m0s1rp"
+config BT_MESH_SUPPORTED
+    bool
+    default n
+config BL702L_A1
+    default y
+config BUILD_BLE_ROM_CODE
+    int
+    default 0
+config BLE_PDS
+    default y
+config BT_CONN
+    default 1
+config BLE_TX_BUFF_DATA
+    default 5
+config BLE_ACT_MAX
+    default 5
+config BT_ALLROLES
+    default n
+config BT_CENTRAL
+    default n
+config BT_OBSERVER
+    default n
+config BT_PERIPHERAL
+    default y
+config BT_BROADCASTER
+    default n
+config DISABLE_BT_HOST_PRIVACY
+    default y
+config DISABLE_BLE_CONTROLLER_TEST_MODE
+    default y
+config EM_SIZE
+    default 8
+config LONG_RANG
+    default n
+config CLK_ACC
+    default n
+config LE_PING
+    default n
+endif
+
+if (CHIP = "bl702l") && BTBLECONTROLLER_LIB = "m1s1p"
+config BT_MESH_SUPPORTED
+    bool
+    default y
+config BLE_PDS
+    default y
+config BT_CONN
+    default 1
+config BLE_TX_BUFF_DATA
+    default 2
+config BLE_ACT_MAX
+    default 5
+config BT_ALLROLES
+    default y
+config BT_CENTRAL
+    default y
+config BT_OBSERVER
+    default y
+config BT_PERIPHERAL
+    default y
+config BT_BROADCASTER
+    default y
+config DISABLE_BT_HOST_PRIVACY
+    default y
+config DISABLE_BLE_CONTROLLER_TEST_MODE
+    default n
+config EM_SIZE
+    default 8
+config LONG_RANG
+    default n
+config CLK_ACC
+    default n
+config LE_PING
+    default n
+endif
+
+if (CHIP = "bl702l") && BTBLECONTROLLER_LIB = "m1s1t10"
+config BT_MESH_SUPPORTED
+    bool
+    default y
+config BLE_PDS
+    default y
+config BT_CONN
+    default 1
+config BLE_TX_BUFF_DATA
+    default 10
+config BLE_ACT_MAX
+    default 5
+config BT_ALLROLES
+    default y
+config BT_CENTRAL
+    default y
+config BT_OBSERVER
+    default y
+config BT_PERIPHERAL
+    default y
+config BT_BROADCASTER
+    default y
+config DISABLE_BT_HOST_PRIVACY
+    default y
+config DISABLE_BLE_CONTROLLER_TEST_MODE
+    default n
+config EM_SIZE
+    default 8
+config LONG_RANG
+    default n
+config CLK_ACC
+    default n
+config LE_PING
+    default n
+endif
+
+if (CHIP = "bl702l") && BTBLECONTROLLER_LIB = "m2s1p"
+config BT_MESH_SUPPORTED
+    bool
+    default y
+config BLE_PDS
+    default y
+config BT_CONN
+    default 2
+config BLE_TX_BUFF_DATA
+    default 4
+config BLE_ACT_MAX
+    default 5
+config BT_ALLROLES
+    default y
+config BT_CENTRAL
+    default y
+config BT_OBSERVER
+    default y
+config BT_PERIPHERAL
+    default y
+config BT_BROADCASTER
+    default y
+config DISABLE_BT_HOST_PRIVACY
+    default y
+config DISABLE_BLE_CONTROLLER_TEST_MODE
+    default n
+config EM_SIZE
+    default 8
+config LONG_RANG
+    default n
+config CLK_ACC
+    default n
+config LE_PING
+    default n
+endif
+
+if (CHIP = "bl702l") && BTBLECONTROLLER_LIB = "m4s1p"
+config BT_MESH_SUPPORTED
+    bool
+    default y
+config BLE_PDS
+    default y
+config BT_CONN
+    default 4
+config BLE_TX_BUFF_DATA
+    default 6
+config BLE_ACT_MAX
+    default 6
+config BT_ALLROLES
+    default y
+config BT_CENTRAL
+    default y
+config BT_OBSERVER
+    default y
+config BT_PERIPHERAL
+    default y
+config BT_BROADCASTER
+    default y
+config DISABLE_BT_HOST_PRIVACY
+    default y
+config DISABLE_BLE_CONTROLLER_TEST_MODE
+    default n
+config EM_SIZE
+    default 8
+config LONG_RANG
+    default n
+config CLK_ACC
+    default n
+config LE_PING
+    default n
+endif
+
+if (CHIP = "bl702l") && BTBLECONTROLLER_LIB = "m8s1p"
+config BT_MESH_SUPPORTED
+    bool
+    default y
+config BLE_PDS
+    default y
+config BT_CONN
+    default 8
+config BLE_TX_BUFF_DATA
+    default 8
+config BLE_ACT_MAX
+    default 10
+config BT_ALLROLES
+    default y
+config BT_CENTRAL
+    default y
+config BT_OBSERVER
+    default y
+config BT_PERIPHERAL
+    default y
+config BT_BROADCASTER
+    default y
+config DISABLE_BT_HOST_PRIVACY
+    default y
+config DISABLE_BLE_CONTROLLER_TEST_MODE
+    default n
+endif
+
+if (CHIP = "bl702l") && BTBLECONTROLLER_LIB = "m0s1p"
+config BT_MESH_SUPPORTED
+    bool
+    default n
+config BLE_PDS
+    default y
+config BT_CONN
+    default 1
+config BLE_TX_BUFF_DATA
+    default 2
+config BLE_ACT_MAX
+    default 5
+config BT_ALLROLES
+    default n
+config BT_CENTRAL
+    default n
+config BT_PERIPHERAL
+    default y
+config BT_BROADCASTER
+    default y
+config BT_OBSERVER
+    default n
+config DISABLE_BT_HOST_PRIVACY
+    default y
+config DISABLE_BLE_CONTROLLER_TEST_MODE
+    default n
+config EM_SIZE
+    default 8
+config LONG_RANG
+    default n
+config CLK_ACC
+    default n
+config LE_PING
+    default n
+endif
+
+if (CHIP = "bl702l") && BTBLECONTROLLER_LIB = "m0s1sp"
+config BT_MESH_SUPPORTED
+    bool
+    default y
+config BLE_PDS
+    default y
+config BT_CONN
+    default 1
+config BLE_TX_BUFF_DATA
+    default 2
+config BLE_ACT_MAX
+    default 5
+config BT_ALLROLES
+    default n
+config BT_CENTRAL
+    default n
+config BT_PERIPHERAL
+    default y
+config BT_BROADCASTER
+    default y
+config BT_OBSERVER
+    default y
+config DISABLE_BT_HOST_PRIVACY
+    default y
+config DISABLE_BLE_CONTROLLER_TEST_MODE
+    default n
+config EM_SIZE
+    default 8
+config LONG_RANG
+    default n
+config CLK_ACC
+    default n
+config LE_PING
+    default n
+endif
+
+if (CHIP = "bl702l") && BTBLECONTROLLER_LIB = "m0s2p"
+config BT_MESH_SUPPORTED
+    bool
+    default n
+config BLE_PDS
+    default y
+config BT_CONN
+    default 2
+config BLE_TX_BUFF_DATA
+    default 4
+config BLE_ACT_MAX
+    default 5
+config BT_ALLROLES
+    default n
+config BT_CENTRAL
+    default n
+config BT_PERIPHERAL
+    default y
+config BT_BROADCASTER
+    default y
+config BT_OBSERVER
+    default n
+config DISABLE_BT_HOST_PRIVACY
+    default y
+config DISABLE_BLE_CONTROLLER_TEST_MODE
+    default n
+config EM_SIZE
+    default 8
+config LONG_RANG
+    default n
+config CLK_ACC
+    default n
+config LE_PING
+    default n
+endif
+
+if (CHIP = "bl702l") && BTBLECONTROLLER_LIB = "m0s4p"
+config BT_MESH_SUPPORTED
+    bool
+    default n
+config BLE_PDS
+    default y
+config BT_CONN
+    default 4
+config BLE_TX_BUFF_DATA
+    default 6
+config BLE_ACT_MAX
+    default 5
+config BT_ALLROLES
+    default n
+config BT_CENTRAL
+    default n
+config BT_PERIPHERAL
+    default y
+config BT_BROADCASTER
+    default y
+config BT_OBSERVER
+    default n
+config DISABLE_BT_HOST_PRIVACY
+    default y
+config DISABLE_BLE_CONTROLLER_TEST_MODE
+    default n
+config EM_SIZE
+    default 8
+config LONG_RANG
+    default n
+config CLK_ACC
+    default n
+config LE_PING
+    default n
+endif
+
+if (CHIP = "bl702l") && BTBLECONTROLLER_LIB = "uarthci"
+config BT_MESH_SUPPORTED
+    bool
+    default n
+config BLE_PDS
+    default y
+config BT_CONN
+    default 1
+config BLE_TX_BUFF_DATA
+    default 2
+config BLE_ACT_MAX
+    default 5
+config BT_ALLROLES
+    default y
+config BT_CENTRAL
+    default y
+config DISABLE_BT_HOST_PRIVACY
+    default y
+config DISABLE_BLE_CONTROLLER_TEST_MODE
+    default n
+config BLE_HOST_DISABLE
+    bool
+    default y
+config EM_SIZE
+    default 8
+config LONG_RANG
+    default n
+config CLK_ACC
+    default n
+config LE_PING
+    default n
+endif
+
+if (CHIP = "bl702l") && BTBLECONTROLLER_LIB = "uarthcilp"
+config BT_MESH_SUPPORTED
+    bool
+    default n
+config LP_HCIUART
+    bool
+    default y
+config BLE_PDS
+    default y
+config BT_CONN
+    default 1
+config BLE_TX_BUFF_DATA
+    default 2
+config BLE_ACT_MAX
+    default 5
+config BT_ALLROLES
+    default y
+config BT_CENTRAL
+    default y
+config DISABLE_BT_HOST_PRIVACY
+    default y
+config DISABLE_BLE_CONTROLLER_TEST_MODE
+    default n
+config BLE_HOST_DISABLE
+    default y
+config EM_SIZE
+    default 8
+config LONG_RANG
+    default n
+config CLK_ACC
+    default n
+config LE_PING
+    default n
+endif
+
+if (CHIP = "bl616" || CHIP = "bl618dg") && BTBLECONTROLLER_LIB = "ble1m0s1bredr0"
+config BT_MESH_SUPPORTED
+    bool
+    default n
+config BT_BREDR
+    bool
+    default n
+config BLE_PDS
+    default y
+config EM_SIZE
+    default 32
+config EM_HEAP_DISABLE
+    bool
+    default y
+config BT_ALLROLES
+    default n
+config BT_CENTRAL
+    default n
+config BT_PERIPHERAL
+    default y
+config BT_BROADCASTER
+    default y
+config BT_OBSERVER
+    default n
+config DISABLE_BLE_CONTROLLER_TEST_MODE
+    default n
+config BT_CONN
+    default 1
+config BLE_TX_BUFF_DATA
+    default 4
+config BLE_ACT_MAX
+    default 7
+config DISABLE_BT_ECC
+    default y
+config ADV_EXTENSION
+    default n
+config CIS
+    default n
+config BIS
+    default n
+config CTE
+    default n
+config LE_PWR_CTRL
+    default n
+endif
+
+if (CHIP = "bl616" || CHIP = "bl618dg") && BTBLECONTROLLER_LIB = "ble1m2s1bredr0"
+config BT_MESH_SUPPORTED
+    bool
+    default y
+config BT_BREDR
+    default n
+config BLE_PDS
+    default y
+config EM_SIZE
+    default 32
+config BT_ALLROLES
+    default y
+config BT_CENTRAL
+    default y
+config BT_PERIPHERAL
+    default y
+config BT_BROADCASTER
+    default y
+config BT_OBSERVER
+    default y
+config DISABLE_BLE_CONTROLLER_TEST_MODE
+    default y
+config BT_CONN
+    default 2
+config BLE_TX_BUFF_DATA
+    default 4
+config BLE_ACT_MAX
+    default 7
+config ADV_EXTENSION
+    default n
+config CIS
+    default n
+config BIS
+    default n
+config CTE
+    default n
+config LE_PWR_CTRL
+    default n
+endif
+
+if (CHIP = "bl616" || CHIP = "bl618dg") && BTBLECONTROLLER_LIB = "ble1m10s1bredr0"
+config BT_MESH_SUPPORTED
+    bool
+    default y
+config BT_BREDR
+    default n
+config BLE_PDS
+    default y
+config EM_SIZE
+    default 32
+config BT_ALLROLES
+    default y
+config BT_CENTRAL
+    default y
+config BT_PERIPHERAL
+    default y
+config BT_BROADCASTER
+    default y
+config BT_OBSERVER
+    default y
+config DISABLE_BLE_CONTROLLER_TEST_MODE
+    default y
+config BT_CONN
+    default 10
+config BLE_TX_BUFF_DATA
+    default 10
+config BLE_ACT_MAX
+    default 12
+config ADV_EXTENSION
+    default n
+config CIS
+    default n
+config BIS
+    default n
+config CTE
+    default n
+config LE_PWR_CTRL
+    default n
+endif
+
+if (CHIP = "bl616" || CHIP = "bl618dg") && BTBLECONTROLLER_LIB = "ble1m10s1bredr1"
+config BT_MESH_SUPPORTED
+    bool
+    default y
+config BT_BREDR
+    default y
+config BLE_PDS
+    default y
+config EM_SIZE
+    default 64
+config BT_ALLROLES
+    default y
+config BT_CENTRAL
+    default y
+config BT_PERIPHERAL
+    default y
+config BT_BROADCASTER
+    default y
+config BT_OBSERVER
+    default y
+config DISABLE_BLE_CONTROLLER_TEST_MODE
+    default y
+config BT_CONN
+    default 10
+config BLE_TX_BUFF_DATA
+    default 10
+config BLE_ACT_MAX
+    default 12
+config CON_ACL
+    default 7
+config ADV_EXTENSION
+    default n
+config CIS
+    default n
+config BIS
+    default n
+config CTE
+    default n
+config LE_PWR_CTRL
+    default n
+endif
+
+if (CHIP = "bl616" || CHIP = "bl618dg") && BTBLECONTROLLER_LIB = "ble1m0s1sbredr0"
+config BT_MESH_SUPPORTED
+    bool
+    default y
+config BT_BREDR
+    default n
+config BLE_PDS
+    default y
+config EM_SIZE
+    default 32
+config BT_ALLROLES
+    default n
+config BT_CENTRAL
+    default n
+config BT_PERIPHERAL
+    default y
+config BT_BROADCASTER
+    default y
+config BT_OBSERVER
+    default y
+config DISABLE_BLE_CONTROLLER_TEST_MODE
+    default y
+config BT_CONN
+    default 1
+config BLE_TX_BUFF_DATA
+    default 4
+config BLE_ACT_MAX
+    default 7
+config ADV_EXTENSION
+    default n
+config CIS
+    default n
+config BIS
+    default n
+config CTE
+    default n
+config LE_PWR_CTRL
+    default n
+endif
+
+if (CHIP = "bl616" || CHIP = "bl618dg") && BTBLECONTROLLER_LIB = "ble1m0s1sbredr1"
+config BT_MESH_SUPPORTED
+    bool
+    default y
+config BT_BREDR
+    default y
+config EM_SIZE
+    default 32
+config BT_ALLROLES
+    default n
+config BT_CENTRAL
+    default n
+config BT_PERIPHERAL
+    default y
+config BT_BROADCASTER
+    default y
+config BT_OBSERVER
+    default y
+config DISABLE_BLE_CONTROLLER_TEST_MODE
+    default y
+config BT_CONN
+    default 1
+config BLE_TX_BUFF_DATA
+    default 4
+config BLE_ACT_MAX
+    default 7
+config ADV_EXTENSION
+    default n
+config CIS
+    default n
+config BIS
+    default n
+config CTE
+    default n
+config LE_PWR_CTRL
+    default n
+endif
+
+if (CHIP = "bl616" || CHIP = "bl618dg") && BTBLECONTROLLER_LIB = "ble1m2s1bredr1"
+config BT_MESH_SUPPORTED
+    bool
+    default y
+config BT_BREDR
+    default y
+config BLE_PDS
+    default y
+config EM_SIZE
+    default 32
+config BT_ALLROLES
+    default y
+config BT_CENTRAL
+    default y
+config BT_PERIPHERAL
+    default y
+config BT_BROADCASTER
+    default y
+config BT_OBSERVER
+    default y
+config DISABLE_BLE_CONTROLLER_TEST_MODE
+    default y
+config BT_CONN
+    default 2
+config BLE_TX_BUFF_DATA
+    default 4
+config BLE_ACT_MAX
+    default 7
+config ADV_EXTENSION
+    default n
+config CIS
+    default n
+config BIS
+    default n
+config CTE
+    default n
+config LE_PWR_CTRL
+    default n
+endif
+
+if (CHIP = "bl616" || CHIP = "bl618dg") && BTBLECONTROLLER_LIB = "ble1m4s1bredr1"
+config BT_MESH_SUPPORTED
+    bool
+    default y
+config BT_BREDR
+    default y
+config BLE_PDS
+    default y
+config EM_SIZE
+    default 32
+config BT_ALLROLES
+    default y
+config BT_CENTRAL
+    default y
+config BT_PERIPHERAL
+    default y
+config BT_BROADCASTER
+    default y
+config BT_OBSERVER
+    default y
+config DISABLE_BLE_CONTROLLER_TEST_MODE
+    default y
+config BT_CONN
+    default 4
+config BLE_TX_BUFF_DATA
+    default 8
+config BLE_ACT_MAX
+    default 10
+config ADV_EXTENSION
+    default n
+config CIS
+    default n
+config BIS
+    default n
+config CTE
+    default n
+config LE_PWR_CTRL
+    default n
+endif
+
+if (CHIP = "bl616" || CHIP = "bl618dg") && BTBLECONTROLLER_LIB = "uarthci"
+config BT_MESH_SUPPORTED
+    bool
+    default n
+config BT_BREDR
+    default y
+config BLE_HOST_DISABLE
+    default y
+config EM_SIZE
+    default 64
+config BT_ALLROLES
+    default y
+config BT_CENTRAL
+    default y
+config BT_PERIPHERAL
+    default y
+config BT_BROADCASTER
+    default y
+config BT_OBSERVER
+    default y
+config DISABLE_BLE_CONTROLLER_TEST_MODE
+    default n
+config BT_CONN
+    default 2
+config BLE_TX_BUFF_DATA
+    default 4
+config BLE_ACT_MAX
+    default 7
+config BIS
+    default y
+config CTE
+    default n
+config CIS
+    default y
+endif
+
+if (CHIP = "bl616" || CHIP = "bl618dg") && BTBLECONTROLLER_LIB = "bleuarthci"
+config BT_MESH_SUPPORTED
+    bool
+    default n
+config BT_BREDR
+    default n
+config BLE_HOST_DISABLE
+    default y
+config EM_SIZE
+    default 64
+config BT_ALLROLES
+    default y
+config BT_CENTRAL
+    default y
+config BT_PERIPHERAL
+    default y
+config BT_BROADCASTER
+    default y
+config BT_OBSERVER
+    default y
+config DISABLE_BLE_CONTROLLER_TEST_MODE
+    default n
+config BT_CONN
+    default 2
+config BLE_TX_BUFF_DATA
+    default 4
+config BLE_ACT_MAX
+    default 7
+config BIS
+    default y
+config CTE
+    default n
+config CIS
+    default y
+endif
+
+if (CHIP = "bl616" || CHIP = "bl618dg") && BTBLECONTROLLER_LIB = "blespihci"
+config BT_MESH_SUPPORTED
+    bool
+    default n
+config NXSPI_HCI
+    default y
+config BT_BREDR
+    default n
+config BLE_HOST_DISABLE
+    default y
+config BLE_PDS
+    default y
+config EM_SIZE
+    default 32
+config BT_ALLROLES
+    default y
+config BT_CENTRAL
+    default y
+config BT_PERIPHERAL
+    default y
+config BT_BROADCASTER
+    default y
+config BT_OBSERVER
+    default y
+config DISABLE_BLE_CONTROLLER_TEST_MODE
+    default n
+config BT_CONN
+    default 2
+config BLE_TX_BUFF_DATA
+    default 4
+config BLE_ACT_MAX
+    default 7
+config BIS
+    default y
+config CTE
+    default n
+config CIS
+    default y
+endif
+
+if (CHIP = "bl616" || CHIP = "bl618dg") && BTBLECONTROLLER_LIB = "mfg"
+config BT_MESH_SUPPORTED
+    bool
+    default n
+config EM_SIZE
+    default 32
+config BLE_HOST_DISABLE
+    default y
+config BT_BREDR
+    default y
+config BLE_MFG
+    default y
+config BLE_MFG_HCI_CMD
+    default y
+config BT_ALLROLES
+    default n
+config BT_CENTRAL
+    default n
+config BT_OBSERVER
+    default n
+config BT_PERIPHERAL
+    default n
+config BT_BROADCASTER
+    default n
+config ADV_EXTENSION
+    default n
+config CIS
+    default n
+config BIS
+    default n
+config CTE
+    default n
+config LE_PWR_CTRL
+    default n
+config BT_MFG
+    default y
+config BT_MFG_HCI_CMD
+    default y
+config SCO_ESCO
+    default n
+config PCA
+    default n
+config RF_EXTRC
+    default n
+config CSB
+    default n
+config SNIFF
+    default n
+config RSWITCH
+    default n
+endif
+
+if (CHIP = "bl616" || CHIP = "bl618dg") && BTBLECONTROLLER_LIB = "wlanif"
+config BT_MESH_SUPPORTED
+    bool
+    default n
+config FREERTOS_DISABLE
+    bool
+    default y
+config BLE_HOST_DISABLE
+    default y
+config BLE_PDS
+    default n
+config BT_BREDR
+    default n
+config BT_ALLROLES
+    default n
+config BT_CENTRAL
+    default n
+config BT_PERIPHERAL
+    default y
+config BT_BROADCASTER
+    default y
+config BT_CONN
+    default 1
+config BLE_TX_BUFF_DATA
+    default 2
+config LONG_RANG
+    default n
+config CLK_ACC
+    default n
+config LE_PING
+    default n
+config LE_PWR_CTRL
+    default n
+config DISABLE_BLE_CONTROLLER_SEC_CON
+    default y
+config DISABLE_CONTROLLER_BLE_PRIVACY
+    default n
+config BT_OBSERVER
+    default n
+config ADV_EXTENSION
+    default n
+config PHY_UPDATE
+    default y
+config CIS
+    default n
+config BIS
+    default n
+config CTE
+    default n
+config DISABLE_BLE_CONTROLLER_TEST_MODE
+    default n
+config EM_SIZE
+    default 32
+config BLE_RES_DYNAMIC_CONF
+    default n
+config WLANIF_HCI
+    default y
+endif
+
+if (CHIP = "bl616cl") && BTBLECONTROLLER_LIB = "wlanif"
+config BT_MESH_SUPPORTED
+    bool
+    default n
+config BUILD_BLE_ROM_CODE
+    int
+    default 0
+config FREERTOS_DISABLE
+    default y
+config BLE_HOST_DISABLE
+    default y
+config BLE_PDS
+    default n
+config BT_BREDR
+    default n
+config BT_ALLROLES
+    default n
+config BT_CENTRAL
+    default n
+config BT_PERIPHERAL
+    default y
+config BT_BROADCASTER
+    default y
+config BT_CONN
+    default 1
+config BLE_TX_BUFF_DATA
+    default 2
+config LONG_RANG
+    default n
+config CLK_ACC
+    default n
+config LE_PING
+    default n
+config LE_PWR_CTRL
+    default n
+config DISABLE_BLE_CONTROLLER_SEC_CON
+    default y
+config DISABLE_CONTROLLER_BLE_PRIVACY
+    default n
+config BT_OBSERVER
+    default n
+config ADV_EXTENSION
+    default n
+config PHY_UPDATE
+    default n
+config CIS
+    default n
+config BIS
+    default n
+config CTE
+    default n
+config DISABLE_BLE_CONTROLLER_TEST_MODE
+    default n
+config EM_SIZE
+    default 16
+config BLE_RES_DYNAMIC_CONF
+    default y
+config WLANIF_HCI
+    default y
+endif
+
+if (CHIP = "bl616cl") && BTBLECONTROLLER_LIB = "mfg"
+config BT_MESH_SUPPORTED
+    bool
+    default n
+config EM_SIZE
+    default 32
+config BLE_HOST_DISABLE
+    default y
+config BT_BREDR
+    default n
+config BLE_MFG
+    default y
+config BLE_MFG_HCI_CMD
+    default y
+config BT_ALLROLES
+    default n
+config BT_CENTRAL
+    default n
+config BT_OBSERVER
+    default n
+config BT_PERIPHERAL
+    default n
+config BT_BROADCASTER
+    default n
+config ADV_EXTENSION
+    default n
+config CIS
+    default n
+config BIS
+    default n
+config CTE
+    default n
+config LE_PWR_CTRL
+    default n
+endif
+
+if (CHIP = "bl616cl") && BTBLECONTROLLER_LIB = "uarthci"
+config BT_MESH_SUPPORTED
+    bool
+    default n
+config BLE_HOST_DISABLE
+    default y
+config EM_SIZE
+    default 32
+config BT_ALLROLES
+    default y
+config BT_CENTRAL
+    default y
+config BT_OBSERVER
+    default y
+config BT_PERIPHERAL
+    default y
+config BT_BROADCASTER
+    default y
+config DISABLE_BLE_CONTROLLER_TEST_MODE
+    default n
+config BT_CONN
+    default 2
+config BLE_TX_BUFF_DATA
+    default 4
+config BLE_ACT_MAX
+    default 7
+config BIS
+    default y
+config CTE
+    default n
+config CIS
+    default y
+endif
+
+if (CHIP = "bl616cl") && BTBLECONTROLLER_LIB = "m2s1"
+config BT_MESH_SUPPORTED
+    bool
+    default y
+config BLE_PDS
+    default y
+config EM_SIZE
+    default 16
+config BT_ALLROLES
+    default y
+config BT_CENTRAL
+    default y
+config BT_PERIPHERAL
+    default y
+config BT_BROADCASTER
+    default y
+config BT_OBSERVER
+    default y
+config DISABLE_BLE_CONTROLLER_TEST_MODE
+    default y
+config BT_CONN
+    default 2
+config BLE_TX_BUFF_DATA
+    default 4
+config BLE_ACT_MAX
+    default 7
+config ADV_EXTENSION
+    default n
+config CIS
+    default n
+config BIS
+    default n
+config CTE
+    default n
+config LE_PWR_CTRL
+    default n
+endif
+
+if (CHIP = "bl616cl") && BTBLECONTROLLER_LIB = "m4s1"
+config BT_MESH_SUPPORTED
+    bool
+    default y
+config BLE_PDS
+    default y
+config EM_SIZE
+    default 16
+config BT_ALLROLES
+    default y
+config BT_CENTRAL
+    default y
+config BT_PERIPHERAL
+    default y
+config BT_BROADCASTER
+    default y
+config BT_OBSERVER
+    default y
+config DISABLE_BLE_CONTROLLER_TEST_MODE
+    default y
+config BT_CONN
+    default 4
+config BLE_TX_BUFF_DATA
+    default 6
+config BLE_ACT_MAX
+    default 6
+config ADV_EXTENSION
+    default n
+config CIS
+    default n
+config BIS
+    default n
+config CTE
+    default n
+config LE_PWR_CTRL
+    default n
+endif
+
+if (CHIP = "bl616cl") && BTBLECONTROLLER_LIB = "m10s1"
+config BT_MESH_SUPPORTED
+    bool
+    default y
+config BLE_PDS
+    default y
+config EM_SIZE
+    default 32
+config BT_ALLROLES
+    default y
+config BT_CENTRAL
+    default y
+config BT_PERIPHERAL
+    default y
+config BT_BROADCASTER
+    default y
+config BT_OBSERVER
+    default y
+config DISABLE_BLE_CONTROLLER_TEST_MODE
+    default y
+config BT_CONN
+    default 10
+config BLE_TX_BUFF_DATA
+    default 10
+config BLE_ACT_MAX
+    default 12
+config ADV_EXTENSION
+    default n
+config CIS
+    default n
+config BIS
+    default n
+config CTE
+    default n
+config LE_PWR_CTRL
+    default n
+endif
+
+if (CHIP = "bl616cl") && BTBLECONTROLLER_LIB = "m0s1"
+config BT_MESH_SUPPORTED
+    bool
+    default n
+config BLE_PDS
+    default y
+config EM_SIZE
+    default 16
+config BT_ALLROLES
+    default n
+config BT_CENTRAL
+    default n
+config BT_PERIPHERAL
+    default y
+config BT_BROADCASTER
+    default y
+config BT_OBSERVER
+    default n
+config DISABLE_BLE_CONTROLLER_TEST_MODE
+    default n
+config BT_CONN
+    default 1
+config BLE_TX_BUFF_DATA
+    default 2
+config BLE_ACT_MAX
+    default 7
+config ADV_EXTENSION
+    default n
+config CIS
+    default n
+config BIS
+    default n
+config CTE
+    default n
+config LE_PWR_CTRL
+    default n
+endif
+
+if (CHIP = "bl616cl") && BTBLECONTROLLER_LIB = "m0s1s"
+config BT_MESH_SUPPORTED
+    bool
+    default y
+config BLE_PDS
+    default y
+config EM_SIZE
+    default 16
+config BT_ALLROLES
+    default n
+config BT_CENTRAL
+    default n
+config BT_PERIPHERAL
+    default y
+config BT_BROADCASTER
+    default y
+config BT_OBSERVER
+    default y
+config DISABLE_BLE_CONTROLLER_TEST_MODE
+    default n
+config BT_CONN
+    default 1
+config BLE_TX_BUFF_DATA
+    default 2
+config BLE_ACT_MAX
+    default 7
+config ADV_EXTENSION
+    default n
+config CIS
+    default n
+config BIS
+    default n
+config CTE
+    default n
+config LE_PWR_CTRL
+    default n
+endif
+
+if (CHIP = "bl616cl") && BTBLECONTROLLER_LIB = "m0b1"
+config BT_MESH_SUPPORTED
+    bool
+    default n
+config BLE_PDS
+    default y
+config EM_SIZE
+    default 16
+config BT_ALLROLES
+    default n
+config BT_CENTRAL
+    default n
+config BT_PERIPHERAL
+    default n
+config BT_BROADCASTER
+    default y
+config BT_OBSERVER
+    default n
+config DISABLE_BLE_CONTROLLER_TEST_MODE
+    default n
+config BT_CONN
+    default 0
+config BLE_TX_BUFF_DATA
+    default 1
+config BLE_ACT_MAX
+    default 1
+config ADV_EXTENSION
+    default n
+config CIS
+    default n
+config BIS
+    default n
+config CTE
+    default n
+config LE_PWR_CTRL
+    default n
+config DISABLE_BLE_CONTROLLER_SEC_CON
+    default y
+endif
+
+if CHIP = "bl702l"
+config BT
+    default n
+config CIS
+    default n
+config ADV_EXTENSION
+    default n
+config BIS
+    default n
+config LE_PWR_CTRL
+    default n
+config CTE
+    default n
+config EM_SIZE
+    default 16
+endif
+
 menu "Controller build integration"
 
 config BT_CONTROLLER_DISABLE
     bool "Disable the Bluetooth controller"
     default n
+
+config BT_CENTRAL
+    bool
+
+config BT_PERIPHERAL
+    bool
+
+config BT_OBSERVER
+    bool
+
+config BT_BROADCASTER
+    bool
 
 config BT_HOST_HCI
     bool "Bluetooth host over HCI transport"
@@ -39,8 +1641,55 @@ config BT_HOST_HCI_TL
     bool "HCI transport layer for the Bluetooth host"
     default n
 
+# No controller-library preset is selected when the host uses an external
+# controller, so provide the host role defaults separately.
+if BT_CONTROLLER_DISABLE && BT_HOST_HCI_TL
+config BT_ALLROLES
+    bool "Enable all BLE roles"
+    default y
+config BT_CENTRAL
+    bool "Enable BLE Central role"
+    default y if BT_ALLROLES
+    default n
+config BT_PERIPHERAL
+    bool "Enable BLE Peripheral role"
+    default y if BT_ALLROLES
+    default n
+config BT_OBSERVER
+    bool "Enable BLE Observer role"
+    default y if BT_ALLROLES
+    default n
+config BT_BROADCASTER
+    bool "Enable BLE Broadcaster role"
+    default y if BT_ALLROLES
+    default n
+config BT_CONN
+    int "Maximum number of BLE connections"
+    range 1 16
+    default 2
+config BLE_TX_BUFF_DATA
+    int "Number of BLE ACL TX buffers"
+    range 2 255
+    default 4
+    help
+      Number of outgoing ACL buffers. For up to three connections, configure
+      at least twice the maximum connection count.
+endif
+
+config DISABLE_BT_HOST_PRIVACY
+    bool "Disable Bluetooth host privacy"
+    default y
+
+config DISABLE_BT_SMP
+    bool "Disable SMP"
+    default n
+
+config HW_SEC_ENG_DISABLE
+    bool
+    default y if CHIP = "bl602" || CHIP = "bl702" || BLE_PDS
+
 config BLE_HOST_DISABLE
-    bool "Disable the BLE host stack"
+    bool "Disable the BLE host stack" if !(BTBLECONTROLLER_LIB = "wlanif" || BTBLECONTROLLER_LIB = "uarthci" || BTBLECONTROLLER_LIB = "uarthcilp" || BTBLECONTROLLER_LIB = "bleuarthci" || BTBLECONTROLLER_LIB = "blespihci" || BTBLECONTROLLER_LIB = "mfg")
     default n
 
 config BLE_USE_MAC2
@@ -69,7 +1718,7 @@ config NUTTX
     default n
 
 config FREERTOS_DISABLE
-    bool "Build without FreeRTOS"
+    bool "Build without FreeRTOS" if !((CHIP = "bl616" || CHIP = "bl618dg" || CHIP = "bl616cl") && BTBLECONTROLLER_LIB = "wlanif")
     default n
 
 config NXSPI_HCI
@@ -127,6 +1776,12 @@ config BLE_RES_DYNAMIC_CONF
 config EM_SIZE
     int
     default 64
+
+config EM_HEAP_DISABLE
+    bool "Disable EM heap"
+    default n
+    help
+      Disable the heap allocated from the event map.
 
 config CON_ACL
     int
@@ -191,15 +1846,6 @@ config BLUETOOTH
 
 comment "BR/EDR (Classic)"
 
-config BT_BREDR
-    bool "BR/EDR (Classic) support"
-    default n
-    help
-      Enable Bluetooth BR/EDR (Classic) support. Selecting this pulls in
-      the BR/EDR controller features and the classic Bluetooth profiles.
-      Note: the prebuilt controller library may force this option for
-      certain controller library variants.
-
 config BT_A2DP
     bool "A2DP"
     default y if BT_BREDR
@@ -255,13 +1901,11 @@ config BT_L2CAP_RX_FLUSH_TO
 # Controller features
 #
 # These symbols describe capabilities baked into the prebuilt Bluetooth
-# controller library (selected via the blecontroller/btblecontroller
-# component and PRIV_CONFIG_GEN_BLE) rather than something a host-side
+# controller library selected by BLECONTROLLER_LIB or BTBLECONTROLLER_LIB,
+# rather than something a host-side
 # project can freely turn on or off. They intentionally have no prompt so
 # they do not show up as user-editable entries in menuconfig; their
-# effective values come from the per-library controller presets in
-# ble_common_readonly.cmake (_check_conflict) or from the defaults below
-# when no preset overrides them.
+# effective values come from the selected controller library defaults above.
 
 config BT
     bool
@@ -392,8 +2036,21 @@ config BT_REMOTE_VERSION
 
 comment "Host stack"
 
+config BLE_STACK_DBG_PRINT
+    bool "Stack debug print"
+    default y
+    help
+      Enable BLE stack debug printing.
+
+config BT_GATT_CLIENT
+    bool "Bluetooth GATT client support"
+    default y
+    help
+      Enable GATT client procedures in the Bluetooth host stack, including
+      service discovery and characteristic read/write operations.
+
 # BT_CONN and BLE_TX_BUFF_DATA are fixed by the prebuilt controller library
-# (set via the per-library controller presets in ble_common_readonly.cmake).
+# (set via the per-library controller defaults above).
 # They intentionally have no prompt so they are not user-editable in
 # menuconfig.
 
@@ -432,36 +2089,11 @@ config BLE_USING_DYNAMIC_RAM
     help
       Set to 1 to place the BLE host stack in dynamically allocated RAM.
 
-config BT_ALLROLES
-    bool "All BLE roles"
-    default y
+config SIMPLE_MASTER
+    bool "Simple master"
+    default n
     help
-      Enable all BLE roles at once (central, observer, peripheral,
-      broadcaster). Disabling this allows selecting roles individually.
-
-config BT_CENTRAL
-    bool "Central role"
-    default y
-    help
-      Enable the BLE central role.
-
-config BT_OBSERVER
-    bool "Observer role"
-    default y
-    help
-      Enable the BLE observer role.
-
-config BT_PERIPHERAL
-    bool "Peripheral role"
-    default y
-    help
-      Enable the BLE peripheral role.
-
-config BT_BROADCASTER
-    bool "Broadcaster role"
-    default y
-    help
-      Enable the BLE broadcaster role.
+      Build a reduced host for simple central-only applications.
 
 config BT_SETTINGS
     bool "Settings-based persistent storage"
@@ -472,12 +2104,6 @@ config BT_SETTINGS
       Enable storing Bluetooth settings (bonds, CCC, etc.) through the
       settings subsystem. The SDK host uses the automatically initialized
       LittleFS key-value store on PSM.
-
-config BLE_TP_SERVER
-    bool "Throughput server"
-    default n
-    help
-      Enable the BLE throughput server.
 
 config BLE_MULTI_ADV
     bool "Multiple advertising sets"
@@ -503,12 +2129,6 @@ config BT_TP_CLI
     help
       Enable the BLE throughput client.
 
-config BLE_STACK_DBG_PRINT
-    bool "Stack debug print"
-    default y
-    help
-      Enable BLE stack debug printing.
-
 config BT_STACK_PTS
     bool "PTS test support"
     default n
@@ -533,24 +2153,6 @@ config BT_GEN_RANDOM_BY_SW
     default n
     help
       Let the BLE host generate random values in software.
-
-config DISABLE_BT_SMP
-    bool "Disable SMP"
-    default n
-    help
-      Disable the Security Manager Protocol.
-
-config DISABLE_BT_HOST_PRIVACY
-    bool "Disable host privacy"
-    default y
-    help
-      Disable BLE host privacy (RPA) support.
-
-config BT_GATT_CLIENT
-    bool "GATT client"
-    default y
-    help
-      Enable the GATT client.
 
 config BT_DATA_LEN_UPDATE
     bool "Data length update"
@@ -579,6 +2181,12 @@ config BT_GAP_PERIPHERAL_PREF_PARAMS
 
 comment "Test and debug"
 
+config BLE_TP_SERVER
+    bool "Throughput server"
+    default n
+    help
+      Enable the BLE throughput server.
+
 config BT_BREDR_PTS
     bool "BR/EDR PTS test"
     default n
@@ -591,44 +2199,6 @@ config BT_TL
     default n
     help
       Enable BT TL test mode (disables the BLE host).
-
-config BLE_PDS
-    bool "PDS power saving"
-    default n
-    help
-      Enable BLE power down sleep and disable the security engine.
-
-config EM_16K
-    bool "16K EM size"
-    default n
-    help
-      Use a 16K event map size.
-
-config EM_HEAP_DISABLE
-    bool "Disable EM heap"
-    default n
-    help
-      Disable the heap allocated from the event map.
-
-config HW_SEC_ENG_DISABLE
-    bool "Disable hardware security engine"
-    default y if BLE_PDS
-    default n
-    help
-      Disable the hardware security engine. Implicitly enabled by the
-      BLE PDS power saving mode.
-
-config SIMPLE_MASTER
-    bool "Simple master"
-    default n
-    help
-      Build a reduced host for simple central-only applications.
-
-config LP_HCIUART
-    bool "Low power HCI UART"
-    default n
-    help
-      Enable the low power HCI UART transport.
 
 config USE_XTAL32K
     bool "External 32K crystal"
@@ -756,10 +2326,8 @@ config BT_REMOTE_CONTROL
 comment "Bluetooth Mesh"
 
 config BT_MESH
-    bool "Bluetooth Mesh"
+    bool "Bluetooth Mesh" if BT_MESH_SUPPORTED
     default n
-    help
-      Enable the Bluetooth Mesh stack.
 
 config BLE_MESH_CERT_BASED_PROV
     bool "Certificate based provisioning"

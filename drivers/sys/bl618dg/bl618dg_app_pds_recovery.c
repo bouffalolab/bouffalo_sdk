@@ -72,35 +72,6 @@ static int is_flash_io(uint8_t pin, uint32_t sf_pin_select);
 
 static void ATTR_TCM_SECTION bl_lp_system_init(void)
 {
-#if defined(CPU_MODEL_A0)
-    uint32_t mxstatus = __get_MXSTATUS();
-    mxstatus |= (1 << 22);
-    mxstatus |= (1 << 15);
-    __set_MXSTATUS(mxstatus);
-
-    CLIC->CLICCFG =
-        (((CLIC->CLICINFO & CLIC_INFO_CLICINTCTLBITS_Msk) >> CLIC_INFO_CLICINTCTLBITS_Pos) << CLIC_CLICCFG_NLBIT_Pos);
-
-    for (int i = 0; i < IRQn_LAST; i++) {
-        CLIC->CLICINT[i].IE = 0;
-        CLIC->CLICINT[i].IP = 0;
-#ifdef CONFIG_IRQ_USE_VECTOR
-        CLIC->CLICINT[i].ATTR = 1;
-#else
-        CLIC->CLICINT[i].ATTR = 0;
-#endif
-    }
-
-#ifdef CONFIG_IRQ_USE_VECTOR
-    CLIC->CLICINT[MSOFT_IRQn].ATTR = 0x3;
-#else
-    CLIC->CLICINT[MSOFT_IRQn].ATTR = 0x2;
-#endif
-
-    uint32_t mexstatus = __get_MEXSTATUS();
-    mexstatus &= ~(0x3 << 16);
-    __set_MEXSTATUS(mexstatus);
-#else
     /* NMI causes map to 0xFFF, shared with mtvec */
     __RV_CSR_SET(CSR_MMISC_CTL, MMISC_CTL_NMI_CAUSE_FFF);
     /* Enable Branch Prediction Unit */
@@ -127,19 +98,13 @@ static void ATTR_TCM_SECTION bl_lp_system_init(void)
     ECLIC_SetShvIRQ(MSOFT_IRQn, 0);
     ECLIC_SetTrigIRQ(MSOFT_IRQn, 1);
 #endif
-#endif
 
     /* restore embedded-memory size selection captured before sleep */
     BL_WR_REG(GLB_BASE, GLB_SRAM_CFG3, pds_resume_sram_cfg3);
 
-#if defined(CPU_MODEL_A0)
-    bflb_l1c_dcache_enable();
-    bflb_l1c_icache_enable();
-#else
     /* N900: inline CSR write to avoid calling Flash-resident wrappers */
     __RV_CSR_SET(CSR_MCACHE_CTL, MCACHE_CTL_DC_EN);
     __RV_CSR_SET(CSR_MCACHE_CTL, MCACHE_CTL_IC_EN);
-#endif
 }
 
 static void ATTR_TCM_SECTION bl_lp_system_clock_init(void)
@@ -252,19 +217,11 @@ static uint8_t bl_lp_get_current_mcu_clk_sel(void)
 
     switch (BL_GET_REG_BITS_VAL(BL_RD_REG(PDS_BASE, PDS_CPU_CORE_CFG1), PDS_REG_PLL_SEL)) {
         case 0:
-#if defined(CPU_MODEL_A0)
-            return GLB_MCU_SYS_CLK_CPUPLL_DIV2;
-#else
             return GLB_MCU_SYS_CLK_CPUPLL_DIV1;
-#endif
         case 1:
             return GLB_MCU_SYS_CLK_CPUPLL_DIV3;
         case 2:
-#if defined(CPU_MODEL_A0)
-            return GLB_MCU_SYS_CLK_TOP_WIFIPLL_240M;
-#else
             return GLB_MCU_SYS_CLK_TOP_WIFIPLL_480M;
-#endif
         case 3:
         default:
             return GLB_MCU_SYS_CLK_TOP_WIFIPLL_320M;
@@ -471,10 +428,8 @@ int ATTR_TCM_SECTION bl_lp_pds_enter_with_restore(uint32_t pds_level, uint32_t s
 
     /* Clear consumed wakeup boot flags before normal execution. */
     BL_WR_REG(HBN_BASE, HBN_RSV0, 0);
-#if !defined(CPU_MODEL_A0)
     BL_WR_WORD(BL618DG_WRAM_BASE + 319 * 1024, 0);
     BL_WR_WORD(BL618DG_WRAM_BASE + 319 * 1024 + 4, 0);
-#endif
 
     bflb_irq_restore(irq_flag);
 

@@ -2021,9 +2021,13 @@ int mbedtls_ecp_mul_restartable( mbedtls_ecp_group *grp, mbedtls_ecp_point *R,
 {
     int ret;
 
-    bflb_sec_pka_mutex_take();
+    if (bflb_sec_pka_mutex_take() != 0) {
+        return MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED;
+    }
     ret = mbedtls_ecp_mul_restartable_wo_lock( grp, R, m, P, f_rng, p_rng, rs_ctx );
-    bflb_sec_pka_mutex_give();
+    if (bflb_sec_pka_mutex_give() != 0 && ret == 0) {
+        ret = MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED;
+    }
     return ret;
 }
 
@@ -2232,9 +2236,13 @@ int mbedtls_ecp_muladd_restartable(
 {
     int ret;
 
-    bflb_sec_pka_mutex_take();
+    if (bflb_sec_pka_mutex_take() != 0) {
+        return MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED;
+    }
     ret = mbedtls_ecp_muladd_restartable_impl( grp, R, m, P, n, Q );
-    bflb_sec_pka_mutex_give();
+    if (bflb_sec_pka_mutex_give() != 0 && ret == 0) {
+        ret = MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED;
+    }
     return ret;
 }
 

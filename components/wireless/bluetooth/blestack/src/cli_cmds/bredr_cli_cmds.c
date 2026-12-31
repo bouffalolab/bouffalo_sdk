@@ -17,6 +17,9 @@
 #include <l2cap_internal.h>
 #if defined(CONFIG_BT_A2DP)
 #include <a2dp.h>
+#include <a2dp-codec.h>
+#include <bt_errno.h>
+#include "a2dp_source_test_tone.h"
 #endif
 #if defined(CONFIG_BT_AVRCP)
 #include <avrcp.h>
@@ -107,7 +110,28 @@ struct spp_callback_t spp_conn_callbacks={
 };
 #endif
 #if defined(CONFIG_BT_A2DP)
-static bool stream_pause = false;
+static atomic_t stream_pause = ATOMIC_INIT(1);
+static void a2dp_sink_configured(struct bt_conn *conn,
+                                 const struct bt_a2dp_sink_config *config)
+{
+    (void)conn;
+    if (config->codec_id == BT_A2DP_CODEC_TYPE_AAC) {
+        BT_WARN("[A2DP] sink config local_seid=%u remote_seid=%u AAC %u Hz %u ch "
+                "object=0x%02x vbr=%u bitrate=%u bps",
+                config->local_seid, config->remote_seid, config->sample_rate_hz,
+                config->channels, config->codec.aac.object_type, config->codec.aac.vbr,
+                config->codec.aac.bitrate_bps);
+    } else if (config->codec_id == BT_A2DP_CODEC_TYPE_SBC) {
+        BT_WARN("[A2DP] sink config local_seid=%u remote_seid=%u SBC %u Hz %u ch "
+                "mode=0x%x blocks=%u subbands=%u allocation=%s bitpool=%u..%u",
+                config->local_seid, config->remote_seid, config->sample_rate_hz,
+                config->channels, config->codec.sbc.channel_mode, config->codec.sbc.block_length,
+                config->codec.sbc.subbands,
+                config->codec.sbc.allocation_method == A2DP_SBC_ALLOC_MTHD_SNR ? "SNR" : "Loudness",
+                config->codec.sbc.min_bitpool, config->codec.sbc.max_bitpool);
+    }
+}
+
 static void a2dp_chain(struct bt_conn *conn, uint8_t state);
 static void a2dp_stream(uint8_t state);
 
@@ -327,6 +351,7 @@ BT_AVDTP_CLI(set_conf_reject);
 
 #if defined(CONFIG_BT_A2DP)
 BT_A2DP_CLI(role);
+BT_A2DP_CLI(source_codec);
 BT_A2DP_CLI(connect);
 BT_A2DP_CLI(stats);
 #if defined(BFLB_BREDR_PATCH_A2DP_DISCOVERY_CALLBACK)
@@ -425,6 +450,7 @@ BT_CLI(rfcomm_test_mode);
 BT_HFP_CLI(connect);
 BT_HFP_CLI(hf_disconnect);
 BT_HFP_CLI(sco_connect);
+BT_HFP_CLI(sco_disconnect);
 BT_HFP_CLI(answer);
 BT_HFP_CLI(terminate_call);
 BT_HFP_CLI(outgoint_call);
@@ -496,6 +522,7 @@ BT_SPP_CLI(throughput_stop);
     #endif
     #if defined(CONFIG_BT_A2DP)
     SHELL_CMD_EXPORT_ALIAS(a2dp_role, a2dp_role, "a2dp_role [source|sink]");
+    SHELL_CMD_EXPORT_ALIAS(a2dp_source_codec, a2dp_source_codec, "a2dp_source_codec [auto|sbc]");
     SHELL_CMD_EXPORT_ALIAS(a2dp_connect,a2dp_connect,"");
     SHELL_CMD_EXPORT_ALIAS(a2dp_stats,a2dp_stats,a2dp_stats Parameter:[Null: print once; seconds: periodic dump; 0: stop]);
     #if defined(BFLB_BREDR_PATCH_A2DP_DISCOVERY_CALLBACK)
@@ -536,6 +563,7 @@ BT_SPP_CLI(throughput_stop);
     SHELL_CMD_EXPORT_ALIAS(hfp_connect,hfp_connect,"");
     SHELL_CMD_EXPORT_ALIAS(hfp_hf_disconnect,hfp_hf_disconnect,"");
     SHELL_CMD_EXPORT_ALIAS(hfp_sco_connect,hfp_sco_connect,"");
+    SHELL_CMD_EXPORT_ALIAS(hfp_sco_disconnect, hfp_sco_disconnect, "Disconnect the SCO link");
     SHELL_CMD_EXPORT_ALIAS(hfp_answer,hfp_answer,"");
     SHELL_CMD_EXPORT_ALIAS(hfp_terminate_call,hfp_terminate_call,"");
     SHELL_CMD_EXPORT_ALIAS(hfp_outgoint_call,hfp_outgoint_call,"");
@@ -604,6 +632,7 @@ const struct cli_command bredr_cmd_set[] STATIC_CLI_CMD_ATTRIBUTE = {
         
     #if defined(CONFIG_BT_A2DP)
     {"a2dp_role", "a2dp_role [source|sink]", a2dp_role},
+    {"a2dp_source_codec", "a2dp_source_codec [auto|sbc]", a2dp_source_codec},
     {"a2dp_connect", "", a2dp_connect},
     {"a2dp_stats", "", a2dp_stats},
     #if defined(BFLB_BREDR_PATCH_A2DP_DISCOVERY_CALLBACK)
@@ -639,6 +668,7 @@ const struct cli_command bredr_cmd_set[] STATIC_CLI_CMD_ATTRIBUTE = {
     {"hfp_connect", "", hfp_connect},
     {"hfp_diconnect","",hfp_hf_disconnect},
     {"sco_connect", "", hfp_sco_connect},
+    {"sco_disconnect", "", hfp_sco_disconnect},
     {"hfp_answer", "", hfp_answer},
     {"hfp_terminate_call", "", hfp_terminate_call},
     {"hfp_outgoing_call", "", hfp_outgoint_call},
@@ -715,7 +745,10 @@ BT_CLI(init)
 #endif
     bt_conn_cb_register(&conn_callbacks);
 #if defined(CONFIG_BT_A2DP)
+    /* Preserve the CLI default for locally initiated streams. */
+    bt_a2dp_source_prefer_aac(false);
     a2dp_cb_register(&a2dp_callbacks);
+    bt_a2dp_sink_register_config_cb(a2dp_sink_configured);
 #if defined(BFLB_BREDR_PATCH_A2DP_DISCOVERY_CALLBACK)
     bt_a2dp_discovery_cb_register(a2dp_discovery_probe_complete);
 #endif
@@ -1327,7 +1360,7 @@ static void a2dp_chain(struct bt_conn *conn, uint8_t state)
         printf("a2dp connected. \n");
     } else if (state == BT_A2DP_CHAIN_DISCONNECTED) {
         printf("a2dp disconnected. \n");
-        stream_pause = true;
+        atomic_set(&stream_pause, 1);
     }
 }
 
@@ -1337,13 +1370,13 @@ static void a2dp_stream(uint8_t state)
 
     if (state == BT_A2DP_STREAM_START) {
         printf("a2dp play. \n");
-        stream_pause = bt_dev.br.a2dp_role != BT_A2DP_SOURCE_ROLE;
+        atomic_set(&stream_pause, bt_dev.br.a2dp_role != BT_A2DP_SOURCE_ROLE);
 #if defined(CONFIG_BT_AVRCP)
         avrcp_schedule_playback_status(PLAY_STATUS_PLAYING);
 #endif
     } else if (state == BT_A2DP_STREAM_SUSPEND) {
         printf("a2dp stop. \n");
-        stream_pause = true;
+        atomic_set(&stream_pause, 1);
 #if defined(CONFIG_BT_AVRCP)
         avrcp_schedule_playback_status(PLAY_STATUS_PAUSED);
 #endif
@@ -1353,33 +1386,45 @@ static void a2dp_stream(uint8_t state)
 static bool media_task_create = false;
 static void media_thread(void *args)
 {
-   a2dp_source_test_tone_init();
+    const int32_t idle_delay = K_MSEC(20);
 
-   while (1) 
-   {
-        if(stream_pause == false)
-        {
-            int err;
-            err = bt_a2dp_send_media(a2dp_source_test_tone_pcm, sizeof(a2dp_source_test_tone_pcm));
-            if (err) 
-            {
-                printf("send media fail %d\r\n", err);
-            }
-            else 
-            {
-                vTaskDelay(1);
-            }
+    a2dp_source_test_tone_init();
+
+    while (1) {
+        if (atomic_get(&stream_pause)) {
+            k_sleep(idle_delay);
+            continue;
         }
-        else
-        {
-            vTaskDelay(3000);
+
+        int err;
+        switch (bt_a2dp_source_get_codec()) {
+        case BT_A2DP_CODEC_TYPE_AAC:
+            err = bt_a2dp_source_send_aac(a2dp_source_test_tone_latm,
+                                         sizeof(a2dp_source_test_tone_latm));
+            /* The Profile already advanced the sample clock for this frame. */
+            if (err == -ETIMEDOUT || err == -ENOMEM) {
+                continue;
+            }
+            break;
+        case BT_A2DP_CODEC_TYPE_SBC:
+            err = bt_a2dp_send_media(a2dp_source_test_tone_pcm,
+                                    sizeof(a2dp_source_test_tone_pcm));
+            break;
+        default:
+            k_sleep(idle_delay);
+            continue;
+        }
+
+        if (err) {
+            printf("send media fail %d\r\n", err);
+            k_sleep(idle_delay);
         }
     }
 }
 
 static void a2dp_start_cfm()
 {
-   stream_pause = false;
+   atomic_clear(&stream_pause);
 #if defined(CONFIG_BT_AVRCP)
    avrcp_schedule_playback_status(PLAY_STATUS_PLAYING);
 #endif
@@ -1401,7 +1446,7 @@ static void a2dp_start_cfm()
 
 static void a2dp_suspend_cfm(void)
 {
-    stream_pause = true;
+    atomic_set(&stream_pause, 1);
 #if defined(CONFIG_BT_AVRCP)
     avrcp_schedule_playback_status(PLAY_STATUS_PAUSED);
 #endif
@@ -1421,7 +1466,12 @@ BT_A2DP_CLI(role)
         return;
     }
 
-    int err = bt_a2dp_register(!strcmp(argv[1], "source") ? BT_A2DP_SOURCE : BT_A2DP_SINK);
+    int err;
+    if (!strcmp(argv[1], "source")) {
+        err = bt_a2dp_source_register_with_aac(A2DP_SOURCE_TEST_TONE_AAC_BITRATE);
+    } else {
+        err = bt_a2dp_register(BT_A2DP_SINK);
+    }
     printf("A2DP role %s: %d\n", argv[1], err);
 }
 
@@ -1442,13 +1492,44 @@ BT_A2DP_CLI(connect)
     }
 }
 
+BT_A2DP_CLI(source_codec)
+{
+    if (argc != 2 || (strcmp(argv[1], "auto") && strcmp(argv[1], "sbc"))) {
+        printf("Usage: a2dp_source_codec [auto|sbc]\n");
+        return;
+    }
+
+    bt_a2dp_source_prefer_aac(!strcmp(argv[1], "auto"));
+    printf("A2DP Source codec for next connection: %s\n", argv[1]);
+}
+
+static void print_sink_stats(const struct bt_a2dp_sink_stats *stats)
+{
+    printf("[A2DP] %s %s %u ms %u kbps | %u pkt",
+           stats->codec == BT_A2DP_CODEC_TYPE_AAC ? "AAC" : "SBC",
+           stats->streaming ? "streaming" : "stopped",
+           stats->duration_ms, stats->bitrate_kbps, stats->packets);
+    if (stats->packets) {
+        printf(" seq %u->%u", stats->first_sequence, stats->last_sequence);
+    }
+    printf(" | gap %u dup %u late %u invalid %u | frames %u reassembled %u dropped %u write_err %u\r\n",
+           stats->sequence_gaps, stats->duplicates, stats->out_of_order,
+           stats->invalid_packets, stats->frames, stats->reassembled_frames,
+           stats->dropped_frames, stats->write_errors);
+}
+
 BT_A2DP_CLI(stats)
 {
     char *end;
     unsigned long period;
 
     if (argc < 2) {
-        bt_a2dp_sink_stats_print();
+        struct bt_a2dp_sink_stats stats;
+        if (bt_a2dp_sink_get_stats(&stats) == 0) {
+            print_sink_stats(&stats);
+        } else {
+            printf("No A2DP sink stream yet.\n");
+        }
         return;
     }
 
@@ -1458,7 +1539,7 @@ BT_A2DP_CLI(stats)
         return;
     }
 
-    if (bt_a2dp_sink_stats_set_period((uint32_t)period) != 0) {
+    if (bt_a2dp_sink_set_stats_interval((uint32_t)period, period ? print_sink_stats : NULL) != 0) {
         printf("Failed to update A2DP stats period.\n");
     } else if (period) {
         printf("A2DP stats every %lus.\n", period);
@@ -2003,39 +2084,111 @@ BT_HFP_CLI(connect)
     }
 }
 
+static int hfp_sco_connect_acl(struct bt_conn *acl, const struct esco_para *params)
+{
+    struct bt_conn *sco = bt_conn_lookup_addr_sco(&acl->br.dst);
+    if (sco) {
+        bt_conn_unref(sco);
+        return -EALREADY;
+    }
+
+#if defined(CONFIG_BT_HFP_SCO_TEST) && defined(CONFIG_BT_A2DP)
+    if (bt_dev.br.a2dp_role == BT_A2DP_SOURCE_ROLE && !atomic_get(&stream_pause)) {
+        int err = bt_stream_suspend(acl);
+        if (err) {
+            return err;
+        }
+
+        int64_t deadline = k_uptime_get() + K_SECONDS(1);
+        while (acl->state == BT_CONN_CONNECTED && !atomic_get(&stream_pause)) {
+            if (k_uptime_get() >= deadline) {
+                return -ETIMEDOUT;
+            }
+            k_sleep(K_MSEC(10));
+        }
+    }
+#endif
+    if (acl->state != BT_CONN_CONNECTED) {
+        return -ENOTCONN;
+    }
+
+    sco = bt_conn_create_sco(&acl->br.dst, params);
+    if (!sco) {
+        return -EIO;
+    }
+
+    /* The host returns a borrowed pointer if an incoming SCO won the race. */
+    if (sco->role == BT_HCI_ROLE_MASTER) {
+        bt_conn_unref(sco);
+    }
+    return 0;
+}
+
 BT_HFP_CLI(sco_connect)
 {
-    struct bt_conn *conn = NULL;
-    uint8_t sco_type;
+    const struct esco_para *params[] = {
+        ESCO_PARAM_S1, ESCO_PARAM_S2, ESCO_PARAM_S3, ESCO_PARAM_S4, SCO_PARAM_D0, SCO_PARAM_D1,
+    };
+    uint8_t sco_type = 0;
 
-    if(!default_conn){
+    if (argc != 2) {
+        printf("Usage: hfp_sco_connect <1-6>\n");
+        return;
+    }
+    get_uint8_from_string(&argv[1], &sco_type);
+    if (sco_type < 1 || sco_type > ARRAY_SIZE(params)) {
+        printf("Invalid SCO type %u\n", sco_type);
+        return;
+    }
+
+    unsigned int key = irq_lock();
+    struct bt_conn *acl = default_conn;
+    if (!acl || acl->state != BT_CONN_CONNECTED) {
+        irq_unlock(key);
+        printf("Not connected.\n");
+        return;
+    }
+    bt_conn_ref(acl);
+    irq_unlock(key);
+
+    int err = hfp_sco_connect_acl(acl, params[sco_type - 1]);
+    bt_conn_unref(acl);
+    if (!err) {
+        printf("sco connect success.\n");
+    } else if (err == -EALREADY) {
+        printf("SCO link already exists.\n");
+    } else {
+        printf("sco connect fail: %d\n", err);
+    }
+}
+
+BT_HFP_CLI(sco_disconnect)
+{
+    unsigned int key = irq_lock();
+    struct bt_conn *acl = default_conn;
+    if (!acl || acl->state != BT_CONN_CONNECTED) {
+        irq_unlock(key);
         printf("Not connected.\n");
         return;
     }
 
-    get_uint8_from_string(&argv[1], &sco_type);
+    bt_addr_t peer;
+    bt_addr_copy(&peer, &acl->br.dst);
+    irq_unlock(key);
 
-    if(sco_type == 1){
-        conn = bt_conn_create_sco(&default_conn->br.dst,ESCO_PARAM_S1);
-    }else if(sco_type == 2){
-        conn = bt_conn_create_sco(&default_conn->br.dst,ESCO_PARAM_S2);
-    }else if(sco_type == 3){
-        conn = bt_conn_create_sco(&default_conn->br.dst,ESCO_PARAM_S3);
-    }else if(sco_type == 4){
-        conn = bt_conn_create_sco(&default_conn->br.dst,ESCO_PARAM_S4);
-    }else if(sco_type == 5){
-        conn = bt_conn_create_sco(&default_conn->br.dst,SCO_PARAM_D0);
-    }else if(sco_type == 6){
-        conn = bt_conn_create_sco(&default_conn->br.dst,SCO_PARAM_D1);
-    }else{
-        printf("Invaild type %d\r\n",sco_type);
+    struct bt_conn *sco = bt_conn_lookup_addr_sco(&peer);
+    if (!sco) {
+        printf("No SCO link.\n");
+        return;
     }
 
-    if (!conn) {
-        printf("sco connect fail.\n");
-    } else {
-        printf("sco connect success.\n");
+    int err = -ENOTCONN;
+    if (sco->state == BT_CONN_CONNECTED || sco->state == BT_CONN_DISCONNECT) {
+        /* Disconnect by SCO handle so the ACL stays up. */
+        err = bt_conn_disconnect(sco, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
     }
+    bt_conn_unref(sco);
+    printf("SCO disconnect: %d\n", err);
 }
 
 BT_HFP_CLI(answer)

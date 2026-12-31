@@ -398,7 +398,13 @@ static void hostapd_ext_capab_byte(struct hostapd_data *hapd, u8 *pos, int idx)
 			*pos |= 0x01; /* Bit 48 - UTF-8 SSID */
 		break;
 	case 7: /* Bits 56-63 */
-		break;
+#if defined(CONFIG_DRIVER_MACSW) && defined(CONFIG_IEEE80211AC)
+        /* Advertise OMN reception for a 5 GHz VHT AP or P2P GO. */
+        if (hapd->iconf->ieee80211ac && !hapd->conf->disable_11ac && hapd->iface->freq >= 5000 &&
+            hapd->iface->freq < 5900)
+            *pos |= BIT(WLAN_EXT_CAPAB_OPMODE_NOTIF % 8);
+#endif
+        break;
 	case 8: /* Bits 64-71 */
 		if (hapd->conf->ftm_responder)
 			*pos |= 0x40; /* Bit 70 - FTM responder */

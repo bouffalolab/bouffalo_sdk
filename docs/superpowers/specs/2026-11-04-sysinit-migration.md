@@ -80,7 +80,7 @@
 | SCHED (`55`) | FIRST (`00`) | 分隔符：创建续跑任务并启动调度器；其后的记录在续跑任务里执行 |
 | EVENTS (`58`) | FIRST (`00`) | 所选 WiFi 后端的 async_event 初始化（WiFi4/FHOST 平台同时注册 `EV_WIFI` 系统 filter 维护固件/manager 就绪标志），先于 WIRELESS |
 | WIRELESS (`70`) | 按组件声明 | 应用入口前同步完成 RF、WiFi 后端初始化，并等待 firmware/manager 就绪（`_SYS` 事件） |
-| NET (`80`) | LAST (`ff`) | 预留 TCP/IP 交接阶段，当前无注册记录（面向应用的兼容事件已移到 `APP/LAST`） |
+| NET (`80`) | FIRST (`00`) | 无 Wi-Fi 时由 EMAC 启动组件初始化 lwIP（Wi-Fi 后端在 `WIRELESS` 初始化 lwIP） |
 | APP (`90`) | MIDDLE (`80`) | FreeRTOS 集成注册的记录 `app_main`：进入应用 `main()`，此时 WiFi/网络已就绪 |
 | APP (`90`) | LAST (`ff`) | 三个后端的 `wifi_app_events`：`main()` 返回后发布面向应用的 `CODE_WIFI_ON_INIT_DONE`/`CODE_WIFI_ON_MGMR_DONE` 兼容事件 |
 
@@ -172,15 +172,17 @@ SDK 自动模式使用公共 `board_early`（LOWEST/FIRST）和 `board_late`（D
 
 ## RF 冷启动
 
-在既有 `RFPARAM_SUPPORT_CHIPS` 范围（BL602、BL616、BL616CL、BL618DG）内，启用 `CONFIG_RF` 且没有其他 WiFi 后端负责 RF 初始化时（即未启用 WiFi4、FHOST、WLAN），由 RF 驱动在 WIRELESS/FIRST 通过内部入口执行一次 RF 初始化，失败直接 crash；存在调度器分隔符时该记录在续跑任务上下文执行。BL702 / BL702L 沿用各自原有 PHY 驱动路径，不假设它们编译 rfparam 组件。保留既有 `CFG_DBG_RUN_ON_FPGA` 跳过真实 RF 初始化的条件。
+启用 `CONFIG_RF` 和 SYSINIT 后，BL616、BL616CL、BL618DG 上的 FHOST、WL80211 和仅 RF 工程共用 RF 驱动的 `rfparam` 冷启动记录。WiFi4 和专用 WLAN 固件各自负责初始化，`CFG_DBG_RUN_ON_FPGA` 跳过真实 RF 初始化。BL702 / BL702L 沿用各自的 PHY 驱动路径。
 
-WL80211 不再在自己的启动任务里初始化 RF，该配置同样落在上面的驱动冷启动注册中：`wl80211` 的 `wifi_start` 只负责自身事件通知、任务创建和后端初始化。WiFi4 和 FHOST 继续由各自的 SDK 启动任务拥有 RF 初始化（DG `COEX + FHOST` 还需等待共存模块），专用 WLAN 继续由固件平台拥有；三者与驱动冷启动注册互斥，不叠加。应用中的普通冷启动和运行时 `rfparam_init()` 调用由空兼容入口吸收，需要真实运行时 RF 重配的场景使用板级 RF 接口。MFG 关闭 SYSINIT 后不执行此 RF 冷启动注册。
+`WIRELESS/FIRST` 中的记录按名称排序。FHOST 先执行 `board_rf_prepare`，在 BL616 上恢复 EM 配置，在启用共存的 BL618DG 上准备板级 RF 路径。随后执行 `rfparam` 和 `wifi_start`。WL80211 只执行后两项。
 
-公开的 `rfparam_init()` 在 `CONFIG_SYSINIT=y` 时是空兼容入口：不执行初始化，每次调用打印弃用提示并返回成功，使恢复版应用源码中的旧调用不再造成第二次 RF 初始化。真实初始化改为 SDK 内部入口 `_rfparam_init()`（声明在 `drivers/rfparam/Inc/rfparam_adapter_internal.h`，不放入公开头文件），由 RF 驱动的 `WIRELESS/FIRST` 注册、WiFi4/FHOST 启动任务和板级运行时 RF 配置调用；应用和组件不得直接调用该内部入口。`CONFIG_SYSINIT=n` 的 MFG、LPFW、Boot2 等自启动固件调用公开入口时仍执行真实初始化。需要运行时 RF 重配的场景使用板级 RF 接口（`board_rf_ctl()`、DG 的 `board_rf_*()`），不再依赖 `rfparam_init()`。
+如果板级准备已成功调用 `_rfparam_init()`，`rfparam` 会跳过重复冷启动。否则它调用 `_rfparam_init()`，失败时中止启动。该检查只作用于 SYSINIT 冷启动，切换天线路径后仍可由板级代码显式重新初始化 RF。
+
+公开的 `rfparam_init()` 在 `CONFIG_SYSINIT=y` 时是空兼容入口：不执行初始化，每次调用打印弃用提示并返回成功，使恢复版应用源码中的旧调用不再造成第二次 RF 初始化。真实初始化改为 SDK 内部入口 `_rfparam_init()`（声明在 `drivers/rfparam/Inc/rfparam_adapter_internal.h`，不放入公开头文件），由 RF 驱动的 `WIRELESS/FIRST` 注册、WiFi4 启动任务和板级 RF 配置调用；应用和组件不得直接调用该内部入口。`CONFIG_SYSINIT=n` 的 MFG、LPFW、Boot2 等自启动固件调用公开入口时仍执行真实初始化。需要运行时 RF 重配的场景使用板级 RF 接口（`board_rf_ctl()`、DG 的 `board_rf_*()`），不再依赖 `rfparam_init()`。
 
 ## WiFi
 
-WiFi 的 SYSINIT 放在各后端已有的 SDK 平台适配源中：WiFi4 使用 `wifi4/wifi4_adapter/bflb_adapter/plat_bouffalo_sdk.c`，FHOST 使用 `wifi6/macsw_os_adapter/src/platform_bouffalo_sdk.c`，WL80211 使用 `wl80211/wl80211_platform.c`。各组件定义私有启动任务、私有注册回调及紧邻的 `SYSINIT(wifi_start, ...)`，按既有互斥后端配置编译；不再添加公共 `components/wireless/wifi_sysinit.c` 或单独的 `wifi_startup` 库。FHOST 注册位于 SDK 适配层，不要求独立构建或预编译的 FHOST 库包含 SDK 注册项。异步事件、lwIP、固件、后端和 manager 都由对应 SDK 组件拥有，工程不复制通用启动流程；RF 冷启动由 RF 驱动拥有（见上节），WiFi4 和 FHOST 的启动任务仍负责本后端的 RF 初始化，WL80211 的启动任务不再处理 RF。没有新增 WiFi 初始化开关。仅打开 `WIFI6` 时默认选择 FHOST 和 `default` MAC 软件配置，选择 WL80211 时不默认选择 FHOST；已有显式后端配置保持有效。WiFi4 与主机后端选择 FreeRTOS、lwIP、RF 基础依赖，公共 CMake 保留后端互斥与基础依赖检查。
+WiFi 的 SYSINIT 放在各后端已有的 SDK 平台适配源中：WiFi4 使用 `wifi4/wifi4_adapter/bflb_adapter/plat_bouffalo_sdk.c`，FHOST 使用 `wifi6/macsw_os_adapter/src/platform_bouffalo_sdk.c`，WL80211 使用 `wl80211/wl80211_platform.c`。各组件定义私有启动任务、私有注册回调及紧邻的 `SYSINIT(wifi_start, ...)`，按既有互斥后端配置编译；不再添加公共 `components/wireless/wifi_sysinit.c` 或单独的 `wifi_startup` 库。FHOST 注册位于 SDK 适配层，不要求独立构建或预编译的 FHOST 库包含 SDK 注册项。异步事件、lwIP、固件、后端和 manager 都由对应 SDK 组件拥有，工程不复制通用启动流程；FHOST 和 WL80211 共用 RF 驱动的冷启动记录，WiFi4 仍由自己的启动任务初始化 RF。没有新增 WiFi 初始化开关。仅打开 `WIFI6` 时默认选择 FHOST 和 `default` MAC 软件配置，选择 WL80211 时不默认选择 FHOST；已有显式后端配置保持有效。WiFi4 与主机后端选择 FreeRTOS、lwIP、RF 基础依赖，公共 CMake 保留后端互斥与基础依赖检查。
 
 SDK 的 `EVENTS/FIRST` 记录在调度器分隔符之后的续跑任务里初始化异步事件通知并注册系统 filter；`WIRELESS/FIRST` 记录在应用 `main()` 之前同步完成后端初始化：启动 Wi-Fi 固件任务、`_tcpip_init()`（SDK 私有真实初始化）、RF、firmware 和 manager，并等待 firmware `INIT_DONE_SYS` 与 manager `MGMR_DONE_SYS`。因此 `main()` 运行时 WiFi 已就绪，应用可直接使用网络/WiFi API，SDK 内部不再依赖应用可见的普通事件，也不再通过 idle 优先级和 `vTaskPrioritySet()` 提升来安排启动顺序（最终实现改为续跑任务临时降优先级窗口，见本文件末尾 WL80211 段）。后端在 `APP/LAST` 记录（`main()` 返回后）显式发布一次普通 `CODE_WIFI_ON_INIT_DONE`/`CODE_WIFI_ON_MGMR_DONE` 供未迁移的旧应用使用；旧应用在 `main()` 中订阅事件或调用 `tcpip_init()` 的模式属于后续 examples 清理范围；`_tcpip_init()` 只由 SDK 后端记录调用，公开 `tcpip_init()` 是带 `deprecated` 属性的兼容入口。RF 初始化及可能阻塞的操作都在续跑任务的任务上下文；WL80211 的 RF 冷启动由 rfparam 的 `WIRELESS/FIRST` 记录先执行。SYSINIT 使用各后端的内部启动入口，公开旧入口保留原签名但不再创建第二组任务。各后端顺序为：
 
@@ -190,7 +192,7 @@ SDK 的 `EVENTS/FIRST` 记录在调度器分隔符之后的续跑任务里初始
 
 三个后端的面向应用兼容事件记录 `wifi_app_events` 统一位于 `SI_SUB_APP/LAST`：在 APP `main()` 返回后、以临时降低的续跑任务优先级发布 `CODE_WIFI_ON_INIT_DONE`/`CODE_WIFI_ON_MGMR_DONE`，让应用任务先运行。
 
-`INIT_DONE` 系统 filter 只发布状态，manager 初始化在启动任务内执行，避免在暂停调度的 async 事件回调中阻塞。SDK 不提供 `wifi_startup_is_ready()`/`wifi_startup_wait_ready()` 阻塞等待接口：`EVENTS` 记录在 `main()` 之前初始化 async_event，应用在 `main()` 中订阅事件，通过真实的 `INIT_DONE`/`MGMR_DONE` 事件决定何时使用后端；不得在分隔符之前的回调、ISR 或暂停调度的事件处理中等待。应用事件处理器直接在 `main()` 中注册；存在分隔符时 `main()` 由 `APP` 记录在 `EVENTS` 和 `WIRELESS` 之后执行，WiFi 启动任务已在 `WIRELESS` 中创建完成，但面向应用的一次性 `INIT_DONE`/`MGMR_DONE` 兼容事件在 `main()` 返回后的 `APP/LAST` 才发布，因此订阅顺序不变。原 WFA 示例在 Wi-Fi 启动任务里调用 `wifi_mgmr_set_ht40_enable(1)` 的“固件前策略”不能在 `main()` 中执行（此时 Wi-Fi 已启动），改由 FHOST 的 `WIRELESS` 记录按 WFA 工程的构建配置 `CONFIG_WIFI6_HT40_ENABLE` 在 firmware/manager 启动前应用，应用源码不再设置。该符号定义在 WFA 工程自己的 Kconfig（`examples/wifi/wfa/Kconfig`、`examples/wifi/wfa_dualcore/wfa_np/Kconfig`）中，BL616 默认 `y`，可在该工程的 defconfig 或 menuconfig 中按需配置。
+`INIT_DONE` 系统 filter 只发布状态，manager 初始化在启动任务内执行，避免在暂停调度的 async 事件回调中阻塞。SDK 不提供 `wifi_startup_is_ready()`/`wifi_startup_wait_ready()` 阻塞等待接口：`EVENTS` 记录在 `main()` 之前初始化 async_event，应用在 `main()` 中订阅事件，通过真实的 `INIT_DONE`/`MGMR_DONE` 事件决定何时使用后端；不得在分隔符之前的回调、ISR 或暂停调度的事件处理中等待。应用事件处理器直接在 `main()` 中注册；存在分隔符时 `main()` 由 `APP` 记录在 `EVENTS` 和 `WIRELESS` 之后执行，WiFi 启动任务已在 `WIRELESS` 中创建完成，但面向应用的一次性 `INIT_DONE`/`MGMR_DONE` 兼容事件在 `main()` 返回后的 `APP/LAST` 才发布，因此订阅顺序不变。FHOST 在启动时读取由 Kconfig 带宽档位生成的各协议上限。
 
 WiFi4、FHOST 和 WL80211 的旧 `wifi_task_create()`、`fhost_init()`、`wifi_mgmr_init()`、`wifi_mgmr_task_start()`、`wl80211_init()` 等公开入口继续提供原签名，调用时直接输出弃用提示并返回兼容结果，不重复创建任务、重置 host 或重发初始化事件；WL80211 的 `EV_WIFI` 使用稳定的 `wifi_mgmr_sta_connect` 地址作为事件目录 tag，不再依赖 `wifi_mgmr_init`（该兼容入口会在 Bouffalo SDK v3 删除）。TCP/IP 的真实初始化收口到 SDK 私有的 `_tcpip_init()`；公开 `tcpip_init()` 变为带 `deprecated` 属性（含 SDK v3 删除提示）的兼容入口：打印提示后，若 TCP/IP 尚未初始化则执行真实初始化，已初始化则不再重复初始化并保留旧回调语义。动态挂载和连接/配网接口仍是可被业务使用的运行时 API，不做全局空化；RF 的固定初始化已收口到 SYSINIT 和 `_rfparam_init()`，公开 `rfparam_init()` 是空兼容入口，运行时 RF 重配使用板级 RF 接口；独立工程的 TCP/IP、RF 重配和媒体挂载继续由原入口负责。
 
@@ -544,22 +546,21 @@ AT v2.0 适配层不再直接调用 SDK 拥有的 WiFi 启动入口：`at_core/v
 
 | API | 前置检查 | 初始化期消费点 |
 |---|---|---|
-| `wifi_mgmr_set_ht40_enable()` | `if (!check_wifi_ready())`，打印 `configuration takes effect only before WifiMgmr init` | 静态 `ht40_enable`（`fhost_config.c`）由 `fhost_cntrl_start()` 的 `fhost_config_prepare(..., true)` 读取 |
-| `wifi_mgmr_set_dcm_enable()` | `if (value > 1 \|\| wifiMgmr.ready)` | 静态 `dcm_enable`，同一初始化路径 |
 | `wifi_mgmr_mac_set()` | 本次补加 `if (wifiMgmr.ready)` 守卫 | `wlan_sta/ap.mac` 由 `fhost_cntrl_start()` 的 `wifi_mgmr_sta_mac_get()`/`wifi_mgmr_ap_mac_get()` 读取 |
 | `wifi_mgmr_sta_set_mac()` | 本次补加同上守卫 | 同上 |
 | `wifi_mgmr_ap_set_mac()` | 本次补加同上守卫 | 同上 |
 
-内部等价接口 `fhost_set_ht40_mode_enable()`、`fhost_set_dcm_enable()`（`fhost_config.h`）同样只能在初始化前调用，应用不应直接使用。注意 `wifi_mgmr_set_ldpc_rx_enable()` 的头文件原本误写为“before the initiation of the WiFi task”，实际实现要求 `check_wifi_ready() == 0`（已初始化）且 STA 断开/AP 关闭，是运行时 API；本次已修正注释。
+注意 `wifi_mgmr_set_ldpc_rx_enable()` 的头文件原本误写为“before the initiation of the WiFi task”，实际实现要求 `check_wifi_ready() == 0`（已初始化）且 STA 断开/AP 关闭，是运行时 API；本次已修正注释。
 
-应用调用审计（仓库 examples/bsp/components 及子模块，HEAD 与工作区）：除 SDK 自己在 `WIRELESS/FIRST` 记录内的合法调用（`platform_bouffalo_sdk.c` 的 `wifi_startup_before_firmware_config()`，位于 `_wifi_task_create()`/`_fhost_init()` 之前）外，只有 WFA 工程存在非法调用：`examples/wifi/wfa/main.c` 与 `examples/wifi/wfa_dualcore/wfa_np/main.c` 的旧 `wifi_start_firmware_task()` 中调用 `wifi_mgmr_set_ht40_enable(1)`。SYSINIT 下 `wifiMgmr.ready == 1`，该调用只打印错误并返回 -1，HT40 实际不生效；两处调用已删除。`wifi_mgmr_set_dcm_enable()` 与三个 MAC setter 在示例、组件和 BSP 中均无调用方。
+标准 SYSINIT 工程在 Kconfig 的 **Wi-Fi capabilities** 中选择
+**Wi-Fi bandwidth profile**。BL616 可选 20 MHz、40 MHz；BL618DG 可选
+20 MHz、40 MHz、5 GHz 80 MHz。BL616CL 固定 20 MHz。WFA 档由内部认证工程开放。
+FHOST 在启动时将档位展开为各频段的 HT、VHT、HE 上限并传给 MACSW。
+HE MCS 上限可独立配置。旧的 `wifi_mgmr_set_ht40_enable()` 和
+`wifi_mgmr_set_dcm_enable()` 已移除。默认 DCM 关闭。
 
-HT40 的合法迁移路径：WFA 工程自己的 Kconfig（`examples/wifi/wfa/Kconfig`、`examples/wifi/wfa_dualcore/wfa_np/Kconfig`）定义 `CONFIG_WIFI6_HT40_ENABLE`（BL616 默认 `y`，可在该工程 defconfig/menuconfig 中配置），FHOST 的 `WIRELESS` 记录在 RF 初始化后、firmware/manager 启动前调用 `wifi_mgmr_set_ht40_enable(1)`；`wifi_mgmr_ext.h` 注明应用不再在启动阶段调用该 API。
-
-验证（构建 + 对象检查，未烧录、未上板）：
-- WFA BL616：`autoconfig.h` 含 `CONFIG_WIFI6_HT40_ENABLE 1`，`platform_bouffalo_sdk.c` 目标文件引用 `wifi_mgmr_set_ht40_enable(1)`，ELF 含 `HT40 default: enabled` 日志；应用 `main.c` 不再引用该 API。
-- BL618DG FHOST+COEX 构建通过，配置无该符号、平台对象无 HT40 引用（DG 内置 40 MHz 默认不受影响）。
-- 三个 MAC setter 补加守卫后 FHOST 库与示例重编译通过；仓库内不存在初始化后仍调用它们的代码。
+BL616 和 BL618DG 的 WFA 工程默认选择 WFA 档。2.4 GHz 使用 HT40/HE20，
+BL618DG 的 5 GHz 使用 HT40/VHT20/HE20。
 
 ### 调度器分隔符与续跑任务（当前）
 

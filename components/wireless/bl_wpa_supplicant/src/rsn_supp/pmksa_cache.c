@@ -21,11 +21,21 @@ static const int pmksa_cache_max_entries = 10;
 static const int dot11RSNAConfigPMKLifetime = 8640000; // 100 days = 3600 x 24 x 100 Seconds
 static const int dot11RSNAConfigPMKReauthThreshold = 70;
 
+#define PMKSA_CACHE_REARM_MAX_SEC 3600
+
+static int64_t pmksa_cache_now_sec(void)
+{
+    struct os_reltime now = {0, 0};
+
+    os_get_reltime(&now);
+    return (int64_t)now.sec;
+}
+
 struct rsn_pmksa_cache {
     struct rsn_pmksa_cache_entry *pmksa; /* PMKSA cache */
     int pmksa_count; /* number of entries in PMKSA cache */
     struct wpa_sm *sm; /* TODO: get rid of this reference(?) */
-    esp_timer_handle_t cache_timeout_timer;
+    bl_wifi_timer_t cache_timeout_timer;
 
     void (*free_cb)(struct rsn_pmksa_cache_entry *entry, void *ctx,
             enum pmksa_free_reason reason);
@@ -55,7 +65,10 @@ static void pmksa_cache_free_entry(struct rsn_pmksa_cache *pmksa,
 static void pmksa_cache_expire(void *eloop_ctx)
 {
     struct rsn_pmksa_cache *pmksa = eloop_ctx;
-    int64_t now_sec = esp_timer_get_time() / 1e6;
+    int64_t now_sec = pmksa_cache_now_sec();
+
+    if (pmksa == NULL)
+        return;
 
     while (pmksa->pmksa && pmksa->pmksa->expiration <= now_sec) {
         struct rsn_pmksa_cache_entry *entry = pmksa->pmksa;
@@ -71,16 +84,18 @@ static void pmksa_cache_expire(void *eloop_ctx)
 static void pmksa_cache_set_expiration(struct rsn_pmksa_cache *pmksa)
 {
     int sec;
-    int64_t now_sec = esp_timer_get_time() / 1e6;
+    int64_t now_sec = pmksa_cache_now_sec();
 
-    esp_timer_stop(pmksa->cache_timeout_timer);
+    bl_wifi_timer_stop(&pmksa->cache_timeout_timer);
     if (pmksa->pmksa == NULL)
         return;
     sec = pmksa->pmksa->expiration - now_sec;
     if (sec < 0)
         sec = 0;
+    if (sec > PMKSA_CACHE_REARM_MAX_SEC)
+        sec = PMKSA_CACHE_REARM_MAX_SEC;
 
-    esp_timer_start_once(pmksa->cache_timeout_timer, (sec + 1) * 1e6);
+    bl_wifi_timer_start(&pmksa->cache_timeout_timer, (sec + 1) * 1000);
 }
 
 /**
@@ -107,7 +122,7 @@ pmksa_cache_add(struct rsn_pmksa_cache *pmksa, const u8 *pmk, size_t pmk_len,
         const u8 *aa, const u8 *spa, void *network_ctx, int akmp)
 {
     struct rsn_pmksa_cache_entry *entry, *pos, *prev;
-    int64_t now_sec = esp_timer_get_time() / 1e6;
+    int64_t now_sec = pmksa_cache_now_sec();
 
     if (pmk_len > PMK_LEN)
         return NULL;
@@ -282,8 +297,7 @@ void pmksa_cache_deinit(struct rsn_pmksa_cache *pmksa)
         os_free(prev);
     }
     pmksa_cache_set_expiration(pmksa);
-    esp_timer_stop(pmksa->cache_timeout_timer);
-    esp_timer_delete(pmksa->cache_timeout_timer);
+    bl_wifi_timer_stop(&pmksa->cache_timeout_timer);
     os_free(pmksa);
 }
 
@@ -455,7 +469,7 @@ int pmksa_cache_list(struct rsn_pmksa_cache *pmksa, char *buf, size_t len)
     int i, ret;
     char *pos = buf;
     struct rsn_pmksa_cache_entry *entry;
-    int64_t now_sec = esp_timer_get_time() / 1e6;
+    int64_t now_sec = pmksa_cache_now_sec();
     ret = os_snprintf(pos, buf + len - pos,
             "Index / AA / PMKID / expiration (in seconds) / "
             "opportunistic\n");
@@ -507,13 +521,8 @@ pmksa_cache_init(void (*free_cb)(struct rsn_pmksa_cache_entry *entry,
         pmksa->pmksa_count = 0;
         pmksa->pmksa = NULL;
 
-        esp_timer_create_args_t pmksa_cache_timeout_timer_create = {
-            .callback = &pmksa_cache_expire,
-            .arg = pmksa,
-            .dispatch_method = ESP_TIMER_TASK,
-            .name = "pmksa_timeout_timer"
-        };
-        esp_timer_create(&pmksa_cache_timeout_timer_create, &(pmksa->cache_timeout_timer));
+        bl_wifi_timer_setfn(&pmksa->cache_timeout_timer, pmksa_cache_expire,
+                pmksa);
     }
 
     return pmksa;

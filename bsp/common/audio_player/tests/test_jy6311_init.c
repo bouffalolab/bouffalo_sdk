@@ -16,6 +16,8 @@ static unsigned fail_at;
 static unsigned failures;
 static bool fail_all;
 
+#define DISABLED_AUDIO_PADS (LRCK_PAD_DIS_Msk | SDIN_PAD_DIS_Msk | SDOUT_PAD_DIS_Msk)
+
 int bflb_i2c_transfer(struct bflb_device_s *device, struct bflb_i2c_msg_s *messages, int count)
 {
     assert(device == &i2c && messages != NULL && count == 2);
@@ -79,7 +81,7 @@ static void check_modes(void)
         for (audio_codec_work_mode_t mode = AUDIO_CODEC_WORK_MODE_CODEC; mode <= AUDIO_CODEC_WORK_MODE_PLAYBACK;
              ++mode) {
             reset_bus();
-            registers[address][I2S_PAD_CTRL] = SDIN_PAD_DIS_Msk;
+            registers[address][I2S_PAD_CTRL] = DISABLED_AUDIO_PADS | MCLK_PAD_DIS_Msk;
             audio_codec_dev_t device = { .i2c = &i2c, .i2c_addr = address };
             audio_codec_cfg_t config = {
                 .sample_rate_hz = 16000,
@@ -92,15 +94,17 @@ static void check_modes(void)
             };
             assert(audio_codec_jy6311_driver.init(&device, &config) == 0);
             assert(writes[address] != 0 && writes[address ^ 1U] == 0);
+            uint8_t pad = registers[address][I2S_PAD_CTRL];
+            assert((pad & (DMICDAT_PAD_DIS_Msk | MCLK_PAD_DIS_Msk | LRCK_PAD_DIS_Msk)) ==
+                   (DMICDAT_PAD_DIS_Msk | MCLK_PAD_DIS_Msk));
+            assert(((pad & SDIN_PAD_DIS_Msk) == 0) == config.enable_dac);
+            assert(((pad & SDOUT_PAD_DIS_Msk) == 0) == config.enable_adc);
             if (config.enable_adc) {
                 assert((registers[address][MODCLK_EN] & ADC_MODULE_CLK_ALL_EN_Msk) == ADC_MODULE_CLK_ALL_EN_Msk);
                 assert(registers[address][PWR_CTRL2] & POWER_MICBIAS_EN_Msk);
             }
             if (config.enable_dac) {
                 assert((registers[address][MODCLK_EN] & DAC_MODULE_CLK_ALL_EN_Msk) == DAC_MODULE_CLK_ALL_EN_Msk);
-                assert((registers[address][I2S_PAD_CTRL] & SDIN_PAD_DIS_Msk) == 0);
-            } else {
-                assert(registers[address][I2S_PAD_CTRL] & SDIN_PAD_DIS_Msk);
             }
         }
     }
@@ -119,10 +123,12 @@ static void check_failures_and_restore(void)
         .enable_dac = true,
     };
     const audio_codec_driver_t *driver = &audio_codec_jy6311_driver;
+    registers[device.i2c_addr][I2S_PAD_CTRL] = DISABLED_AUDIO_PADS;
     assert(driver->init(&device, &config) == 0);
     unsigned total = transfers;
     for (unsigned failure = 1; failure <= total; ++failure) {
         reset_bus();
+        registers[device.i2c_addr][I2S_PAD_CTRL] = DISABLED_AUDIO_PADS;
         fail_at = failure;
         assert(driver->init(&device, &config) != 0);
         assert(failures == 1);
@@ -142,7 +148,9 @@ static void check_failures_and_restore(void)
     uint8_t dac = registers[device.i2c_addr][DAC_DVC_CTRL];
     uint8_t adc = registers[device.i2c_addr][ADC_DVC_CTRL];
     uint8_t pga = registers[device.i2c_addr][ANA_ADC_CTRL1] & ADC_PGA_GAIN_Msk;
+    registers[device.i2c_addr][I2S_PAD_CTRL] |= DISABLED_AUDIO_PADS;
     assert(driver->set_sample_rate(&device, 32000) == 0);
+    assert((registers[device.i2c_addr][I2S_PAD_CTRL] & DISABLED_AUDIO_PADS) == 0);
     assert(registers[device.i2c_addr][DAC_DVC_CTRL] == dac);
     assert(registers[device.i2c_addr][ADC_DVC_CTRL] == adc);
     assert((registers[device.i2c_addr][ANA_ADC_CTRL1] & ADC_PGA_GAIN_Msk) == pga);

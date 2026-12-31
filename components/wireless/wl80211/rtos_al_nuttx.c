@@ -72,7 +72,10 @@ struct rtos_timer_s
 /* Global timeout timer instance */
 static struct rtos_timer_s g_timeout_timer;
 
-const struct platform_feature wl80211_platform_feature[] = { { 2, 1, 1 }, { 1, 0, 0 } };
+const struct platform_feature wl80211_platform_feature[] = {
+    { .he_mcs = 1, .band_5g = 1 },
+    { .he_mcs = 1, .band_5g = 0 },
+};
 
 /// RX Packet Reordering Buffer Size
 #define MACSW_AMPDU_RX_BUF_SIZE CFG_REORD_BUF

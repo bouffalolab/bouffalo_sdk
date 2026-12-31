@@ -819,6 +819,15 @@ typedef struct wifi_sta_basic_info {
     uint16_t aid;
 } wifi_sta_basic_info_t;
 
+/** Associated uAP clients, packed in ascending STA index order. */
+typedef struct {
+    uint8_t num;
+    wifi_sta_basic_info_t sta[CFG_STA_MAX];
+} wifi_mgmr_sta_list_t;
+
+/* IEEE 802.11-2020 9.4.1.8 defines 1..2007 for non-DMG/non-S1G STAs. */
+#define WIFI_MGMR_AP_AID_MAX 2007
+
 typedef struct rf_pwr_table {
     int8_t     pwr_11b[4];
     int8_t     pwr_11g[8];
@@ -1036,6 +1045,17 @@ int wifi_mgmr_sniffer_disable(wifi_mgmr_sniffer_item_t sniffer_item);
 #endif
 
 /**
+ * @brief Query whether a Wi-Fi interface is in Sniffer mode.
+ *
+ * @param fhost_vif_idx FHOST interface index (e.g. MGMR_VIF_STA).
+ * @param enabled Receives true in monitor mode and false otherwise, on success.
+ * @retval 0 The interface state was queried successfully.
+ * @retval -ENODEV The Wi-Fi manager is not initialized.
+ * @retval -EINVAL The output pointer is NULL or the interface index is invalid.
+ */
+int wifi_mgmr_sniffer_status_get(int fhost_vif_idx, bool *enabled);
+
+/**
  * wifi_mgmr_state_get
  * get ap/sta state
  * return:
@@ -1081,6 +1101,9 @@ typedef enum {
     WIFI_MGMR_BAND_2G4,
     WIFI_MGMR_BAND_5G,
 } wifi_mgmr_band_t;
+
+/** Convert a channel in the given band to MHz, or return 0 for an invalid channel. */
+uint16_t wifi_mgmr_channel_to_freq(wifi_mgmr_band_t band, int channel);
 
 /** After stack initialization, return the configured bandwidth limit for the
  *  band in MHz (20, 40 or 80), or 0 for an unsupported band. */
@@ -1910,16 +1933,28 @@ int wifi_mgmr_sta_mac_get(uint8_t mac[6]);
 int wifi_mgmr_ap_mac_get(uint8_t mac[6]);
 
 /**
- * wifi_mgmr_set_country_code
- * Select a country profile and apply its channel configuration. Applications
- * should use this API for built-in codes. Register a custom profile with
+ * @brief Select a country profile and apply its channel configuration.
+ *
+ * Use this API for built-in codes. Register a custom profile with
  * wifi_country_add_custom() only when the required code is missing.
- * param:
- *  param1 : Pointer of country code, such as "CN","US","JP","EU"
- * return:
- *  0 : Success
- *  -1 : Failed
- *  Others is Failed
+ *
+ * Call after Wi-Fi initialization. The caller must keep Wi-Fi idle for
+ * the duration of the call. Wait for scans and STA connection attempts
+ * to finish, disconnect the STA, and stop the AP before calling.
+ *
+ * These restrictions apply to manual changes. With IEEE 802.11d enabled,
+ * the driver can learn the AP country code and restore the previous code
+ * on disconnect.
+ *
+ * The built-in code "01" selects World Safe Mode. Channels 12-14 and,
+ * on 5 GHz hardware, 52-64 are passive-scan only. The 5 GHz scan range
+ * is limited to channels 36-64. A SoftAP omits the Country IE in this mode.
+ *
+ * @param country_code NUL-terminated two-character code, such as "01",
+ *                     "CN" or "US".
+ * @retval 0 Channel configuration applied. An unsupported code falls
+ *           back to CN and also returns 0 if the fallback succeeds.
+ * @retval -1 Channel configuration failed.
  */
 int wifi_mgmr_set_country_code(char *country_code);
 
@@ -2194,13 +2229,72 @@ int wifi_mgmr_sta_get_bssid(uint8_t bssid[6]);
 
 /**
  * wifi_mgmr_ap_sta_info_get
- * Get STA List in AP mode
+ * Get one AP client slot by STA index. Check is_used before using the slot.
  * return:
  *  0 : Success
  *  -1 : Failed
  *  Others is Failed
  */
 int wifi_mgmr_ap_sta_info_get(struct wifi_sta_basic_info *sta_info, uint8_t idx);
+
+/**
+ * @brief Get a copy of the STAs currently associated with the uAP.
+ * @param[out] list On success, the first list->num entries in list->sta
+ *                  contain STAs with AIDs from 1 through WIFI_MGMR_AP_AID_MAX.
+ * @retval 0 Success. If no STAs are associated, list->num is zero.
+ * @retval -1 The list pointer is NULL or the uAP is unavailable.
+ *
+ * @note The array position may differ from the STA index (sta_idx).
+ *       Both the AID and the STA index may be reused after a STA disconnects.
+ *       Refresh the list before using a saved entry.
+ */
+int wifi_mgmr_ap_get_sta_list(wifi_mgmr_sta_list_t *list);
+
+/**
+ * @brief Get the current association ID (AID) of a STA by MAC address.
+ * @param[in] mac Pointer to a 6-byte binary, nonzero unicast MAC address.
+ * @param[out] aid Receives the AID only on success.
+ * @retval 0 The STA was found.
+ * @retval -1 Invalid arguments, uAP unavailable, or STA not found.
+ *
+ * @warning Always check the return value. If the lookup fails, do not use
+ *          the output AID. Passing zero to wifi_mgmr_ap_deauth_sta()
+ *          disconnects all associated STAs.
+ *
+ * @code
+ * int disconnect_by_mac(const uint8_t mac[6])
+ * {
+ *     uint16_t aid;
+ *     int ret = wifi_mgmr_ap_get_sta_aid(mac, &aid);
+ *
+ *     if (ret != 0) {
+ *         return ret;
+ *     }
+ *     return wifi_mgmr_ap_deauth_sta(aid);
+ * }
+ * @endcode
+ */
+int wifi_mgmr_ap_get_sta_aid(const uint8_t mac[6], uint16_t *aid);
+
+/**
+ * @brief Disconnect one or all associated STAs while keeping the uAP running.
+ * @param[in] aid Use 0 for all STAs or 1 through WIFI_MGMR_AP_AID_MAX (2007)
+ *                for the STA currently assigned that AID.
+ * @retval 0 The disconnect command was processed successfully, or the uAP
+ *            was already empty when aid is 0.
+ * @retval -1 The uAP is unavailable, the AID is out of range or unassigned,
+ *            or the command handler reported an error. A request to disconnect
+ *            all STAs continues if a command reports an error.
+ *
+ * @warning AID 0 disconnects all associated STAs. Check the input range before
+ *          converting to uint16_t because a value such as 65536 becomes 0.
+ * @note A return value of 0 does not confirm that the Deauthentication frame
+ *       reached the STA or that the STA has been removed. Check the
+ *       CODE_WIFI_ON_AP_STA_DEL event or query the associated STA list again.
+ *       Disconnected STAs may reconnect automatically. An AID may be reused
+ *       for a different STA, so look up the current AID before disconnecting it.
+ */
+int wifi_mgmr_ap_deauth_sta(uint16_t aid);
 
 /**
  * wifi_mgmr_tpc_pwr_set
@@ -2332,12 +2426,14 @@ int wifi_mgmr_ap_channel_get(uint8_t *channel);
 int wifi_mgmr_conf_max_sta(uint8_t max_sta_supported);
 
 /**
- * wifi_mgmr_ap_sta_delete
- * Del sta in ap mode
- * return:
- *  0 : Success
- *  -1 : Failed
- *  Others is Failed
+ * @brief Request disconnection of a uAP client by STA index.
+ * @param[in] sta_idx Index of the client to disconnect.
+ * @retval 0 The disconnect command was processed successfully.
+ * @retval -1 The index is invalid or unused, or the disconnect command failed.
+ *
+ * @note A return value of 0 does not confirm that the STA has been removed.
+ *       Check the CODE_WIFI_ON_AP_STA_DEL event or query the associated STA
+ *       list again.
  */
 int wifi_mgmr_ap_sta_delete(uint8_t sta_idx);
 
@@ -2453,36 +2549,6 @@ int wifi_mgmr_rate_config(const struct wifi_mgmr_rate_config *cfg);
 
 
 int wifi_mgmr_rate_config_sta(uint16_t fixed_rate_cfg);
-
-/**
- * wifi_mgmr_set_ht40_enable
- * Toggle state of HT40 mode
- * Attention: configuration takes effect only
- *            before the initiation of the WiFi task.
- * In SYSINIT builds the FHOST WIRELESS record applies the WFA project's
- * CONFIG_WIFI6_HT40_ENABLE selection after RF bring-up and before the
- * firmware/manager starts, so applications do not call this for startup
- * configuration; main() already runs after the Wi-Fi task exists.
- * param:
- *  value : 1 = enable; 0 = disable
- * return:
- *  0 : Success
- *  -1 : Failed
- *  Others is Failed
- */
-int wifi_mgmr_set_ht40_enable(uint8_t value);
-
-/**
- * @brief Configure HE TX/RX DCM capabilities for all Wi-Fi interfaces.
- *
- * Call before starting the Wi-Fi task. The default value is 0. Enabling DCM
- * preserves chip restrictions; it does not force every frame to use DCM.
- *
- * @param[in] value 0 disables DCM; 1 allows the chip's default capabilities.
- * @return 0 on success, -1 for an invalid value, unavailable HE support, or
- *         configuration after Wi-Fi initialization has started.
- */
-int wifi_mgmr_set_dcm_enable(uint8_t value);
 
 /**
  * wifi_mgmr_set_ldpc_rx_enable
@@ -2727,10 +2793,9 @@ int wifi_mgmr_wifimode_valid_check(uint16_t mode);
  * the switch completes, @ref CODE_WIFI_ON_AP_CSA_DONE is posted to the user
  * event handler with the new channel number carried in @c ev->value.
  *
- * @param channel  Target primary channel (2.4 GHz: 1..14, 5 GHz: 36..165).
- *                 The target must be in the AP's current operating band. The
- *                 channel is validated against the current regulatory domain
- *                 via @ref wifi_mgmr_channel_valid_check before being applied.
+ * @param channel  Target primary channel in the AP's current operating band.
+ *                 The same regulatory rules as AP startup apply. Disabled,
+ *                 no-initiate-radiation (NO-IR) and radar channels are rejected.
  * @param cs_count Number of beacons to send before switching. Unit is one
  *                 beacon interval (TBTT), i.e. the actual delay is roughly
  *                 cs_count * beacon_interval (default 100ms per beacon).

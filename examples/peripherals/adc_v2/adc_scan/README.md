@@ -6,6 +6,7 @@
 | CHIP    | Remark |
 |:-------:|:------:|
 | BL616CL |        |
+| BL602P  |        |
 
 ## Compile
 
@@ -13,6 +14,12 @@
 
 ```
 make CHIP=bl616cl BOARD=bl616cldk
+```
+
+- BL602P
+
+```
+make CHIP=bl602p BOARD=bl602pdk
 ```
 
 ## Flash

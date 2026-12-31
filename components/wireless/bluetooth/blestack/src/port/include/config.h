@@ -893,6 +893,9 @@ then it does disconnected flow once more. This will cause hardfault issue becaus
  * works. Late name completions are dropped via the detached-callback guards. */
 #define BFLB_BREDR_PATCH_FIX_DISCOVERY_STOP_DURING_NAME_RESOLVE
 
+/* Explicit scan address type and extended scanner filter policies. */
+#define BFLB_BLE_PATCH_SCAN_ADDR_FILTER
+
 //http://jira.bouffalolab.com/browse/BS-1268
 #define BFLB_BLE_PATCH_SELECT_CONN_BY_ROLE
 //http://jira.bouffalolab.com/browse/BS-1268

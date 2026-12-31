@@ -23,6 +23,10 @@ target_sources(app PRIVATE
                    )
 endif()
 
+if(CONFIG_NETHUB_USB_MSC)
+    include(${BL_SDK_BASE}/examples/cherryusb/msc_card_reader_common/msc_reader.cmake)
+endif()
+
 # Virtual channel demo (only compile if CONFIG_MR_VIRTUALCHAN is defined)
 if(CONFIG_MR_VIRTUALCHAN)
 target_sources(app PRIVATE app/src/virtualchan/app_vchan.c)

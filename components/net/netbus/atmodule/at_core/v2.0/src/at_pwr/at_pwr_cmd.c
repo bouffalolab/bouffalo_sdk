@@ -9,17 +9,13 @@
 
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 #include <stdbool.h>
 #include "at_main.h"
 #include "at_core.h"
 
 #ifdef CONFIG_LPAPP
 #include "wifi_mgmr_ext.h"
-#ifndef CONFIG_WL80211
-/* The wl80211 stack does not ship wifi_mgmr_coex.h / the coex API. */
-#include "wifi_mgmr_coex.h"
-#endif
+#include "at_wifi_mgmr.h"
 
 /// TWT Flow type
 enum twt_flow_type
@@ -229,29 +225,14 @@ static int at_twt_sleep_cmd(int argc, const char **argv)
     return AT_RESULT_CODE_OK;
 }
 
-#if !defined(CONFIG_WL80211)
-/* TWT (wifi_mgmr_sta_twt_*) is FHOST-only and absent from wl80211. */
 static int twt_flows_check(uint8_t id)
 {
-    struct twt_status_info twt_confs[8]; // Array to hold TWT configurations
-    uint8_t twt_num = 0; // Number of active TWT flows
-    int ret;
+    at_wifi_twt_flow_t flows[AT_WIFI_TWT_MAX_FLOWS];
+    int count = at_wifi_mgmr_sta_twt_status_get(flows);
 
-    // Get TWT status using WiFi manager function
-    ret = wifi_mgmr_sta_twt_statusget(twt_confs, &twt_num);
-
-    if (ret != 0) {
-        return -1;
-    }
-
-    if (twt_num == 0) {
-        return -1;
-    } else {
-        // Process each active TWT flow
-        for (int i = 0; i < twt_num && i < 8; i++) {
-            if (id == twt_confs[i].flow_id) {
-                return 0;
-            }
+    for (int i = 0; i < count; i++) {
+        if (id == flows[i].flow_id) {
+            return 0;
         }
     }
 
@@ -310,14 +291,7 @@ static int at_twt_teardown_cmd(int argc, const char **argv)
         AT_CMD_PRINTF(", flow_id=%d", flow_id);
     AT_CMD_PRINTF("\r\n");
 
-    twt_teardown_params_struct_t params;
-    memset(&params, 0, sizeof(params));
-    params.neg_type = neg_type;
-    params.all_twt  = all_twt;
-    params.id       = flow_id;
-
-    extern int wifi_mgmr_sta_twt_teardown(twt_teardown_params_struct_t *params);
-    ret = wifi_mgmr_sta_twt_teardown(&params);
+    ret = at_wifi_mgmr_sta_twt_teardown(neg_type, all_twt, flow_id);
 
     if (ret == 0) {
         AT_CMD_PRINTF("TWT teardown request sent successfully\r\n");
@@ -327,8 +301,6 @@ static int at_twt_teardown_cmd(int argc, const char **argv)
         return AT_RESULT_CODE_ERROR;
     }
 }
-#endif /* !CONFIG_WL80211 */
-
 
 #if 0
 // TODO: app_set_clock_source and app_get_clock_source not implemented
@@ -362,46 +334,26 @@ static int at_clock_source_get_cmd(int argc, const char **argv)
 }
 #endif
 
-#if !defined(CONFIG_WL80211)
-/* TWT status query needs the FHOST-only wifi_mgmr_sta_twt_statusget(). */
 static int at_twt_status_cmd(int argc, const char **argv)
 {
-    struct twt_status_info twt_confs[8]; // Array to hold TWT configurations
-    uint8_t twt_num = 0; // Number of active TWT flows
-    int ret;
+    at_wifi_twt_flow_t flows[AT_WIFI_TWT_MAX_FLOWS];
+    int count = at_wifi_mgmr_sta_twt_status_get(flows);
 
-    // Get TWT status using WiFi manager function
-    ret = wifi_mgmr_sta_twt_statusget(twt_confs, &twt_num);
-
-    if (ret != 0) {
+    if (count < 0) {
+        return AT_RESULT_CODE_ERROR;
+    }
+    if (count == 0) {
         at_report_string("+TWT:INACTIVE\r\n");
-        return AT_RESULT_CODE_OK;
     }
 
-    if (twt_num == 0) {
-        // No active TWT sessions
-        at_report_string("+TWT:INACTIVE\r\n");
-    } else {
-        // Process each active TWT flow
-        for (int i = 0; i < twt_num && i < 8; i++) {
-            // Get flow type string
-            const char *flow_type_str = (twt_confs[i].flow_type == 0) ? "ANNOUNCED" : "UNANNOUNCED";
-
-            // Output TWT parameters from the struct
-            at_report_string("+TWT:ACTIVE:%d,%d,%s,%d,%d,%d\r\n",
-                             twt_confs[i].flow_id,
-                             twt_confs[i].flow_type,
-                             flow_type_str,
-                             twt_confs[i].wake_int_exp,
-                             twt_confs[i].min_twt_wake_dur,
-                             twt_confs[i].wake_int_mantissa);
-        }
+    for (int i = 0; i < count; i++) {
+        const char *flow_type_str = flows[i].flow_type == TWT_ANNOUNCED ? "ANNOUNCED" : "UNANNOUNCED";
+        at_report_string("+TWT:ACTIVE:%d,%d,%s,%d,%d,%d\r\n", flows[i].flow_id, flows[i].flow_type, flow_type_str,
+                         flows[i].wake_int_exp, flows[i].min_twt_wake_dur, flows[i].wake_int_mantissa);
     }
 
     return AT_RESULT_CODE_OK;
 }
-#endif /* !CONFIG_WL80211 */
-
 
 static int __attribute__((unused)) at_listen_itv_get_cmd(int argc, const char **argv)
 {
@@ -475,26 +427,6 @@ static int at_lp_interval_get_cmd(int argc, const char **argv)
     return AT_RESULT_CODE_OK;
 }
 
-#if defined(CONFIG_WIFI6) && CONFIG_WIFI6 && defined(CONFIG_FHOST) && CONFIG_FHOST
-static int at_coex_result(int result)
-{
-    switch (result) {
-    case WIFI_MGMR_COEX_OK:
-        return AT_RESULT_CODE_OK;
-    case WIFI_MGMR_COEX_ERR_INVALID_ARGUMENT:
-        return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
-    case WIFI_MGMR_COEX_ERR_NOT_SUPPORTED:
-        return AT_RESULT_WITH_SUB_CODE(AT_SUB_UNSUPPORT_CMD);
-    case WIFI_MGMR_COEX_ERR_NOT_READY:
-        return AT_RESULT_WITH_SUB_CODE(AT_SUB_NOT_INIT);
-    case WIFI_MGMR_COEX_ERR_BUSY:
-        return AT_RESULT_WITH_SUB_CODE(AT_SUB_NOT_ALLOWED);
-    case WIFI_MGMR_COEX_ERR_APPLY_FAILED:
-    default:
-        return AT_RESULT_WITH_SUB_CODE(AT_SUB_CMD_EXEC_FAIL);
-    }
-}
-
 static int at_setup_cmd_cwcoexduty(int argc, const char **argv)
 {
     int active_ms = 0;
@@ -505,17 +437,16 @@ static int at_setup_cmd_cwcoexduty(int argc, const char **argv)
         return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
     }
 
-    return at_coex_result(wifi_mgmr_coex_duty_set((uint8_t)active_ms));
+    return at_wifi_mgmr_coex_duty_set((uint8_t)active_ms);
 }
 
 static int at_query_cmd_cwcoexduty(int argc, const char **argv)
 {
-    struct wifi_mgmr_coex_status status;
+    at_wifi_coex_status_t status;
+    int ret = at_wifi_mgmr_coex_status_get(&status);
 
-    int ret = wifi_mgmr_coex_status_get(&status);
-
-    if (ret != WIFI_MGMR_COEX_OK) {
-        return at_coex_result(ret);
+    if (ret != AT_RESULT_CODE_OK) {
+        return ret;
     }
 
     at_report_string("+CWCOEXDUTY:%u\r\n", status.duty_active_ms);
@@ -540,12 +471,11 @@ static int at_setup_cmd_cwcoexen(int argc, const char **argv)
 
 static int at_query_cmd_cwcoexen(int argc, const char **argv)
 {
-    struct wifi_mgmr_coex_status status;
+    at_wifi_coex_status_t status;
+    int ret = at_wifi_mgmr_coex_status_get(&status);
 
-    int ret = wifi_mgmr_coex_status_get(&status);
-
-    if (ret != WIFI_MGMR_COEX_OK) {
-        return at_coex_result(ret);
+    if (ret != AT_RESULT_CODE_OK) {
+        return ret;
     }
 
     at_report_string("+CWCOEXEN:%u\r\n", status.active);
@@ -555,11 +485,11 @@ static int at_query_cmd_cwcoexen(int argc, const char **argv)
 
 static int at_query_cmd_cwcoexstatus(int argc, const char **argv)
 {
-    struct wifi_mgmr_coex_status status;
-    int ret = wifi_mgmr_coex_status_get(&status);
+    at_wifi_coex_status_t status;
+    int ret = at_wifi_mgmr_coex_status_get(&status);
 
-    if (ret != WIFI_MGMR_COEX_OK) {
-        return at_coex_result(ret);
+    if (ret != AT_RESULT_CODE_OK) {
+        return ret;
     }
 
     at_report_string("+CWCOEXSTATUS:%u,%u,%u,%u,%u\r\n",
@@ -580,17 +510,16 @@ static int at_setup_cmd_cwcoexps(int argc, const char **argv)
         return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
     }
 
-    return at_coex_result(enable ? wifi_mgmr_coex_start() :
-                                  wifi_mgmr_coex_stop());
+    return at_wifi_mgmr_coex_ps_set(enable);
 }
 
 static int at_query_cmd_cwcoexstate(int argc, const char **argv)
 {
-    struct wifi_mgmr_coex_status status;
-    int ret = wifi_mgmr_coex_status_get(&status);
+    at_wifi_coex_status_t status;
+    int ret = at_wifi_mgmr_coex_status_get(&status);
 
-    if (ret != WIFI_MGMR_COEX_OK) {
-        return at_coex_result(ret);
+    if (ret != AT_RESULT_CODE_OK) {
+        return ret;
     }
 
     at_report_string("+CWCOEXSTATE:%u,%u,%u,%u,%u,%u\r\n",
@@ -600,7 +529,6 @@ static int at_query_cmd_cwcoexstate(int argc, const char **argv)
 
     return AT_RESULT_CODE_OK;
 }
-#endif // CONFIG_WIFI6 && CONFIG_FHOST
 
 static const at_cmd_struct at_pwr_cmd[] = {
     {"+PWR",                NULL, at_pwr_cmd_pwrmode, NULL, 1, 3},
@@ -615,10 +543,8 @@ static const at_cmd_struct at_pwr_cmd[] = {
     {"+STOP_ARP",           NULL, NULL, at_stop_arp_send_cmd, 0, 0},
     {"+TWT_PARAM",          NULL, at_twt_param_cmd, NULL, 5, 5},
     {"+TWT_SLEEP",          NULL, NULL, at_twt_sleep_cmd, 0, 0},
-#if !defined(CONFIG_WL80211)
     {"+TWT_TEARDOWN",       NULL, at_twt_teardown_cmd, at_twt_teardown_cmd, 0, 3},
     {"+TWT_STATUS",         at_twt_status_cmd, NULL, NULL, 0, 0},
-#endif /* !CONFIG_WL80211 */
     // TODO: Disabled commands due to missing implementations
     //{"+SET_CLOCK",          NULL, at_clock_source_set_cmd, NULL, 1, 1},
     //{"+GET_CLOCK",          NULL, NULL, at_clock_source_get_cmd, 0, 0},
@@ -627,13 +553,11 @@ static const at_cmd_struct at_pwr_cmd[] = {
     {"+PWR_CLEAR",          NULL, NULL, at_pwr_clear_cmd, 0, 0},
     {"+PWR_GET",            NULL, NULL, at_pwr_get_cmd, 0, 0},
     {"+LP_INTERVAL_GET",    NULL, NULL, at_lp_interval_get_cmd, 0, 0},
-#if defined(CONFIG_WIFI6) && CONFIG_WIFI6 && defined(CONFIG_FHOST) && CONFIG_FHOST
     {"+CWCOEXDUTY",         at_query_cmd_cwcoexduty, at_setup_cmd_cwcoexduty, NULL, 1, 1},
     {"+CWCOEXEN",           at_query_cmd_cwcoexen, at_setup_cmd_cwcoexen, NULL, 1, 1},
     {"+CWCOEXSTATUS",       at_query_cmd_cwcoexstatus, NULL, NULL, 0, 0},
     {"+CWCOEXPS",           NULL, at_setup_cmd_cwcoexps, NULL, 1, 1},
     {"+CWCOEXSTATE",        at_query_cmd_cwcoexstate, NULL, NULL, 0, 0},
-#endif // CONFIG_WIFI6 && CONFIG_FHOST
     {NULL,                  NULL, NULL, NULL, 0, 0},
 };
 

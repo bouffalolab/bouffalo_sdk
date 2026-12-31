@@ -1,14 +1,14 @@
 # minialsa demo
 
+> This example is retained for a future port. Its legacy multimedia dependencies
+> have been removed from the SDK. The commands below are for reference only.
+> Use [xcodec_io](../xcodec_io/README.md) for PCM recording and playback.
+
 ## Supported CHIPs
 
 |      CHIP        | Remark |
 |:----------------:|:------:|
 |BL616C/BL618M       |        |
-
-## Software Adaptation
-
-Please refer to the codec demo
 
 ## Compilation
 

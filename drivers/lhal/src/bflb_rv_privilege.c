@@ -4,7 +4,7 @@
 #if defined(BL602) || defined(BL702) || defined(BL702L)
 #include <risc-v/e24/clic.h>
 #else
-#if !defined(BL618DG) || defined(CPU_MODEL_A0) || defined(CPU_LP)
+#if !defined(BL618DG) || defined(CPU_LP)
 #include <csi_core.h>
 #else
 #include <nmsis_core.h>
@@ -41,7 +41,7 @@ ATTR_TCM_SECTION void bflb_rv_irq_restore(uintptr_t flags)
                  : "memory");
 }
 
-#if defined(BL618DG) && !defined(CPU_MODEL_A0) && !defined(CPU_LP)
+#if defined(BL618DG) && !defined(CPU_LP)
 void bflb_rv_eclic_enable_irq(int irq)
 {
 #if defined(CONFIG_RV_PRIVILEGE_MODE_S)

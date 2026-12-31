@@ -28,6 +28,7 @@
 #define CFG_P2P_GO 0
 #define CFG_BWLEN
 #define CFG_HE
+#define CFG_MACSW_HE_DISABLE_ER
 
 #define CFG_UF 1
 #define CFG_MFP 1

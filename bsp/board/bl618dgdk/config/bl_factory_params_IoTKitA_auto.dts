@@ -281,9 +281,6 @@
     wifi {
         #address-cells = <1>;
         #size-cells = <1>;
-        region {
-            country_code = <86>;
-        };
         mac {
             mode = "MBF";
             sta_mac_addr = [C8 43 57 82 73 40];

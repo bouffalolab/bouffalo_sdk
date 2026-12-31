@@ -24,6 +24,9 @@ static struct {
     bool io_started;
     bool rec_enable;
     bool rec_stop;
+    uint32_t rec_duration_ms;
+    uint64_t rec_received_samples;
+    bool rec_discontinuous;
     uint32_t rec_write;
     bool rec_filled;
 } g_audio;
@@ -39,6 +42,8 @@ static float capture_gain_db;
 static uint8_t capture_volume_slots[AUDIO_CODEC_MAX_SLOTS];
 static float capture_gain_slots[AUDIO_CODEC_MAX_SLOTS];
 static TickType_t ticks;
+static bool complete_capture = true;
+static TickType_t capture_started;
 static int config_result;
 static int start_result;
 static int stop_result;
@@ -65,6 +70,7 @@ int wave_player_start(void)
 {
     start_calls++;
     record_calls++;
+    capture_started = ticks;
     if (start_result != 0) {
         g_audio.io_started = false;
     }
@@ -89,6 +95,9 @@ static void vTaskDelay(TickType_t delay)
 {
     record_calls++;
     ticks += delay;
+    if (complete_capture && (ticks - capture_started) >= g_audio.rec_duration_ms) {
+        g_audio.rec_stop = true;
+    }
 }
 
 #include "mock_codec_channel_caps.h"
@@ -403,11 +412,15 @@ int main(void)
         stop_result = -ETIMEDOUT;
         assert(wave_player_rec_start(100, 16000, 2) == -ETIMEDOUT);
         assert(stop_calls == 1 && ticks >= 100);
-        assert(g_audio.rec_enable == (previous != 0) && !g_audio.rec_stop);
+        assert(g_audio.rec_enable == (previous != 0) && !g_audio.rec_stop && g_audio.rec_duration_ms == 0);
         stop_result = 0;
         assert(wave_player_rec_start(100, 16000, 2) == 0);
-        assert(stop_calls == 2 && ticks >= 200);
-        assert(g_audio.rec_enable == (previous != 0) && !g_audio.rec_stop);
+        assert(stop_calls == 2 && ticks == 200);
+        assert(g_audio.rec_enable == (previous != 0) && !g_audio.rec_stop && g_audio.rec_duration_ms == 0);
+        complete_capture = false;
+        assert(wave_player_rec_start(100, 16000, 2) == -ETIMEDOUT);
+        assert(stop_calls == 3 && ticks == 800 && g_audio.rec_duration_ms == 0);
+        complete_capture = true;
     }
     test_record_mute();
 #if !defined(CONFIG_BSP_AUDIO_PCM)

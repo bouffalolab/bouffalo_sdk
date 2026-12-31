@@ -7,9 +7,6 @@
 #include "bl616_sys.h"
 #endif
 
-/* Default RF bring-up implemented by the platform adapter. */
-extern int platform_rf_param_init(void);
-
 int platform_chip_rf_init(void)
 {
 #if WIFI6_RESTORE_EM_CONFIG
@@ -18,7 +15,7 @@ int platform_chip_rf_init(void)
         return -1;
     }
 #endif
-    return platform_rf_param_init();
+    return 0;
 }
 
 const struct wifi_mgmr_coex_rf_ops *platform_coex_rf_ops_get(void)

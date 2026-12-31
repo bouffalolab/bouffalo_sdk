@@ -2,6 +2,23 @@ sdk_generate_library()
 
 set(OT_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/openthread)
 
+# Keep OpenThread host role compatibility and mutual exclusion in this module.
+if(CONFIG_OT_RCP_HOST)
+  message(WARNING "CONFIG_OT_RCP_HOST has been renamed to CONFIG_OT_HOST; update the project configuration.")
+  set(CONFIG_OT_HOST ON)
+endif()
+
+if(CONFIG_OT_HOST)
+  set(CONFIG_OT_NCP OFF)
+  set(CONFIG_OT_RCP OFF)
+endif()
+
+if(CONFIG_OT_HOST AND CONFIG_SUBG)
+  message(FATAL_ERROR "OpenThread radio backends CONFIG_OT_HOST and CONFIG_SUBG are mutually exclusive.")
+elseif(NOT CONFIG_OT_HOST AND NOT CONFIG_SUBG AND NOT CONFIG_LMAC154)
+  message(FATAL_ERROR "OpenThread requires a radio backend: enable CONFIG_OT_HOST, CONFIG_SUBG, or CONFIG_LMAC154.")
+endif()
+
 # ============================================================
 # Shared include directories (all build configurations)
 # ============================================================
@@ -405,9 +422,9 @@ if (CONFIG_OT_NCP OR CONFIG_OT_RCP)
 endif()
 
 # Host of a radio co-processor: the full stack runs here, the radio is behind spinel.
-if (CONFIG_OT_RCP_HOST)
+if (CONFIG_OT_HOST)
   if (CONFIG_OT_NCP OR CONFIG_OT_RCP)
-    message(FATAL_ERROR "CONFIG_OT_RCP_HOST can't be enabled with CONFIG_OT_NCP or CONFIG_OT_RCP.")
+    message(FATAL_ERROR "CONFIG_OT_HOST disables CONFIG_OT_NCP and CONFIG_OT_RCP.")
   endif()
   sdk_add_private_compile_definitions(-DOPENTHREAD_SPINEL_CONFIG_OPENTHREAD_MESSAGE_ENABLE=0)
   # Whole-build definitions: these size classes shared with openthread_port, and not every
@@ -415,6 +432,12 @@ if (CONFIG_OT_RCP_HOST)
   sdk_add_compile_definitions(-DOPENTHREAD_LIB_SPINEL_RX_FRAME_BUFFER_SIZE=4096)
   # Replay the radio state after an unexpected co-processor reset before giving up.
   sdk_add_compile_definitions(-DOPENTHREAD_SPINEL_CONFIG_RCP_RESTORATION_MAX_COUNT=5)
+  # These spinel sources read config guards that no header of theirs defines:
+  # spinel_driver never reaches the core config headers, and the max power
+  # table default lives only in the POSIX platform config. Pin both to their
+  # upstream defaults (off) so strict builds (-Werror=undef) compile.
+  sdk_add_private_compile_definitions(-DOPENTHREAD_CONFIG_MULTIPAN_RCP_ENABLE=0)
+  sdk_add_private_compile_definitions(-DOPENTHREAD_POSIX_CONFIG_MAX_POWER_TABLE_ENABLE=0)
   sdk_library_add_sources(${OT_SOURCE_DIR}/src/lib/hdlc/hdlc.cpp)
   sdk_library_add_sources(${OT_SOURCE_DIR}/src/lib/spinel/logger.cpp)
   sdk_library_add_sources(${OT_SOURCE_DIR}/src/lib/spinel/radio_spinel.cpp)

@@ -34,14 +34,17 @@
 
 int os_get_time(struct os_time *t)
 {
-#if 0
-    struct timeval tv;
-    int ret = gettimeofday(&tv, NULL);
-    t->sec = (os_time_t) tv.tv_sec;
-    t->usec = tv.tv_usec;
-    return ret;
-#endif
-    return -1;
+    TickType_t ticks = xTaskGetTickCount();
+    uint64_t ms = (uint64_t)ticks * 1000U / configTICK_RATE_HZ;
+
+    /* No RTC on this platform: serve the monotonic tick-based clock. This is
+     * exact for all elapsed-time users (os_get_reltime aliases this function);
+     * wall-clock users (e.g. TLS certificate validity) cannot be served
+     * without a synced RTC anyway. */
+    t->sec = (os_time_t)(ms / 1000);
+    t->usec = (suseconds_t)((ms % 1000) * 1000);
+
+    return 0;
 }
 
 unsigned long os_random(void)

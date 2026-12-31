@@ -45,8 +45,9 @@ void wifi_coex_debug_bt_overlay_cmd(int argc, char **argv);
 void wifi_coex_debug_bt_adj_pwr_cmd(int argc, char **argv);
 #endif
 void wifi_sta_info_cmd(int argc, char *argv[]);
-void wifi_ap_sta_list_get_cmd(int argc, char *argv[]);
-void wifi_ap_sta_delete_cmd(int argc, char *argv[]);
+int wifi_ap_sta_list_get_cmd(int argc, char *argv[]);
+int wifi_ap_sta_aid_get_cmd(int argc, char *argv[]);
+int wifi_ap_sta_delete_cmd(int argc, char *argv[]);
 void wifi_mgmr_ap_start_cmd(int argc, char *argv[]);
 void wifi_mgmr_ap_stop_cmd(int argc, char *argv[]);
 void cmd_wifi_ap_mac_get(int argc, char *argv[]);

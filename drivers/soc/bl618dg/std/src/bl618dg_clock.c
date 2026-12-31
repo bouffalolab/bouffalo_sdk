@@ -241,17 +241,6 @@ static inline uint8_t ATTR_CLOCK_SECTION Clock_Get_Muxpll_80M_Sel_Val(void)
 
 static inline uint32_t ATTR_CLOCK_SECTION Clock_MCU_Clk_Mux_Output(uint8_t sel)
 {
-#if defined(CPU_MODEL_A0)
-    if (sel == 0) {
-        /* cpupll div2 clk */
-        return Clock_Get_CPUPLL_Output(CLOCK_CPUPLL_DIV2);
-    } else if (sel == 1) {
-        /* cpupll div3 clk */
-        return Clock_Get_CPUPLL_Output(CLOCK_CPUPLL_DIV3);
-    } else if (sel == 2) {
-        /* wifi pll 240m */
-        return Clock_Get_WIFI_PLL_Output(240 * 1000 * 1000);
-#else
     if (sel == 0) {
         /* cpupll div1 clk */
         return Clock_Get_CPUPLL_Output(CLOCK_CPUPLL_DIV1);
@@ -261,7 +250,6 @@ static inline uint32_t ATTR_CLOCK_SECTION Clock_MCU_Clk_Mux_Output(uint8_t sel)
     } else if (sel == 2) {
         /* wifi pll 480m */
         return Clock_Get_WIFI_PLL_Output(480 * 1000 * 1000);
-#endif
     } else if (sel == 3) {
         /* wifi pll 320m */
         return Clock_Get_WIFI_PLL_Output(320 * 1000 * 1000);
@@ -396,7 +384,6 @@ static inline uint8_t ATTR_CLOCK_SECTION Clock_Get_WL_Peri_BClk_Div_Val(void)
     return BL_GET_REG_BITS_VAL(tmpVal, GLB_WL_REG_BCLK_DIV);
 }
 
-#if !defined(CPU_MODEL_A0)
 static inline uint8_t ATTR_CLOCK_SECTION Clock_Get_MINI_XClk_Sel_Val(void)
 {
     uint32_t tmpVal;
@@ -406,7 +393,6 @@ static inline uint8_t ATTR_CLOCK_SECTION Clock_Get_MINI_XClk_Sel_Val(void)
 
     return (tmpVal & 0x1);
 }
-#endif
 
 static inline uint8_t ATTR_CLOCK_SECTION Clock_Get_MINI_Root_Clk_Sel_Val(void)
 {
@@ -422,11 +408,7 @@ static inline uint32_t ATTR_CLOCK_SECTION Clock_MINI_Root_Clk_Mux_Output(uint8_t
 {
     if (sel == 0) {
         /* mini xclk */
-#if !defined(CPU_MODEL_A0)
         return Clock_XClk_Mux_Output(Clock_Get_MINI_XClk_Sel_Val());
-#else
-        return Clock_XClk_Mux_Output(Clock_Get_MCU_XClk_Sel_Val());
-#endif
     } else if (sel == 1) {
         /* wifipll 120MHz clk */
         return Clock_Get_WIFI_PLL_Output(120 * 1000 * 1000);
@@ -522,11 +504,7 @@ uint32_t ATTR_CLOCK_SECTION Clock_System_Clock_Get(BL_System_Clock_Type type)
 
         case BL_SYSTEM_CLOCK_MINI_XCLK:
             /*!< mini part xclk */
-#if !defined(CPU_MODEL_A0)
             return Clock_XClk_Mux_Output(Clock_Get_MINI_XClk_Sel_Val());
-#else
-            return Clock_XClk_Mux_Output(Clock_Get_MCU_XClk_Sel_Val());
-#endif
         case BL_SYSTEM_CLOCK_MINI_ROOT_CLK:
             /*!< mini part root clock */
             return Clock_MINI_Root_Clk_Mux_Output(Clock_Get_MINI_Root_Clk_Sel_Val());
@@ -634,12 +612,7 @@ static inline uint32_t Clock_PKA_Clk_Mux_Output(uint8_t sel)
         /* mcu pbclk */
         return Clock_System_Clock_Get(BL_SYSTEM_CLOCK_MCU_PBCLK);
     } else if (sel == 1) {
-#if defined(CPU_MODEL_A0)
-        /* mux 160m */
-        return Clock_160M_Clk_Mux_Output(Clock_Get_Muxpll_160M_Sel_Val());
-#else
         return Clock_Get_WIFI_PLL_Output(320 * 1000 * 1000);
-#endif
     } else {
         return 0;
     }
@@ -752,11 +725,7 @@ static inline uint32_t Clock_SPI3_Clk_Mux_Output(uint8_t sel)
     }
 }
 
-#if defined(CPU_MODEL_A0)
-static inline uint8_t Clock_Get_SPI0_Clk_Sel_Val(void)
-#else
 static inline uint8_t Clock_Get_SPI0_2_Clk_Sel_Val(void)
-#endif
 {
     uint32_t tmpVal;
 
@@ -765,11 +734,7 @@ static inline uint8_t Clock_Get_SPI0_2_Clk_Sel_Val(void)
     return BL_GET_REG_BITS_VAL(tmpVal, GLB_SPI_CLK_SEL);
 }
 
-#if defined(CPU_MODEL_A0)
-static inline uint8_t Clock_Get_SPI1_Clk_Sel_Val(void)
-#else
 static inline uint8_t Clock_Get_SPI3_Clk_Sel_Val(void)
-#endif
 {
     uint32_t tmpVal;
 
@@ -778,11 +743,7 @@ static inline uint8_t Clock_Get_SPI3_Clk_Sel_Val(void)
     return BL_GET_REG_BITS_VAL(tmpVal, MINI_MISC_CR_SPI_CLK_SEL);
 }
 
-#if defined(CPU_MODEL_A0)
-static inline uint8_t Clock_Get_SPI0_Div_Val(void)
-#else
 static inline uint8_t Clock_Get_SPI0_2_Div_Val(void)
-#endif
 {
     uint32_t tmpVal;
 
@@ -791,11 +752,7 @@ static inline uint8_t Clock_Get_SPI0_2_Div_Val(void)
     return BL_GET_REG_BITS_VAL(tmpVal, GLB_SPI_CLK_DIV);
 }
 
-#if defined(CPU_MODEL_A0)
-static inline uint8_t Clock_Get_SPI1_Div_Val(void)
-#else
 static inline uint8_t Clock_Get_SPI3_Div_Val(void)
-#endif
 {
     uint32_t tmpVal;
 
@@ -906,19 +863,6 @@ static inline uint32_t Clock_GPADC_Clk_Mux_Output(uint8_t sel)
     }
 }
 
-#if defined(CPU_MODEL_A0)
-static inline uint32_t Clock_I2S_Clk_Mux_Output(void)
-{
-    /* WIFI pll clk */
-    uint32_t tmpVal;
-
-    tmpVal = BL_RD_REG(RF_BASE, RF_ANA1_WIFIPLL_CLKTREE_RF);
-
-    tmpVal = BL_GET_REG_BITS_VAL(tmpVal, RF_ANA1_WIFIPLL_POSTDIV);
-
-    return Clock_Get_WIFI_PLL_Output(960 * 1000 * 1000) / tmpVal;
-}
-#else
 static inline uint32_t Clock_I2S_Clk_Mux_Output(void)
 {
     /* WIFI pll clk */
@@ -938,7 +882,6 @@ static inline uint32_t Clock_I2S_Clk_Mux_Output(void)
         return Clock_Get_CPUPLL_Output(CLOCK_CPUPLL_DIV1) / tmpVal;
     }
 }
-#endif
 
 static inline uint8_t Clock_Get_I2S_Div_Val(void)
 {
@@ -1350,17 +1293,10 @@ uint32_t Clock_Peripheral_Clock_Get(BL_Peripheral_Type type)
 
         /*!< spi0 clock */
         case BL_PERIPHERAL_CLOCK_SPI0:
-#if defined(CPU_MODEL_A0)
-            clock = Clock_SPI_Clk_Mux_Output(Clock_Get_SPI0_Clk_Sel_Val());
-            div = Clock_Get_SPI0_Div_Val();
-            return clock / (div + 1);
-#else
             ATTR_FALLTHROUGH();
-#endif
 
         /*!< spi1 clock */
         case BL_PERIPHERAL_CLOCK_SPI1:
-#if !defined(CPU_MODEL_A0)
             ATTR_FALLTHROUGH();
 
         /*!< spi2 clock */
@@ -1373,10 +1309,6 @@ uint32_t Clock_Peripheral_Clock_Get(BL_Peripheral_Type type)
         case BL_PERIPHERAL_CLOCK_SPI3:
             clock = Clock_SPI3_Clk_Mux_Output(Clock_Get_SPI3_Clk_Sel_Val());
             div = Clock_Get_SPI3_Div_Val();
-#else
-            clock = Clock_SPI_Clk_Mux_Output(Clock_Get_SPI1_Clk_Sel_Val());
-            div = Clock_Get_SPI1_Div_Val();
-#endif
             return clock / (div + 1);
 
         /*!< dbi clock */
@@ -1561,16 +1493,12 @@ BL_Err_Type ATTR_CLOCK_SECTION CPU_Set_MTimer_RST(uint8_t rstEn)
 
     switch (GLB_Get_Core_Type()) {
         case GLB_CORE_ID_AP:
-#if !defined(CPU_MODEL_A0)
             return ERROR;
-#endif
             address = 0x20009014;
             mask = (1 << 30);
             break;
         case GLB_CORE_ID_NP:
-#if !defined(CPU_MODEL_A0)
             return ERROR;
-#endif
             address = 0x24001014;
             mask = (1 << 30);
             break;
@@ -1629,61 +1557,6 @@ BL_Err_Type ATTR_CLOCK_SECTION CPU_Set_MTimer_CLK(uint8_t enable, uint8_t clock_
     uint32_t en_mask = 0;
     uint32_t div_mask = 0;
 
-#if defined(CPU_MODEL_A0)
-    switch (GLB_Get_Core_Type()) {
-        case GLB_CORE_ID_AP:
-            address = 0x20009014;
-            src_mask = (1 << 29);
-            en_mask = (1 << 31);
-            div_mask = (0x3FF << 0);
-            break;
-        case GLB_CORE_ID_NP:
-            address = 0x24001014;
-            src_mask = (1 << 29);
-            en_mask = (1 << 31);
-            div_mask = (0x3FF << 0);
-            break;
-        case GLB_CORE_ID_LP:
-            address = 0x00080080;
-            src_mask = 0;
-            en_mask = (1 << 12);
-            div_mask = (0x3FF << 0);
-            break;
-        default:
-            address = 0x20009014;
-            src_mask = (1 << 29);
-            en_mask = (1 << 31);
-            div_mask = (0x3FF << 0);
-            break;
-    }
-
-    /* Set MTimer Source Clock */
-    tmpVal = BL_RD_WORD(address);
-    if (0 == clock_src) {
-        tmpVal &= (~src_mask);
-    } else {
-        tmpVal |= src_mask;
-    }
-    BL_WR_WORD(address, tmpVal);
-
-    /* disable rtc first */
-    tmpVal = BL_RD_WORD(address);
-    tmpVal &= (~en_mask);
-    BL_WR_WORD(address, tmpVal);
-
-    /* set div */
-    tmpVal = BL_RD_WORD(address);
-    tmpVal &= (~div_mask);
-    tmpVal |= (div & div_mask);
-    BL_WR_WORD(address, tmpVal);
-
-    /* enable or not */
-    tmpVal = BL_RD_WORD(address);
-    if (enable) {
-        tmpVal |= en_mask;
-    }
-    BL_WR_WORD(address, tmpVal);
-#else
     switch (GLB_Get_Core_Type()) {
         case GLB_CORE_ID_AP:
             /* set div */
@@ -1740,7 +1613,6 @@ BL_Err_Type ATTR_CLOCK_SECTION CPU_Set_MTimer_CLK(uint8_t enable, uint8_t clock_
         tmpVal |= en_mask;
     }
     BL_WR_WORD(address, tmpVal);
-#endif
     return SUCCESS;
 }
 
@@ -1755,38 +1627,6 @@ BL_Err_Type ATTR_CLOCK_SECTION CPU_Set_MTimer_CLK(uint8_t enable, uint8_t clock_
 uint32_t ATTR_CLOCK_SECTION CPU_Get_MTimer_Source_Clock(void)
 {
     uint32_t coreFreq = 0;
-#if defined(CPU_MODEL_A0)
-    uint32_t tmpVal = 0;
-    uint32_t address = 0;
-    uint32_t src_mask = 0;
-
-    switch (GLB_Get_Core_Type()) {
-        case GLB_CORE_ID_AP:
-            address = 0x20009014;
-            src_mask = (1 << 29);
-            break;
-        case GLB_CORE_ID_NP:
-            address = 0x24001014;
-            src_mask = (1 << 29);
-            break;
-        case GLB_CORE_ID_LP:
-            address = 0x00080080;
-            coreFreq = Clock_System_Clock_Get(BL_SYSTEM_CLOCK_MCU_CLK);
-            return coreFreq;
-            break;
-        default:
-            address = 0x20009014;
-            src_mask = (1 << 29);
-            break;
-    }
-
-    tmpVal = BL_RD_WORD(address);
-    if (tmpVal & src_mask) {
-        coreFreq = Clock_System_Clock_Get(BL_SYSTEM_CLOCK_MCU_CLK);
-    } else {
-        coreFreq = Clock_System_Clock_Get(BL_SYSTEM_CLOCK_XCLK);
-    }
-#else
     switch (GLB_Get_Core_Type()) {
         case GLB_CORE_ID_AP:
             coreFreq = Clock_System_Clock_Get(BL_SYSTEM_CLOCK_XCLK);
@@ -1801,7 +1641,6 @@ uint32_t ATTR_CLOCK_SECTION CPU_Get_MTimer_Source_Clock(void)
             coreFreq = Clock_System_Clock_Get(BL_SYSTEM_CLOCK_XCLK);
             break;
     }
-#endif
     return coreFreq;
 }
 
@@ -1819,26 +1658,6 @@ uint32_t ATTR_CLOCK_SECTION CPU_Get_MTimer_Clock(void)
     uint32_t tmpVal = 0;
     uint32_t address = 0;
 
-#if defined(CPU_MODEL_A0)
-    switch (GLB_Get_Core_Type()) {
-        case GLB_CORE_ID_AP:
-            address = 0x20009014;
-            break;
-        case GLB_CORE_ID_NP:
-            address = 0x24001014;
-            break;
-        case GLB_CORE_ID_LP:
-            address = 0x00080080;
-            break;
-        default:
-            address = 0x20009014;
-            break;
-    }
-
-    tmpVal = BL_RD_WORD(address);
-    div = tmpVal & 0x3FF;
-    div += 1;
-#else
     switch (GLB_Get_Core_Type()) {
         case GLB_CORE_ID_AP:
             address = 0x20009104;
@@ -1865,7 +1684,6 @@ uint32_t ATTR_CLOCK_SECTION CPU_Get_MTimer_Clock(void)
             div = (div == 0) ? 0x10000 : div;
             break;
     }
-#endif
 
     return CPU_Get_MTimer_Source_Clock() / div;
 }
@@ -1880,7 +1698,7 @@ uint32_t ATTR_CLOCK_SECTION CPU_Get_MTimer_Clock(void)
 *******************************************************************************/
 uint64_t ATTR_CLOCK_SECTION CPU_Get_MTimer_Counter(void)
 {
-#if defined(CPU_MODEL_A0) || defined(CPU_LP)
+#if defined(CPU_LP)
     volatile uint64_t tmpValLow, tmpValHigh, tmpValLow1, tmpValHigh1;
     uint8_t cnt = 0;
 
@@ -1911,7 +1729,7 @@ uint64_t ATTR_CLOCK_SECTION CPU_Get_MTimer_Counter(void)
 *******************************************************************************/
 uint64_t ATTR_CLOCK_SECTION CPU_Get_CPU_Cycle(void)
 {
-#if defined(CPU_MODEL_A0) || defined(CPU_LP)
+#if defined(CPU_LP)
 #if (__riscv_xlen == 64)
     return (uint64_t)__get_MCYCLE();
 #else

@@ -525,7 +525,9 @@ SECTIONS
 #if defined(CONFIG_FHOST)
         INCLUDE wifi6_lwip_cache_affinity.ld.in
 #endif
+#ifdef CONFIG_MACSW_CACHE_AFFINITY
         INCLUDE macsw_cache_affinity.ld.in
+#endif
 #endif
 
         *(.text*)

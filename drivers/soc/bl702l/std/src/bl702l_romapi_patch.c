@@ -524,7 +524,8 @@ HBN_XCLK_CLK_Type ATTR_CLOCK_SECTION HBN_Get_XCLK_CLK_Sel(void)
 
     tmpVal = BL_RD_REG(HBN_BASE, HBN_GLB);
 
-    switch (BL_GET_REG_BITS_VAL(tmpVal, GLB_HBN_ROOT_CLK_SEL) & 1) {
+    /* HBN_GLB field, as in HBN_Set_XCLK_CLK_Sel(); GLB_HBN_ROOT_CLK_SEL is the GLB_CLK_CFG0 mirror position. */
+    switch (BL_GET_REG_BITS_VAL(tmpVal, HBN_ROOT_CLK_SEL) & 1) {
         case 0:
             return HBN_XCLK_CLK_RC32M;
         case 1:

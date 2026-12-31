@@ -171,6 +171,7 @@ void check_failed(uint8_t *file, uint32_t line);
  */
 
 // void Interrupt_Handler_Register(IRQn_Type irq, pFunc interruptFun);
+void System_EM_Init(void);
 void ASM_Delay_Us(uint32_t core, uint32_t cnt, uint32_t loopT);
 void arch_delay_us(uint32_t cnt);
 void arch_delay_ms(uint32_t cnt);

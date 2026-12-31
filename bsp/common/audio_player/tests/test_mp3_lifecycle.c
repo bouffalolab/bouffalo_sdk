@@ -72,7 +72,7 @@ void wave_player_config(uint32_t rate, uint32_t tx_bytes, uint32_t rx_bytes, uin
     assert(rate == 16000 && tx_bytes > 0 && rx_bytes == 0 && channels == 1);
 }
 
-int wave_player_start(void)
+int wave_player_start_buffered(void)
 {
     atomic_store(&running, true);
     return 0;

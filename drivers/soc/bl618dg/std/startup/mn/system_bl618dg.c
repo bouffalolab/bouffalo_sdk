@@ -3,12 +3,7 @@
 #include "bl618dg_hbn.h"
 #include "bl618dg_psram.h"
 #include "tzc_sec_reg.h"
-#if defined(CPU_MODEL_A0)
-#include "rv_hart.h"
-#include "rv_pmp.h"
-#else
 #include <nmsis_core.h>
-#endif
 
 #include "sysinit.h"
 #include "picolibc_port.h"

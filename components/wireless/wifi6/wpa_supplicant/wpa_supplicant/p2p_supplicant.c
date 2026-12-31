@@ -2166,6 +2166,26 @@ int wpas_p2p_try_edmg_channel(struct wpa_supplicant *wpa_s,
 }
 
 
+/* Translate the P2P request when creating the common network configuration. */
+static int p2p_go_oper_chwidth(enum p2p_oper_chwidth width, int freq)
+{
+	switch (width) {
+	case P2P_CHWIDTH_80:
+		return CHANWIDTH_80MHZ;
+	case P2P_CHWIDTH_160:
+		return CHANWIDTH_160MHZ;
+	case P2P_CHWIDTH_80P80:
+		return CHANWIDTH_80P80MHZ;
+	case P2P_CHWIDTH_40:
+		if (is_6ghz_freq(freq))
+			return CHANWIDTH_40MHZ_6GHZ;
+		/* fall through */
+	default:
+		return CHANWIDTH_USE_HT;
+	}
+}
+
+
 static void wpas_start_wps_go(struct wpa_supplicant *wpa_s,
 			      struct p2p_go_neg_results *params,
 			      int group_formation)
@@ -2199,7 +2219,9 @@ static void wpas_start_wps_go(struct wpa_supplicant *wpa_s,
 	ssid->frequency = params->freq;
 	ssid->ht40 = params->ht40;
 	ssid->vht = params->vht;
-	ssid->max_oper_chwidth = params->max_oper_chwidth;
+	ssid->p2p_oper_chwidth = params->max_oper_chwidth;
+	ssid->max_oper_chwidth = p2p_go_oper_chwidth(
+		params->max_oper_chwidth, params->freq);
 	ssid->vht_center_freq2 = params->vht_center_freq2;
 	ssid->he = params->he;
 	if (params->edmg) {
@@ -6205,7 +6227,7 @@ static int wpas_p2p_check_6ghz(struct wpa_supplicant *wpa_s,
  *	interoperability workaround when initiating group formation
  * @ht40: Start GO with 40 MHz channel width
  * @vht:  Start GO with VHT support
- * @vht_chwidth: Channel width supported by GO operating with VHT support
+ * @max_oper_chwidth: Requested GO bandwidth limit
  *	(CHANWIDTH_*).
  * @group_ssid: Specific Group SSID for join or %NULL if not set
  * @group_ssid_len: Length of @group_ssid in octets
@@ -6219,7 +6241,7 @@ int wpas_p2p_connect(struct wpa_supplicant *wpa_s, const u8 *peer_addr,
 		     int persistent_group, int auto_join, int join, int auth,
 		     int go_intent, int freq, unsigned int vht_center_freq2,
 		     int persistent_id, int pd, int ht40, int vht,
-		     unsigned int vht_chwidth, int he, int edmg,
+		     enum p2p_oper_chwidth max_oper_chwidth, int he, int edmg,
 		     const u8 *group_ssid, size_t group_ssid_len,
 		     bool allow_6ghz)
 {
@@ -6267,7 +6289,7 @@ int wpas_p2p_connect(struct wpa_supplicant *wpa_s, const u8 *peer_addr,
 	wpa_s->p2p_go_ht40 = !!ht40;
 	wpa_s->p2p_go_vht = !!vht;
 	wpa_s->p2p_go_vht_center_freq2 = vht_center_freq2;
-	wpa_s->p2p_go_max_oper_chwidth = vht_chwidth;
+	wpa_s->p2p_go_max_oper_chwidth = max_oper_chwidth;
 	wpa_s->p2p_go_he = !!he;
 	wpa_s->p2p_go_edmg = !!edmg;
 
@@ -6724,7 +6746,7 @@ static int wpas_same_band(int freq1, int freq2)
 static int wpas_p2p_init_go_params(struct wpa_supplicant *wpa_s,
 				   struct p2p_go_neg_results *params,
 				   int freq, int vht_center_freq2, int ht40,
-				   int vht, int max_oper_chwidth, int he,
+				   int vht, enum p2p_oper_chwidth max_oper_chwidth, int he,
 				   int edmg,
 				   const struct p2p_channels *channels)
 {
@@ -7149,7 +7171,7 @@ static void wpas_p2p_group_ssid_add_dev_name(
 static int wpas_p2p_group_add_common(struct wpa_supplicant *wpa_s,
 				     int persistent_group, int freq,
 				     int vht_center_freq2, int ht40, int vht,
-				     int max_oper_chwidth, int he, int edmg,
+				     enum p2p_oper_chwidth max_oper_chwidth, int he, int edmg,
 				     bool allow_6ghz,
 				     const char *passphrase)
 {
@@ -7218,7 +7240,7 @@ out:
  * @vht_center_freq2: segment_1 center frequency for GO operating in VHT 80P80
  * @ht40: Start GO with 40 MHz channel width
  * @vht:  Start GO with VHT support
- * @vht_chwidth: channel bandwidth for GO operating with VHT support
+ * @max_oper_chwidth: Requested GO bandwidth limit
  * @edmg: Start GO with EDMG support
  * @allow_6ghz: Allow P2P group creation on a 6 GHz channel
  * Returns: 0 on success, -1 on failure
@@ -7228,7 +7250,7 @@ out:
  */
 int wpas_p2p_group_add(struct wpa_supplicant *wpa_s, int persistent_group,
 		       int freq, int vht_center_freq2, int ht40, int vht,
-		       int max_oper_chwidth, int he, int edmg,
+		       enum p2p_oper_chwidth max_oper_chwidth, int he, int edmg,
 		       bool allow_6ghz)
 {
 	return wpas_p2p_group_add_common(
@@ -7239,7 +7261,8 @@ int wpas_p2p_group_add(struct wpa_supplicant *wpa_s, int persistent_group,
 
 int wpas_p2p_group_add_with_passphrase(
 	struct wpa_supplicant *wpa_s, int persistent_group, int freq,
-	int vht_center_freq2, int ht40, int vht, int max_oper_chwidth, int he,
+	int vht_center_freq2, int ht40, int vht,
+	enum p2p_oper_chwidth max_oper_chwidth, int he,
 	int edmg, bool allow_6ghz, const char *passphrase)
 {
 	return wpas_p2p_group_add_common(
@@ -7312,7 +7335,7 @@ int wpas_p2p_group_add_persistent(struct wpa_supplicant *wpa_s,
 				  struct wpa_ssid *ssid, int addr_allocated,
 				  int force_freq, int neg_freq,
 				  int vht_center_freq2, int ht40,
-				  int vht, int max_oper_chwidth, int he,
+				  int vht, enum p2p_oper_chwidth max_oper_chwidth, int he,
 				  int edmg,
 				  const struct p2p_channels *channels,
 				  int connection_timeout, int force_scan,
@@ -7944,7 +7967,7 @@ int wpas_p2p_reject(struct wpa_supplicant *wpa_s, const u8 *addr)
 /* Invite to reinvoke a persistent group */
 int wpas_p2p_invite(struct wpa_supplicant *wpa_s, const u8 *peer_addr,
 		    struct wpa_ssid *ssid, const u8 *go_dev_addr, int freq,
-		    int vht_center_freq2, int ht40, int vht, int max_chwidth,
+		    int vht_center_freq2, int ht40, int vht, enum p2p_oper_chwidth max_chwidth,
 		    int pref_freq, int he, int edmg, bool allow_6ghz)
 {
 	enum p2p_invite_role role;
@@ -8047,7 +8070,7 @@ int wpas_p2p_invite_group(struct wpa_supplicant *wpa_s, const char *ifname,
 	wpa_s->p2p_go_ht40 = 0;
 	wpa_s->p2p_go_vht = 0;
 	wpa_s->p2p_go_vht_center_freq2 = 0;
-	wpa_s->p2p_go_max_oper_chwidth = 0;
+	wpa_s->p2p_go_max_oper_chwidth = P2P_CHWIDTH_AUTO;
 	wpa_s->p2p_go_edmg = 0;
 
 	for (wpa_s = global->ifaces; wpa_s; wpa_s = wpa_s->next) {

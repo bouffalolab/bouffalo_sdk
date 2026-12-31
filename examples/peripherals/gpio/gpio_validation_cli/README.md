@@ -12,6 +12,7 @@ GPIO validation case for command-driven chip validation. DUT and tester share th
 | BL616/BL618       | Verified as v1 target |
 | BL618DG           |        |
 | BL616CL           |        |
+| BL602P            |        |
 
 ## Build
 
@@ -34,6 +35,12 @@ make CHIP=bl618dg BOARD=bl618dgdk CPU_ID=np
 
 ```
 make CHIP=bl616cl BOARD=bl616cldk
+```
+
+- BL602P
+
+```
+make CHIP=bl602p BOARD=bl602pdk
 ```
 
 ### Tester build

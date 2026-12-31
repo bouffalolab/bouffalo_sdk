@@ -19,6 +19,7 @@ The following boards have implementations:
 | ------------- | --------------------- | -------------------- | -------------------- |
 | BL616DK       | Analog or PDM AUADC   | Built-in AUDAC       | Separate AUADC/AUDAC |
 | BL618DG Orion | JY6166 ADC in JY6316  | JY6311 DAC in JY6316 | Shared four-slot I2S |
+| BL618DG Orion | JY6416 configuration | JY6416 configuration | Shared six-slot I2S |
 
 BL616DK selects PDM when `CONFIG_AUDIO_MIC_PDM_MODE=y`; otherwise it uses analog input.
 
@@ -28,10 +29,8 @@ single-instance limit; separate device handles do not imply support for multiple
 physical instances of every Codec. Software volume, custom volume curves and
 software volume handlers are not implemented.
 
-> **The legacy interface is deprecated.** `CONFIG_XCODEC`, `include/xcodec.h`
-> and `src/bl/codec/` remain for existing applications. New applications should
-> use `CONFIG_XCODEC_IO` and `include/xcodec_dev.h`. See the
-> [legacy directory and migration notes](./src/bl/codec/README.md).
+> Use `CONFIG_XCODEC_IO` and [xcodec_dev.h](./include/xcodec_dev.h).
+> See [Legacy migration](#legacy-migration) for applications that used `xcodec.h`.
 
 ## Architecture overview
 
@@ -47,11 +46,10 @@ xcodec/
 │   ├── xcodec_data_auadc.c   # Built-in ADC/PDM input
 │   ├── xcodec_ctrl_i2c.c     # Register access over I2C
 │   └── codec_data.c/.h       # DMA rings, PCM queues and blocking transfers
-├── device/
-│   ├── include/              # Codec factory configurations
-│   ├── audio_codec/          # BSP audio_codec adapter
-│   └── builtin/              # Built-in converter volume, mute and gain
-└── src/bl/codec/             # Deprecated legacy implementation
+└── device/
+    ├── include/              # Codec factory configurations
+    ├── audio_codec/          # BSP audio_codec adapter
+    └── builtin/              # Built-in converter volume, mute and gain
 ```
 
 ```mermaid
@@ -71,9 +69,10 @@ custom Codec can use `xcodec_ctrl_if_t` for register access. The data path moves
 PCM through `xcodec_data_if_t`. GPIO, PA timing, clocks and the choice of hardware
 backends belong to the Board. Applications create device handles and process PCM.
 
-`CONFIG_XCODEC_IO` builds the new implementation without minialsa or the legacy
-`msp_i2s_*` application hooks. The legacy and new implementations must not own the
-same peripheral or DMA channels at the same time.
+`CONFIG_XCODEC_IO` builds these drivers from source. They use FreeRTOS tasks,
+notifications and semaphores with the SDK ring buffer in `components/utils/ring_buffer`.
+The DMA interrupt wakes a worker task. The worker and application serialize access
+to the PCM queue with a per-stream mutex. This path does not require minialsa.
 
 ## Public interfaces and PCM format
 
@@ -142,16 +141,6 @@ Volume, gain and mute getters return cached requests, not hardware measurements.
 ## Usage and configuration
 
 Enable `CONFIG_FREERTOS=y` and `CONFIG_XCODEC_IO=y` and select a supported Board.
-The [xcodec_io example](../../../examples/audio/xcodec_io/README.md) includes
-recording, playback, CLI commands and complete error handling. Build from its
-directory, for example:
-
-```sh
-make CHIP=bl616 BOARD=bl616dk
-make CHIP=bl618dg BOARD=bl618dg_orion CPU_ID=ap
-```
-
-The lifecycle is:
 
 1. Optionally change `xcodec_channel_default_config` before Board initialization.
 2. Call `xcodec_dev_board_init()` without arguments to create GPIO, control buses,
@@ -333,7 +322,16 @@ semantics and ownership rules. DMA alignment remains inside the driver.
 
 ## Legacy migration
 
-`xcodec.h`, `xcodec_input_*` and `xcodec_output_*` are deprecated. See the
-[migration notes](./src/bl/codec/README.md). The new API uses opaque device handles
-and a `new/open/read/write/close/delete` lifecycle; it is not a direct replacement
-for the old structures or callbacks.
+The old `CONFIG_XCODEC` implementation has been removed. Put DMA, clock and
+Codec setup in the Board. Follow the device lifecycle described above.
+
+| Previous operation | Device API |
+| --- | --- |
+| Initialize | Create interfaces on the Board, then call `xcodec_dev_new()` |
+| Configure and start | Pass `xcodec_dev_sample_info_t` to `xcodec_dev_open()` |
+| Read or write | `xcodec_dev_read()` or `xcodec_dev_write()` |
+| Stop and release | Check `xcodec_dev_close()`, call `xcodec_dev_delete()`, then release Board-owned interfaces |
+
+Read and write lengths are in bytes. A complete transfer returns 0 and errors are
+negative. The driver carries partial PCM frames across calls. Applications using
+legacy HFP, EQ/DRC or asynchronous callbacks must handle those features separately.

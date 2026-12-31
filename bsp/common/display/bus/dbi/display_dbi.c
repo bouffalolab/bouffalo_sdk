@@ -24,7 +24,7 @@ _Static_assert(offsetof(display_dbi_bus_t, base) == 0, "display_bus_t must be th
 
 /* Clock polarity and phase of the serial interfaces: DBI_CLOCK_MODE_0..3. */
 #ifndef CONFIG_DISPLAY_DBI_CLK_MODE
-#define CONFIG_DISPLAY_DBI_CLK_MODE 1
+#define CONFIG_DISPLAY_DBI_CLK_MODE DBI_CLOCK_MODE_0
 #endif
 
 #define DBI_PARAM_MAX             255u         /* data length of bflb_dbi_send_cmd_data() is uint8_t */

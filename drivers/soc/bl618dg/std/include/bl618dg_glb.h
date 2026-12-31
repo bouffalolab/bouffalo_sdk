@@ -165,9 +165,7 @@ extern "C" {
 #define GLB_PLL_CGEN_ISP_WIFIPLL_80M                     (2)  /*!< CGEN for WIFIPLL 80M to ISP       */
 #define GLB_PLL_CGEN_PSRAMB_WIFIPLL_320M                 (7)  /*!< CGEN for WIFIPLL 320MHz to psramB */
 #define GLB_PLL_CGEN_PSRAMB_AUPLL_DIV1                   (8)  /*!< CGEN for AUPLL_DIV1 to psramB     */
-#if !defined(CPU_MODEL_A0)
 #define GLB_PLL_CGEN_TOP_WIFIPLL_480M                    (12) /*!< CGEN for WIFIPLL 480MHz to TOP    */
-#endif
 #define GLB_PLL_CGEN_TOP_WIFIPLL_240M                    (13) /*!< CGEN for WIFIPLL 240MHz to TOP    */
 #define GLB_PLL_CGEN_TOP_WIFIPLL_320M                    (14) /*!< CGEN for WIFIPLL 320MHz to TOP    */
 /**
@@ -179,15 +177,9 @@ extern "C" {
   */
 #define GLB_MCU_SYS_CLK_RC32M                            (0) /*!< use RC32M as system clock frequency */
 #define GLB_MCU_SYS_CLK_XTAL                             (1) /*!< use XTAL as system clock */
-#if defined(CPU_MODEL_A0)
-#define GLB_MCU_SYS_CLK_CPUPLL_DIV2                      (2) /*!< use CPUPLL_DIV2 output as system clock */
-#define GLB_MCU_SYS_CLK_CPUPLL_DIV3                      (3) /*!< use CPUPLL_DIV3 output as system clock */
-#define GLB_MCU_SYS_CLK_TOP_WIFIPLL_240M                 (4) /*!< use TOP_WIFIPLL_240M output as system clock */
-#else
 #define GLB_MCU_SYS_CLK_CPUPLL_DIV1                      (2) /*!< use CPUPLL_DIV1 output as system clock */
 #define GLB_MCU_SYS_CLK_CPUPLL_DIV3                      (3) /*!< use CPUPLL_DIV3 output as system clock */
 #define GLB_MCU_SYS_CLK_TOP_WIFIPLL_480M                 (4) /*!< use TOP_WIFIPLL_480M output as system clock */
-#endif
 #define GLB_MCU_SYS_CLK_TOP_WIFIPLL_320M                 (5) /*!< use TOP_WIFIPLL_320M output as system clock */
 
 /** @defgroup GLB wl x clock type definition
@@ -201,11 +193,7 @@ extern "C" {
   */
 #define GLB_WL_MCU_SYS_CLK_RC32M                         (0) /*!< use RC32M as system clock frequency */
 #define GLB_WL_MCU_SYS_CLK_XTAL                          (1) /*!< use XTAL as system clock */
-#if defined(CPU_MODEL_A0)
-#define GLB_WL_MCU_SYS_CLK_CPUPLL_DIV1                   (2) /*!< use CPUPLL_DIV1 output as system clock */
-#else
 #define GLB_WL_MCU_SYS_CLK_WIFIPLL_DIV2                  (2) /*!< use WIFIPLL_DIV2 output as system clock */
-#endif
 #define GLB_WL_MCU_SYS_CLK_CPUPLL_DIV2                   (3) /*!< use CPUPLL_DIV2 output as system clock */
 #define GLB_WL_MCU_SYS_CLK_CPUPLL_DIV3                   (4) /*!< use CPUPLL_DIV3 output as system clock */
 
@@ -269,11 +257,9 @@ typedef struct {
     uint8_t spdGain;      /*!< 0,1,2,3 for 2/2^6, 3/2^6, 4/2^6, 5/2^6, it is the TDC gain */
     uint8_t lmsExtEn;     /*!< 1'b1 enable external lms coe, and disable lms block */
     uint8_t lmsExtValue;  /*!< tt50 = 0.68 */
-#if !defined(CPU_MODEL_A0)
     uint8_t momUpdatePeriod;
     uint8_t coarseGain;
     uint8_t resv0_5_4;
-#endif
 } GLB_CPUPLL_CFG_BASIC_Type;
 
 typedef struct {
@@ -400,16 +386,12 @@ typedef struct {
 #define GLB_PERI_DMA_ADC1                   (19) /*!< adc1 */
 #define GLB_PERI_DMA_DBI_TX                 (20) /*!< dbi_tx */
 #define GLB_PERI_DMA_AUADC_RX               (21) /*!< audio_adc_rx */
-#if defined(CPU_MODEL_A0)
-#define GLB_PERI_DMA_DAC                    (23) /*!< gpdac */
-#else
 #define GLB_PERI_DMA_DSI_TX                 (22) /*!< dsi_tx */
 #define GLB_PERI_DMA_DSI_RX                 (23) /*!< dsi_rx */
 #define GLB_PERI_DMA_SPI1_RX                (24) /*!< spi1_rx */
 #define GLB_PERI_DMA_SPI1_TX                (25) /*!< spi1_tx */
 #define GLB_PERI_DMA_SPI2_RX                (26) /*!< spi2_rx */
 #define GLB_PERI_DMA_SPI2_TX                (27) /*!< spi2_tx */
-#endif
 /**
   * @}
   */
@@ -598,20 +580,6 @@ typedef struct {
 /** @defgroup GLB multimedia software reset type definition
   * @{
   */
-#if defined(CPU_MODEL_A0)
-#define GLB_MM_SW_MISC              (1 << 0)
-#define GLB_MM_SW_D2XA              (1 << 1)
-#define GLB_MM_SW_D2XB              (1 << 2)
-#define GLB_MM_SW_MJPEG             (1 << 3)
-#define GLB_MM_SW_MJDEC             (1 << 4)
-#define GLB_MM_SW_DTSRC             (1 << 5)
-#define GLB_MM_SW_R2B               (1 << 6)
-#define GLB_MM_SW_B2R               (1 << 7)
-#define GLB_MM_SW_D2SA              (1 << 8)
-#define GLB_MM_SW_D2SB              (1 << 9)
-#define GLB_MM_SW_OSDA              (1 << 10)
-#define GLB_MM_SW_DISP              (1 << 11)
-#else
 #define GLB_MM_SW_MISC              (1 << 0)
 #define GLB_MM_SW_REG               (1 << 1)
 #define GLB_MM_SW_S2P               (1 << 2)
@@ -631,7 +599,6 @@ typedef struct {
 #define GLB_MM_SW_D2SB              (1 << 16)
 #define GLB_MM_SW_OSDA              (1 << 17)
 #define GLB_MM_SW_DISP              (1 << 18)
-#endif
 /**
   * @}
   */
@@ -661,11 +628,7 @@ typedef struct {
   * @{
   */
 #define GLB_PKA_CLK_MCU_BCLK        (0) /*!< Select MCU_BCLK as PKA clock */
-#if defined(CPU_MODEL_A0)
-#define GLB_PKA_CLK_WIFIPLL_160M    (1) /*!< Select MCU WIFIPLL 160M as PKA clock */
-#else
 #define GLB_PKA_CLK_WIFIPLL_320M    (1) /*!< Select MCU WIFIPLL 320M as PKA clock */
-#endif
 /**
   * @}
   */
@@ -793,11 +756,7 @@ typedef struct {
   */
 #define GLB_CHIP_CLK_OUT_0_CAM_REF_CLK     (0) /*!< cam_ref_clk */
 #define GLB_CHIP_CLK_OUT_0_I2S_REF_CLK     (1) /*!< i2s_ref_clk out */
-#if defined(CPU_MODEL_A0)
-#define GLB_CHIP_CLK_OUT_0_NONE            (2) /*!< no clock out */
-#else
 #define GLB_CHIP_CLK_OUT_0_I2S_MCLK        (2) /*!< i2s_mclk out */
-#endif
 #define GLB_CHIP_CLK_OUT_0_SOLO_IN_128FS   (3) /*!< clk_solo_in_128fs */
 /**
   * @}
@@ -808,11 +767,7 @@ typedef struct {
   */
 #define GLB_CHIP_CLK_OUT_1_CAM_REF_CLK     (0) /*!< no chip clock out */
 #define GLB_CHIP_CLK_OUT_1_I2S_REF_CLK     (1) /*!< i2s_ref_clk out */
-#if defined(CPU_MODEL_A0)
-#define GLB_CHIP_CLK_OUT_1_NONE            (2) /*!< no clock out */
-#else
 #define GLB_CHIP_CLK_OUT_1_I2S_MCLK        (2) /*!< i2s_mclk out */
-#endif
 #define GLB_CHIP_CLK_OUT_1_SOLO_IN_128FS   (3) /*!< clk_solo_in_128fs */
 /**
   * @}
@@ -834,11 +789,7 @@ typedef struct {
   */
 #define GLB_CHIP_CLK_OUT_3_CAM_REF_CLK     (0) /*!< no chip clock out */
 #define GLB_CHIP_CLK_OUT_3_I2S_REF_CLK     (1) /*!< i2s_ref_clk out */
-#if defined(CPU_MODEL_A0)
-#define GLB_CHIP_CLK_OUT_3_NONE            (2) /*!< no clock out */
-#else
 #define GLB_CHIP_CLK_OUT_3_I2S_MCLK        (2) /*!< i2s_mclk out */
-#endif
 #define GLB_CHIP_CLK_OUT_3_WIFIPLL_48M     (3) /*!< wifipll_48m_clk */
 /**
   * @}
@@ -1053,21 +1004,13 @@ typedef struct {
 #define GLB_MINI_MISC_BCLK_I2C2            (2)
 #define GLB_MINI_MISC_BCLK_TIM1            (3)
 #define GLB_MINI_MISC_BCLK_UART3           (4)
-#if defined(CPU_MODEL_A0)
-#define GLB_MINI_MISC_BCLK_SPI1            (5)
-#else
 #define GLB_MINI_MISC_BCLK_SPI3            (5)
-#endif
 
 /** @defgroup GLB MINI MISC software reset type definition
   * @{
   */
 #define GLB_MINI_MISC_SW_RST_DMA2          (0)
-#if defined(CPU_MODEL_A0)
-#define GLB_MINI_MISC_SW_RST_SPI1          (1)
-#else
 #define GLB_MINI_MISC_SW_RST_SPI3          (1)
-#endif
 #define GLB_MINI_MISC_SW_RST_UART3         (2)
 #define GLB_MINI_MISC_SW_RST_TMR1          (3)
 #define GLB_MINI_MISC_SW_RST_I2C2          (4)
@@ -1079,13 +1022,8 @@ typedef struct {
 /** @defgroup MINI SPI clock type definition
   * @{
   */
-#if defined(CPU_MODEL_A0)
-#define GLB_SPI1_CLK_WIFIPLL_160M           (0)
-#define GLB_SPI1_CLK_XCLK                   (1)
-#else
 #define GLB_SPI3_CLK_WIFIPLL_160M           (0)
 #define GLB_SPI3_CLK_XCLK                   (1)
-#endif
 /**
   * @}
   */
@@ -1093,18 +1031,11 @@ typedef struct {
 /** @defgroup MINI FCLK type definition
   * @{
   */
-#if defined(CPU_MODEL_A0)
-#define GLB_MINI_FCLK_XCLK                 (0)
-#define GLB_MINI_FCLK_WIFIPLL_120M         (1)
-#define GLB_MINI_FCLK_WIFIPLL_80M          (2)
-#define GLB_MINI_FCLK_WIFIPLL_48M          (3)
-#else
 #define GLB_MINI_FCLK_RC32M                (0)
 #define GLB_MINI_FCLK_XTAL                 (1)
 #define GLB_MINI_FCLK_WIFIPLL_120M         (2)
 #define GLB_MINI_FCLK_WIFIPLL_80M          (3)
 #define GLB_MINI_FCLK_WIFIPLL_48M          (4)
-#endif
 /**
   * @}
   */
@@ -1127,7 +1058,6 @@ typedef struct {
   * @}
   */
 
-#if !defined(CPU_MODEL_A0)
 typedef struct {
     uint8_t clock_i_inv;
     uint8_t clock_o_inv;
@@ -1169,7 +1099,6 @@ typedef struct {
     uint8_t data2_e_delay;
     uint8_t data3_e_delay;
 } GLB_SDU_TIMING_Type;
-#endif
 
 typedef struct {
     uint32_t clkOffSetAddr;
@@ -1288,39 +1217,22 @@ typedef union {
 /** @defgroup  GLB_PLL_CGEN_TYPE
  *  @{
  */
-#if defined(CPU_MODEL_A0)
-#define IS_GLB_PLL_CGEN_TYPE(type) (((type) == GLB_PLL_CGEN_ISP_WIFIPLL_80M) ||     \
-                                    ((type) == GLB_PLL_CGEN_PSRAMB_WIFIPLL_320M) || \
-                                    ((type) == GLB_PLL_CGEN_PSRAMB_AUPLL_DIV1) ||   \
-                                    ((type) == GLB_PLL_CGEN_TOP_WIFIPLL_240M) ||    \
-                                    ((type) == GLB_PLL_CGEN_TOP_WIFIPLL_320M))
-#else
 #define IS_GLB_PLL_CGEN_TYPE(type) (((type) == GLB_PLL_CGEN_ISP_WIFIPLL_80M) ||     \
                                     ((type) == GLB_PLL_CGEN_PSRAMB_WIFIPLL_320M) || \
                                     ((type) == GLB_PLL_CGEN_PSRAMB_AUPLL_DIV1) ||   \
                                     ((type) == GLB_PLL_CGEN_TOP_WIFIPLL_480M) ||    \
                                     ((type) == GLB_PLL_CGEN_TOP_WIFIPLL_240M) ||    \
                                     ((type) == GLB_PLL_CGEN_TOP_WIFIPLL_320M))
-#endif
 
 /** @defgroup  GLB_MCU_SYS_CLK_TYPE
  *  @{
  */
-#if defined(CPU_MODEL_A0)
-#define IS_GLB_MCU_SYS_CLK_TYPE(type) (((type) == GLB_MCU_SYS_CLK_RC32M) ||            \
-                                       ((type) == GLB_MCU_SYS_CLK_XTAL) ||             \
-                                       ((type) == GLB_MCU_SYS_CLK_CPUPLL_DIV2) ||      \
-                                       ((type) == GLB_MCU_SYS_CLK_CPUPLL_DIV3) ||      \
-                                       ((type) == GLB_MCU_SYS_CLK_TOP_WIFIPLL_240M) || \
-                                       ((type) == GLB_MCU_SYS_CLK_TOP_WIFIPLL_320M))
-#else
 #define IS_GLB_MCU_SYS_CLK_TYPE(type) (((type) == GLB_MCU_SYS_CLK_RC32M) ||            \
                                        ((type) == GLB_MCU_SYS_CLK_XTAL) ||             \
                                        ((type) == GLB_MCU_SYS_CLK_CPUPLL_DIV1) ||      \
                                        ((type) == GLB_MCU_SYS_CLK_CPUPLL_DIV3) ||      \
                                        ((type) == GLB_MCU_SYS_CLK_TOP_WIFIPLL_480M) || \
                                        ((type) == GLB_MCU_SYS_CLK_TOP_WIFIPLL_320M))
-#endif
 
 /** @defgroup  GLB_CPUPLL_REF_CLK_TYPE
  *  @{
@@ -1393,30 +1305,6 @@ typedef union {
 /** @defgroup  GLB_PERI_DMA_TYPE
  *  @{
  */
-#if defined(CPU_MODEL_A0)
-#define IS_GLB_PERI_DMA_TYPE(type) (((type) == GLB_PERI_DMA_UART0_RX) || \
-                                    ((type) == GLB_PERI_DMA_UART0_TX) || \
-                                    ((type) == GLB_PERI_DMA_UART1_RX) || \
-                                    ((type) == GLB_PERI_DMA_UART1_TX) || \
-                                    ((type) == GLB_PERI_DMA_UART2_RX) || \
-                                    ((type) == GLB_PERI_DMA_UART2_TX) || \
-                                    ((type) == GLB_PERI_DMA_I2C_0_RX) || \
-                                    ((type) == GLB_PERI_DMA_I2C_0_TX) || \
-                                    ((type) == GLB_PERI_DMA_IRTX_TX) || \
-                                    ((type) == GLB_PERI_DMA_WO) || \
-                                    ((type) == GLB_PERI_DMA_SPI_RX) || \
-                                    ((type) == GLB_PERI_DMA_SPI_TX) || \
-                                    ((type) == GLB_PERI_DMA_AUDAC_TX) || \
-                                    ((type) == GLB_PERI_DMA_I2C_1_RX) || \
-                                    ((type) == GLB_PERI_DMA_I2C_1_TX) || \
-                                    ((type) == GLB_PERI_DMA_I2S_0_RX) || \
-                                    ((type) == GLB_PERI_DMA_I2S_0_TX) || \
-                                    ((type) == GLB_PERI_DMA_ADC0) || \
-                                    ((type) == GLB_PERI_DMA_ADC1) || \
-                                    ((type) == GLB_PERI_DMA_DBI_TX) || \
-                                    ((type) == GLB_PERI_DMA_AUADC_RX) || \
-                                    ((type) == GLB_PERI_DMA_DAC))
-#else
 #define IS_GLB_PERI_DMA_TYPE(type) (((type) == GLB_PERI_DMA_UART0_RX) || \
                                     ((type) == GLB_PERI_DMA_UART0_TX) || \
                                     ((type) == GLB_PERI_DMA_UART1_RX) || \
@@ -1444,7 +1332,6 @@ typedef union {
                                     ((type) == GLB_PERI_DMA_SPI1_TX) || \
                                     ((type) == GLB_PERI_DMA_SPI2_RX) || \
                                     ((type) == GLB_PERI_DMA_SPI2_TX))
-#endif
 
 /** @defgroup  GLB_PERI_DMA_CN_SEL_TYPE
  *  @{
@@ -1601,13 +1488,8 @@ typedef union {
 /** @defgroup  GLB_PKA_CLK_TYPE
  *  @{
  */
-#if defined(CPU_MODEL_A0)
-#define IS_GLB_PKA_CLK_TYPE(type) (((type) == GLB_PKA_CLK_MCU_BCLK) || \
-                                   ((type) == GLB_PKA_CLK_WIFIPLL_160M))
-#else
 #define IS_GLB_PKA_CLK_TYPE(type) (((type) == GLB_PKA_CLK_MCU_BCLK) || \
                                    ((type) == GLB_PKA_CLK_WIFIPLL_320M))
-#endif
 
 /** @defgroup  GLB_MCU_SW_SYSTEM_TYPE
  *  @{
@@ -1678,32 +1560,18 @@ typedef union {
 /** @defgroup  GLB_CHIP_CLK_OUT_0_TYPE
  *  @{
  */
-#if defined(CPU_MODEL_A0)
-#define IS_GLB_CHIP_CLK_OUT_0_TYPE(type) (((type) == GLB_CHIP_CLK_OUT_0_CAM_REF_CLK) || \
-                                          ((type) == GLB_CHIP_CLK_OUT_0_I2S_REF_CLK) || \
-                                          ((type) == GLB_CHIP_CLK_OUT_0_NONE) ||        \
-                                          ((type) == GLB_CHIP_CLK_OUT_0_SOLO_IN_128FS))
-#else
 #define IS_GLB_CHIP_CLK_OUT_0_TYPE(type) (((type) == GLB_CHIP_CLK_OUT_0_CAM_REF_CLK) || \
                                           ((type) == GLB_CHIP_CLK_OUT_0_I2S_REF_CLK) || \
                                           ((type) == GLB_CHIP_CLK_OUT_0_I2S_MCLK) ||    \
                                           ((type) == GLB_CHIP_CLK_OUT_0_SOLO_IN_128FS))
-#endif
 
 /** @defgroup  GLB_CHIP_CLK_OUT_1_TYPE
  *  @{
  */
-#if defined(CPU_MODEL_A0)
-#define IS_GLB_CHIP_CLK_OUT_1_TYPE(type) (((type) == GLB_CHIP_CLK_OUT_1_CAM_REF_CLK) || \
-                                          ((type) == GLB_CHIP_CLK_OUT_1_I2S_REF_CLK) || \
-                                          ((type) == GLB_CHIP_CLK_OUT_1_NONE) ||        \
-                                          ((type) == GLB_CHIP_CLK_OUT_1_SOLO_IN_128FS))
-#else
 #define IS_GLB_CHIP_CLK_OUT_1_TYPE(type) (((type) == GLB_CHIP_CLK_OUT_1_CAM_REF_CLK) || \
                                           ((type) == GLB_CHIP_CLK_OUT_1_I2S_REF_CLK) || \
                                           ((type) == GLB_CHIP_CLK_OUT_1_I2S_MCLK) ||    \
                                           ((type) == GLB_CHIP_CLK_OUT_1_SOLO_IN_128FS))
-#endif
 
 /** @defgroup  GLB_CHIP_CLK_OUT_2_TYPE
  *  @{
@@ -1716,17 +1584,10 @@ typedef union {
 /** @defgroup  GLB_CHIP_CLK_OUT_3_TYPE
  *  @{
  */
-#if defined(CPU_MODEL_A0)
-#define IS_GLB_CHIP_CLK_OUT_3_TYPE(type) (((type) == GLB_CHIP_CLK_OUT_3_CAM_REF_CLK) || \
-                                          ((type) == GLB_CHIP_CLK_OUT_3_I2S_REF_CLK) || \
-                                          ((type) == GLB_CHIP_CLK_OUT_3_NONE) ||        \
-                                          ((type) == GLB_CHIP_CLK_OUT_3_WIFIPLL_48M))
-#else
 #define IS_GLB_CHIP_CLK_OUT_3_TYPE(type) (((type) == GLB_CHIP_CLK_OUT_3_CAM_REF_CLK) || \
                                           ((type) == GLB_CHIP_CLK_OUT_3_I2S_REF_CLK) || \
                                           ((type) == GLB_CHIP_CLK_OUT_3_I2S_MCLK) ||    \
                                           ((type) == GLB_CHIP_CLK_OUT_3_WIFIPLL_48M))
-#endif
 /** @defgroup  GLB_DIG_CLK_TYPE
  *  @{
  */
@@ -1844,17 +1705,6 @@ typedef union {
                                        ((type) == GLB_SLAVE_GRP_0_PSRAMB) ||     \
                                        ((type) == GLB_SLAVE_GRP_0_MAX))
 
-#if defined(CPU_MODEL_A0)
-/** @defgroup  GLB_MINI_MISC_CLOCK_TYPE
- *  @{
- */
-#define IS_GLB_MINI_MISC_CLOCK_TYPE(type) (((type) == GLB_MINI_MISC_FCLK) ||       \
-                                           ((type) == GLB_MINI_MISC_BCLK_SPI1) ||  \
-                                           ((type) == GLB_MINI_MISC_BCLK_UART3) || \
-                                           ((type) == GLB_MINI_MISC_BCLK_TIM1) ||  \
-                                           ((type) == GLB_MINI_MISC_BCLK_I2C2) ||  \
-                                           ((type) == GLB_MINI_MISC_BCLK_PWM1))
-#else
 /** @defgroup  GLB_MINI_MISC_CLOCK_TYPE
  *  @{
  */
@@ -1864,19 +1714,7 @@ typedef union {
                                            ((type) == GLB_MINI_MISC_BCLK_TIM1) ||  \
                                            ((type) == GLB_MINI_MISC_BCLK_I2C2) ||  \
                                            ((type) == GLB_MINI_MISC_BCLK_PWM1))
-#endif
 
-#if defined(CPU_MODEL_A0)
-/** @defgroup  GLB_MINI_MISC_SW_RST_TYPE
- *  @{
- */
-#define IS_GLB_MINI_MISC_SW_RST_TYPE(type) (((type) == GLB_MINI_MISC_SW_RST_DMA2) ||  \
-                                            ((type) == GLB_MINI_MISC_SW_RST_SPI1) ||  \
-                                            ((type) == GLB_MINI_MISC_SW_RST_UART3) || \
-                                            ((type) == GLB_MINI_MISC_SW_RST_TMR1) ||  \
-                                            ((type) == GLB_MINI_MISC_SW_RST_I2C2) ||  \
-                                            ((type) == GLB_MINI_MISC_SW_RST_PWM1))
-#else
 /** @defgroup  GLB_MINI_MISC_SW_RST_TYPE
  *  @{
  */
@@ -1886,36 +1724,20 @@ typedef union {
                                             ((type) == GLB_MINI_MISC_SW_RST_TMR1) ||  \
                                             ((type) == GLB_MINI_MISC_SW_RST_I2C2) ||  \
                                             ((type) == GLB_MINI_MISC_SW_RST_PWM1))
-#endif
 
-#if defined(CPU_MODEL_A0)
-/** @defgroup  GLB_SPI1_CLK_TYPE
- *  @{
- */
-#define IS_GLB_SPI1_CLK_TYPE(type) (((type) == GLB_SPI1_CLK_WIFIPLL_160M) || \
-                                         ((type) == GLB_SPI1_CLK_XCLK))
-#else
 /** @defgroup  GLB_SPI3_CLK_TYPE
  *  @{
  */
 #define IS_GLB_SPI3_CLK_TYPE(type) (((type) == GLB_SPI3_CLK_WIFIPLL_160M) || \
                                          ((type) == GLB_SPI3_CLK_XCLK))
-#endif
 /** @defgroup  GLB_MINI_FCLK_TYPE
  *  @{
  */
-#if defined(CPU_MODEL_A0)
- #define IS_GLB_MINI_FCLK_TYPE(type) (((type) == GLB_MINI_FCLK_XCLK) ||        \
-                                     ((type) == GLB_MINI_FCLK_WIFIPLL_120M) || \
-                                     ((type) == GLB_MINI_FCLK_WIFIPLL_80M) ||  \
-                                     ((type) == GLB_MINI_FCLK_WIFIPLL_48M))
-#else
 #define IS_GLB_MINI_FCLK_TYPE(type) (((type) == GLB_MINI_FCLK_RC32M) ||        \
                                      ((type) == GLB_MINI_FCLK_XTAL) ||         \
                                      ((type) == GLB_MINI_FCLK_WIFIPLL_120M) || \
                                      ((type) == GLB_MINI_FCLK_WIFIPLL_80M) ||  \
                                      ((type) == GLB_MINI_FCLK_WIFIPLL_48M))
-#endif
 
 /*@} end of group GLB_Public_Constants */
 
@@ -2024,6 +1846,7 @@ BL_Err_Type GLB_Config_CPUPLL(uint8_t xtalType, const GLB_CPUPLL_Cfg_Type *pllCf
 BL_Err_Type GLB_Set_CPUPLL_PostOut(uint8_t enable, uint8_t div);
 BL_Err_Type GLB_Config_CPUPLL_To_632P2176M_By_Sdmin(void);
 BL_Err_Type GLB_Config_CPUPLL_To_638P976M_By_Sdmin(void);
+BL_Err_Type GLB_Config_CPUPLL_To_645P12M_By_Sdmin(void);
 BL_Err_Type GLB_Set_WIFIPLL_PostOut(uint8_t enable, uint8_t div);
 /*----------*/
 BL_Err_Type GLB_Set_MCU_System_CLK_Div(uint8_t mcuClkDiv, uint8_t mcuPBclkDiv);
@@ -2046,11 +1869,7 @@ BL_Err_Type GLB_UART_Fun_Sel(uint8_t sig, uint8_t fun);
 BL_Err_Type GLB_Set_SF_CLK(uint8_t enable, uint8_t clkSel, uint8_t div);
 BL_Err_Type GLB_Set_I2C_CLK(uint8_t enable, uint8_t clkSel, uint8_t div);
 BL_Err_Type GLB_Set_I2S_CLK(uint8_t refClkEn, uint8_t refClkDiv, uint8_t inRef, uint8_t outRef);
-#if defined(CPU_MODEL_A0)
-BL_Err_Type GLB_Set_SPI0_CLK(uint8_t enable, uint8_t clkSel, uint8_t div);
-#else
 BL_Err_Type GLB_Set_SPI0_2_CLK(uint8_t enable, uint8_t clkSel, uint8_t div);
-#endif
 BL_Err_Type GLB_SPI_Sig_Swap_Set(uint8_t group, uint8_t swap);
 BL_Err_Type GLB_Set_PWM1_IO_Sel(uint8_t ioSel);
 BL_Err_Type GLB_Set_PDM_IO_Sel(uint8_t ioSel);
@@ -2149,9 +1968,6 @@ BL_Err_Type GLB_Set_MINI_FCLK(uint8_t enable, uint8_t clkSel, uint8_t div);
 BL_Err_Type GLB_MINI_PER_Clock_Gate(uint32_t clk);
 BL_Err_Type GLB_MINI_PER_Clock_UnGate(uint32_t clk);
 BL_Err_Type GLB_Select_LPCPU_Jtag(void);
-#if defined(CPU_MODEL_A0)
-BL_Err_Type GLB_Select_NPCPU_Jtag(void);
-#endif
 BL_Err_Type GLB_SET_JTAG_CHAIN(uint8_t enable);
 BL_Err_Type GLB_Halt_CPU(uint8_t coreID);
 BL_Err_Type GLB_Release_CPU(uint8_t coreID);
@@ -2161,11 +1977,7 @@ BL_Err_Type GLB_Embedded_Flash_Pad_Enable(uint8_t swapIo2Cs);
 BL_Err_Type GLB_Set_WL_MCU_System_CLK(uint8_t clkFreq, uint8_t cpuClkDiv, uint8_t BusClkDiv);
 BL_Err_Type GLB_Set_WL_XCLK_Sel(uint8_t clkSel);
 void GLB_Set_WIFIPLL_Fine_Tune(void);
-#if defined(CPU_MODEL_A0)
-BL_Err_Type GLB_Set_SPI1_CLK(uint8_t enable, uint8_t clkSel, uint8_t div);
-#else
 BL_Err_Type GLB_Set_SPI3_CLK(uint8_t enable, uint8_t clkSel, uint8_t div);
-#endif
 uint32_t GLB_Get_LP_CPU_Status(void);
 uint32_t GLB_Get_Mini_System_Status(void);
 BL_Err_Type GLB_Power_Off_DSIPLL(void);
@@ -2173,10 +1985,8 @@ BL_Err_Type GLB_DSIPLL_Ref_Clk_Sel(uint8_t refClk);
 BL_Err_Type GLB_Power_On_DSIPLL(const GLB_DSIPLL_Cfg_Type *const cfg, uint8_t waitStable);
 BL_Err_Type GLB_Set_DSI_ESC_CLK(uint8_t enable, uint8_t sel, uint8_t div);
 /*----------*/
-#if !defined(CPU_MODEL_A0)
 void GLB_Set_SDH_Timing(GLB_SDH_TIMING_Type *timing);
 void GLB_Set_SDU_Timing(GLB_SDU_TIMING_Type *timing);
-#endif
 BL_Err_Type GLB_Set_Slave_Bus_Protect_Enable(uint32_t slaves);
 BL_Err_Type GLB_Set_Slave_Bus_Protect_Disable(uint32_t slaves);
 BL_Err_Type GLB_Set_Top_Misc_Xtal(uint8_t sel);

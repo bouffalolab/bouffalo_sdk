@@ -175,6 +175,14 @@ make CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap
 make CHIP=bl616cl BOARD=bl616cldk
 ```
 
+With `BOARD=bl616cl_link`, the BSP configures the IP101GR PHY on GPIO23–31.
+The demo starts lwIP before registering EMAC0.
+
+```sh
+make CHIP=bl616cl BOARD=bl616cl_link BUILD_DIR=build_link
+make flash CHIP=bl616cl BOARD=bl616cl_link BUILD_DIR=build_link COMX=/dev/ttyUSB0
+```
+
 ## Test
 
 The HTTP server is already running after network initialization. First inspect

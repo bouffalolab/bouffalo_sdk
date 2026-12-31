@@ -494,7 +494,9 @@ SECTIONS
     SECTION_LOAD_PROLOGUE(rom_text, ,)
     {
 #if defined(CONFIG_WIFI6) && !defined(CONFIG_PSRAM_COPY_CODE)
+#ifdef CONFIG_MACSW_CACHE_AFFINITY
         INCLUDE macsw_cache_affinity.ld.in
+#endif
 #endif
         *(.text*)
         . = ALIGN(CONFIG_PMP_ALIGN_SIZE);

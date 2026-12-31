@@ -495,15 +495,14 @@ void wifi_sta_info_cmd(int argc, char **argv)
     char country_code[3] = { 0 };
     uint8_t channel = 0;
 
-    memset(power_table.pwr_11b, 0, sizeof(rf_pwr_table_t));
+    memset(&power_table, 0, sizeof(power_table));
 
     wifi_mgmr_get_country_code(country_code);
     wifi_mgmr_sta_ip_get(&ip, &mask, &gw, &dns);
     wifi_mgmr_sta_rssi_get(&rssi);
 
 #ifndef BL618DG
-    extern void bl_tpc_power_table_get(int8_t *power_table);
-    bl_tpc_power_table_get((int8_t *)&power_table.pwr_11b);
+    macsw_rf_target_power_get(&power_table, sizeof(power_table));
 #endif
     printf("================================================================\r\n");
 #ifdef CONFIG_ANTDIV_STATIC

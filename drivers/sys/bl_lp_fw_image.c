@@ -8,7 +8,7 @@ static ATTR_NOCACHE_NOINIT_RAM_SECTION struct bflb_sha256_ctx_s ctx_sha256;
 
 static uintptr_t bl_lpfw_ram_addr(void)
 {
-#if defined(BL618DG) && !defined(CPU_MODEL_A0)
+#if defined(BL618DG)
     return ((uintptr_t)__lpfw_share_start__ & 0x0FFFFFFF) | 0xA0000000;
 #else
     return ((uintptr_t)__lpfw_share_start__ & 0x0FFFFFFF) | 0x60000000;

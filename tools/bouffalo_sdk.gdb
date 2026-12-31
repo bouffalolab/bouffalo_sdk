@@ -1,7 +1,65 @@
+# =============================================================================
+# Bouffalo SDK GDB Debugging Commands
+# =============================================================================
+#
+# This file provides GDB macros for debugging FreeRTOS tasks on BL616/BL602
+# chips. It helps analyze task states, stack frames, and FPU context during
+# debugging sessions.
+#
+# Usage:
+#   In GDB, load this file with:
+#     source /path/to/bouffalo_sdk.gdb
+#
+#   Or add to your .gdbinit:
+#     source /path/to/bouffalo_sdk.gdb
+#
+# Available Commands:
+#   task_dump [tcb_addr]  - Dump task details and restore its register context
+#   task_list_ready       - List all ready-state tasks
+#   task_list_wait        - List all waiting/blocked/suspended tasks
+#
+#   Run "help <command>" in GDB for detailed usage of each command, or
+#   "help user-defined" to list all commands defined by this file.
+#
+# Prerequisites:
+#   - FreeRTOS debug symbols must be loaded (TCB_t, xLIST structures)
+#   - pxCurrentTCB global variable must be available
+#   - Target must be halted when using these commands
+#
+# =============================================================================
+
 mem 0x00000000 0xffffffff ro
 set pagination off
 set confirm off
 
+# -----------------------------------------------------------------------------
+# task_dump - Dump FreeRTOS task information and restore register context
+# -----------------------------------------------------------------------------
+# Usage:
+#   task_dump            - Dump current running task (uses pxCurrentTCB)
+#   task_dump <tcb_addr> - Dump specific task by TCB pointer address
+#
+# Description:
+#   This command performs the following:
+#   1. Prints the TCB (Task Control Block) structure of the target task
+#   2. Detects FPU (Floating Point Unit) context status from mstatus register
+#   3. Restores all general-purpose registers from the task's stack
+#   4. Sets $pc to the task's execution point (mepc - 4)
+#   5. Prints backtrace using the restored frame pointer
+#
+# FPU Context Detection:
+#   - FPU_DIRTY (FS=0x3): FPU registers were used, 33 extra words saved
+#   - FPU_CLEAN (FS=0x0-0x2): No FPU context or clean, standard offset
+#
+# Example:
+#   (gdb) task_dump
+#   (gdb) task_dump 0x20001234
+#
+# Notes:
+#   - After running this command, GDB convenience variables ($ra, $a0, etc.)
+#     will contain the task's register values for further inspection
+#   - The backtrace shows the call chain from the task's current execution point
+# -----------------------------------------------------------------------------
 define task_dump
   if $argc == 0
     set $tcb_ptr = pxCurrentTCB
@@ -96,6 +154,42 @@ define task_dump
   bt
 end
 
+document task_dump
+Dump FreeRTOS task details and restore its register context.
+
+Usage:
+    task_dump [tcb_addr]
+
+    With no argument, dumps the currently running task (pxCurrentTCB).
+    With tcb_addr, dumps the task whose TCB is at that address.
+
+Prints the TCB, detects whether the task has a saved FPU context from
+the mstatus FS field, restores all general-purpose registers from the
+task stack, sets $pc to the task's execution point (mepc - 4), and
+prints a backtrace.
+
+After running this command the convenience variables ($sp, $ra, $a0,
+...) hold the selected task's register values, so memory and backtrace
+can be inspected in the context of that task.
+end
+
+# -----------------------------------------------------------------------------
+# task_list - Internal helper to list tasks in a FreeRTOS list
+# -----------------------------------------------------------------------------
+# Usage:
+#   task_list <list_variable>
+#
+# Description:
+#   Iterates through a FreeRTOS xLIST structure and prints information about
+#   each task in the list. This is a helper command used by task_list_ready
+#   and task_list_wait.
+#
+# Output format:
+#   tcb: <address>  mstatus: <hex>  [FPU_DIRTY|FPU_CLEAN]  name: <task_name>
+#
+# Example:
+#   (gdb) task_list xSuspendedTaskList
+# -----------------------------------------------------------------------------
 define task_list
   set $item = $arg0.xListEnd.pxPrevious
   while ($item != &$arg0.xListEnd)
@@ -118,6 +212,43 @@ define task_list
   end
 end
 
+document task_list
+List the FreeRTOS tasks in an xLIST (internal helper).
+
+Usage:
+    task_list <list_variable>
+
+Iterates the given list and prints, for each task, the TCB address, the
+saved mstatus value, the FPU context state ([FPU_DIRTY] or [FPU_CLEAN])
+and the task name. Used by task_list_ready and task_list_wait.
+
+Example:
+    task_list xSuspendedTaskList
+end
+
+# -----------------------------------------------------------------------------
+# task_list_ready - List all tasks in ready state
+# -----------------------------------------------------------------------------
+# Usage:
+#   task_list_ready
+#
+# Description:
+#   Lists all tasks that are in the ready state, waiting to be scheduled.
+#   These tasks are stored in pxReadyTasksLists[], indexed by priority.
+#   Iterates through all priority levels and prints each ready task.
+#
+# Output:
+#   For each ready task:
+#   - TCB address
+#   - mstatus register value (shows FPU state)
+#   - FPU context status [FPU_DIRTY] or [FPU_CLEAN]
+#   - Task name
+#
+# Example:
+#   (gdb) task_list_ready
+#   tcb: 0x20005000  mstatus: 0x1888  [FPU_CLEAN]  name: IDLE
+#   tcb: 0x20005200  mstatus: 0x1888  [FPU_CLEAN]  name: main_task
+# -----------------------------------------------------------------------------
 define task_list_ready
   set $i = 0
   while ($i < sizeof(pxReadyTasksLists)/sizeof(struct xLIST))
@@ -126,6 +257,40 @@ define task_list_ready
   end
 end
 
+document task_list_ready
+List all FreeRTOS tasks in the ready state.
+
+Usage:
+    task_list_ready
+
+Walks pxReadyTasksLists[] across all priority levels and prints, for
+each ready task, the TCB address, saved mstatus value, FPU context
+state ([FPU_DIRTY] or [FPU_CLEAN]) and task name.
+end
+
+# -----------------------------------------------------------------------------
+# task_list_wait - List all waiting/blocked/suspended tasks
+# -----------------------------------------------------------------------------
+# Usage:
+#   task_list_wait
+#
+# Description:
+#   Lists all tasks that are not in ready state. This includes:
+#   - xDelayedTaskList1/2: Tasks blocked on vTaskDelay() or timed waits
+#   - xPendingReadyList: Tasks ready but not yet moved to ready lists
+#   - xSuspendedTaskList: Tasks suspended via vTaskSuspend()
+#
+# Output:
+#   For each waiting task:
+#   - TCB address
+#   - mstatus register value (shows FPU state)
+#   - FPU context status [FPU_DIRTY] or [FPU_CLEAN]
+#   - Task name
+#
+# Example:
+#   (gdb) task_list_wait
+#   tcb: 0x20006000  mstatus: 0x1888  [FPU_CLEAN]  name: worker_task
+# -----------------------------------------------------------------------------
 define task_list_wait
   task_list xDelayedTaskList1
   task_list xDelayedTaskList2
@@ -133,24 +298,14 @@ define task_list_wait
   task_list xSuspendedTaskList
 end
 
-define stailq_len
-  set $cnt = 0
-  set $p = $arg0.stqh_first
-  while $p != 0
-    set $cnt = $cnt + 1
-    set $p = $p->entries.stqe_next
-  end
-  printf "%d\n", $cnt
-end
+document task_list_wait
+List all FreeRTOS tasks that are not in the ready state.
 
-document stailq_len
-  Count BSD sys/queue STAILQ length.
-  Usage: stailq_len list_head
-  Example: stailq_len macsw_txq[0]
-           stailq_len 'components/wireless/wl80211/src/macsw/tx.c'::macsw_txq[0]
-end
+Usage:
+    task_list_wait
 
-define debug_wl80211
-  printf "macsw_txq[0] len: "
-  stailq_len macsw_txq[0]
+Scans xDelayedTaskList1, xDelayedTaskList2, xPendingReadyList and
+xSuspendedTaskList, and prints, for each task, the TCB address, saved
+mstatus value, FPU context state ([FPU_DIRTY] or [FPU_CLEAN]) and task
+name.
 end

@@ -1,6 +1,6 @@
 # BLE 基础：host、controller、GAP 与 GATT
 
-先确认目标芯片、controller 库 variant、host 栈及工程配置。普通非 `CONFIG_GEN_ROM` 构建中，`components/wireless/bluetooth/CMakeLists.txt` 对 BL602/BL702 选择 `blecontroller`，其他分支选择 `btblecontroller`；各自可选预编译库或构建目录产物。host 未禁用且非 beacon-only 时，`CONFIG_NIMBLE=y` 选择 NimBLE，否则选择 `blestack`。`CONFIG_BLUETOOTH` 是菜单入口，实际编译还受 controller、host 和其他配置影响。
+先确认目标芯片、controller 库 variant、host 栈及工程配置。BL616CL 仅支持 BLE，不支持经典蓝牙（BT）。普通非 `CONFIG_GEN_ROM` 构建中，`components/wireless/bluetooth/CMakeLists.txt` 对 BL602/BL702 选择 `blecontroller`，其他分支选择 `btblecontroller`；各自可选预编译库或构建目录产物。host 未禁用且非 beacon-only 时，`CONFIG_NIMBLE=y` 选择 NimBLE，否则选择 `blestack`。`CONFIG_BLUETOOTH` 是菜单入口，实际编译还受 controller、host 和其他配置影响。
 
 `blestack` 提供 Zephyr 风格的 host API；NimBLE 是另一套 host 和 API，二者不能直接混用。controller variant 白名单和 host 连接数等参数需与目标芯片匹配；看 `bluetooth/ble_common_readonly.cmake`、`bluetooth/Kconfig` 和工程 `defconfig`。存在源码目录或 README 构建命令不代表某组合已通过实测。Mesh/Nearby 和无线共存另查对应模块。
 

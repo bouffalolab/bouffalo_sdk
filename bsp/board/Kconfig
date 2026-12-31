@@ -2,8 +2,7 @@
 osource "$BL_SDK_BASE/bsp/board/$BOARD/Kconfig.defconfig"
 
 # Shared defaults for boards using the JY6316 four-slot capture profile.
-# The common player options are still declared in the multimedia Kconfig.
-if BSP_AUDIO_PLAYER && MULTIMEDIA
+if BSP_AUDIO_PLAYER || BSP_AUDIO_PCM
 
 config WAVE_PLAYER_REC_CHANNELS
     default 4 if AUDIO_CODEC_JY6316_ENABLE
@@ -14,7 +13,7 @@ config DVP_RASTER
     default n if CHIP = "bl618dg"
 
 config MULTIMEDIA_VIDEO
-    default y if CHIP = "bl616cl" || CHIP = "bl618dg" || CHIP = "bl602p"
+    default y if CHIP = "bl616cl" || CHIP = "bl618dg"
 
 config GCC_OPTIMISE_LEVEL
     default "-Os" if CHIP = "bl616cl" || CHIP = "bl616" || CHIP = "bl618dg" || CHIP = "bl602p"
@@ -46,7 +45,6 @@ config PSRAM_FOR_AP_SIZE
 
 config PSRAM_ADDRESS
     hex
-    default 0x88000000 if CHIP = "bl618dg" && CPU_MODEL = "a0"
     default 0xb8000000 if CHIP = "bl618dg"
 
 config WRAM_FOR_AP_SIZE
@@ -57,7 +55,8 @@ config WRAM_FOR_AP_SIZE
 
 config RAM_FOR_AP_SIZE
     hex "RAM size for AP" if CHIP = "bl618dg"
-    default 0x6D600 if CHIP = "bl618dg"
+    default 0x50000 if CHIP = "bl618dg" && DVP_RASTER
+    default 0x70000 if CHIP = "bl618dg"
 
 config DBI_DISPLAY_BOARD_MODE
     bool "Use display-board DBI Type B pin mapping" if CHIP = "bl618dg"
@@ -73,7 +72,7 @@ config DPI_DISPLAY_BOARD_MODE
       Route DPI control signals through GPIO 0-3 instead of GPIO 45-48.
 
 menu "Board audio capture layout"
-    depends on BSP_AUDIO_PLAYER
+    depends on (BSP_AUDIO_PLAYER || BSP_AUDIO_PCM)
 
 config BOARD_AUDIO_CAPTURE_MIC_MASK
     hex "Microphone DMA slot mask"

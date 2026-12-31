@@ -1,9 +1,10 @@
 #include "bl_lp_internal.h"
-#if defined(BL618DG) && !defined(CPU_MODEL_A0)
+#if defined(BL618DG)
 #include "bflb_irq.h"
 #endif
 #include "bflb_l1c.h"
 #include "hardware/glb_reg.h"
+#include <nmsis_core.h>
 #if defined(CONFIG_BLUETOOTH) && !defined(CONFIG_BT_CONTROLLER_DISABLE)
 #include "btblecontroller_port.h"
 #endif
@@ -19,6 +20,7 @@ static ATTR_NOCACHE_RAM_SECTION lp_fw_bcn_loss_t beacon_loss_info = { 0 };
 static ATTR_NOCACHE_RAM_SECTION lp_fw_jtag_t lp_fw_jtag_parameter = { 0 };
 static ATTR_NOCACHE_RAM_SECTION lp_fw_uart_t lp_fw_uart_cfg = { 0 };
 static ATTR_NOCACHE_RAM_SECTION lp_fw_clock_t lp_fw_clock_cfg = { 0 };
+static ATTR_NOCACHE_RAM_SECTION lp_fw_pmp_para_t lp_fw_pmp_parameter = { 0 };
 static ATTR_NOCACHE_RAM_SECTION lp_fw_ble_para_t lp_fw_ble_parameter = { 0 };
 static ATTR_NOCACHE_RAM_SECTION lp_fw_spdt_para_t lp_fw_spdt_parameter = { 0 };
 static ATTR_NOCACHE_RAM_SECTION lp_fw_wake_plan_t wake_plan = { 0 };
@@ -152,14 +154,14 @@ ATTR_TCM_CONST_SECTION int lp_fw_wake_plan_build(const lp_fw_wake_sched_t *sched
 
 static uintptr_t bl618dg_lpfw_ram_addr(void)
 {
-#if defined(BL618DG) && !defined(CPU_MODEL_A0)
+#if defined(BL618DG)
     return ((uintptr_t)__lpfw_share_start__ & 0x0FFFFFFF) | 0xA0000000;
 #else
     return ((uintptr_t)__lpfw_share_start__ & 0x0FFFFFFF) | 0x60000000;
 #endif
 }
 
-#if defined(BL618DG) && !defined(CPU_MODEL_A0)
+#if defined(BL618DG)
 static void ATTR_TCM_SECTION bl_lp_all_irq_disable(void)
 {
     for (int i = 0; i < IRQn_LAST; i++) {
@@ -549,6 +551,16 @@ int bl_lp_rf_path_set(const uint8_t *spdt_gpio, uint8_t spdt_enabled, uint8_t gp
     return 0;
 }
 
+static void lp_fw_pmp_para_save(lp_fw_pmp_para_t *pmp)
+{
+    for (uint32_t i = 0; i < sizeof(pmp->pmpaddr) / sizeof(pmp->pmpaddr[0]); i++) {
+        pmp->pmpaddr[i] = __get_PMPADDRx(i);
+    }
+    for (uint32_t i = 0; i < sizeof(pmp->pmpcfg) / sizeof(pmp->pmpcfg[0]); i++) {
+        pmp->pmpcfg[i] = __get_PMPCFGx(i);
+    }
+}
+
 int bl_lp_fw_init(void)
 {
     int ret;
@@ -570,6 +582,9 @@ int bl_lp_fw_init(void)
 
     /* clean iot2lp_para */
     memset(iot2lp_para, 0, (uint32_t)&iot2lp_para->reset_keep - (uint32_t)iot2lp_para);
+
+    lp_fw_pmp_para_save(&lp_fw_pmp_parameter);
+    iot2lp_para->pmp_parameter = &lp_fw_pmp_parameter;
 
     memset(&wake_plan, 0, sizeof(wake_plan));
     iot2lp_para->wake_plan = &wake_plan;
@@ -887,7 +902,7 @@ int ATTR_TCM_SECTION bl_lp_fw_enter(bl_lp_fw_cfg_t *bl_lp_fw_cfg)
     LP_HOOK(pre_user, bl_lp_fw_cfg);
 
     __disable_irq();
-#if defined(BL618DG) && !defined(CPU_MODEL_A0)
+#if defined(BL618DG)
     bl_lp_all_irq_disable();
 #endif
 
@@ -1183,33 +1198,6 @@ int ATTR_TCM_SECTION bl_lp_fw_enter(bl_lp_fw_cfg_t *bl_lp_fw_cfg)
                          "csrw    mstatus, t0\n\t");
     /* csrwi   fcsr, 0 */
 #endif
-#if defined(CPU_MODEL_A0)
-    /* enable mxstatus THEADISAEE */
-    uint32_t mxstatus = __get_MXSTATUS();
-    mxstatus |= (1 << 22);
-    /* enable mxstatus MM */
-    mxstatus |= (1 << 15);
-    __set_MXSTATUS(mxstatus);
-
-    /* get interrupt level from info */
-    CLIC->CLICCFG =
-        (((CLIC->CLICINFO & CLIC_INFO_CLICINTCTLBITS_Msk) >> CLIC_INFO_CLICINTCTLBITS_Pos) << CLIC_CLICCFG_NLBIT_Pos);
-
-    /* tspend interrupt will be clear auto*/
-    /* tspend use positive interrupt */
-#ifdef CONFIG_IRQ_USE_VECTOR
-    CLIC->CLICINT[MSOFT_IRQn].ATTR = 0x3;
-    // CLIC->CLICINT[SDU_SOFT_RST_IRQn].ATTR = 0x3;
-#else
-    CLIC->CLICINT[MSOFT_IRQn].ATTR = 0x2;
-    // CLIC->CLICINT[SDU_SOFT_RST_IRQn].ATTR = 0x2;
-#endif
-
-    /* disable mexstatus SPUSHEN and SPSWAPEN for ipush/ipop*/
-    uint32_t mexstatus = __get_MEXSTATUS();
-    mexstatus &= ~(0x3 << 16);
-    __set_MEXSTATUS(mexstatus);
-#else
     /* NMI causes map to 0xFFF, shared with mtvec */
     __RV_CSR_SET(CSR_MMISC_CTL, MMISC_CTL_NMI_CAUSE_FFF);
     /* Enable Branch Prediction Unit */
@@ -1233,7 +1221,6 @@ int ATTR_TCM_SECTION bl_lp_fw_enter(bl_lp_fw_cfg_t *bl_lp_fw_cfg)
 #else
     ECLIC_SetShvIRQ(MSOFT_IRQn, 0);
     ECLIC_SetTrigIRQ(MSOFT_IRQn, 1);
-#endif
 #endif
 
     bl_lp_vtime_after_sleep();

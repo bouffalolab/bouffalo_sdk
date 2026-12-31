@@ -65,6 +65,17 @@ menu "Supplicant"
             Build the staged P2P support for wl80211 + bl_supplicant.
             This also enables the WPS foundation required by P2P.
 
+    config PMKSA_CACHE
+        bool "Enable PMKSA cache for SAE/802.1X fast reconnect"
+        default n
+        help
+            Cache the PMK after a successful SAE or 802.1X authentication so
+            that the next connection to the same BSSID can put the PMKID into
+            the RSN IE and skip the full authentication, going straight to
+            the 4-way handshake. A rejected cached attempt (e.g. status 53
+            after an AP reboot) automatically drops the stale entry and the
+            next attempt falls back to full authentication.
+
     menuconfig WPA_11KV_SUPPORT
         bool "Enable 802.11k, 802.11v APIs handling in supplicant"
         default n

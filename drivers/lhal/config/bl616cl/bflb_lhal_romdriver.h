@@ -333,9 +333,11 @@ typedef enum {
     ((void (*)(struct bflb_device_s *dev)) \
     ROM_APITABLE[BFLB_LHAL_ROMAPI_INDEX_bflb_dma_channel_deinit])
 
+#if 0
 #define romapi_bflb_dma_channel_lli_reload \
     ((int (*)(struct bflb_device_s *dev, struct bflb_dma_channel_lli_pool_s *lli_pool, uint32_t max_lli_count, struct bflb_dma_channel_lli_transfer_s *transfer, uint32_t count)) \
     ROM_APITABLE[BFLB_LHAL_ROMAPI_INDEX_bflb_dma_channel_lli_reload])
+#endif
 
 #define romapi_bflb_dma_channel_lli_link_head \
     ((void (*)(struct bflb_device_s *dev, struct bflb_dma_channel_lli_pool_s *lli_pool, uint32_t used_lli_count)) \

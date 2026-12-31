@@ -37,4 +37,8 @@ CONFIG_COREDUMP             	=n
 CONFIG_CONSOLE_UART_BAUDRATE    =460800
 
 # FreeRTOS kernel settings
+ifeq ($(CHIP),bl616)
+ifeq ($(CONFIG_LMAC154),y)
 CONFIG_FREERTOS_TICK_HOOK = y
+endif
+endif

@@ -18,6 +18,8 @@ extern "C" {
 #define BT_A2DP_PROFILE_VERSION     0x0103
 #include "avdtp.h"
 
+struct bt_conn;
+
 /** @brief Stream Structure */
 struct bt_a2dp_stream {
 	/* TODO */
@@ -95,6 +97,27 @@ struct bt_a2dp_config {
 	uint8_t max_bitpool;
 };
 
+/** Negotiated AAC-LC parameters passed to the SDK playback backend. */
+struct bt_a2dp_aac_config {
+	uint32_t sample_rate;
+	uint32_t bitrate;
+	uint8_t channels;
+	uint8_t object_type;
+	uint8_t vbr;      /**< 1 for variable bitrate, 0 for constant bitrate. */
+};
+
+/* SDK overrides these weak hooks. Initialization must succeed before the AAC
+ * SEP is advertised. write() receives one complete LATM AudioMuxElement.
+ * The buffer is valid only for the duration of the call. */
+int aac2pcm_decode_init(void);
+/* Older playback backends default to 44.1 kHz. Override after adding 48 kHz. */
+bool aac2pcm_supports_sample_rate(uint32_t sample_rate_hz);
+void *aac2pcm_player_open(const struct bt_a2dp_aac_config *config);
+int aac2pcm_player_start(void *handle);
+int aac2pcm_player_write(void *handle, const void *buf, unsigned int size);
+int aac2pcm_player_stop(void *handle);
+void aac2pcm_player_close(void *handle);
+
 /** @brief Stream End Point Media Type */
 enum MEDIA_TYPE {
 	/** Audio Media Type */
@@ -132,6 +155,42 @@ struct a2dp_callback {
     void (*start_cfm)(void);
 	void (*suspend_cfm)(void);
 };
+
+/** Accepted configuration of one local A2DP Sink endpoint. */
+struct bt_a2dp_sink_config {
+    uint8_t local_seid;        /**< Local Sink SEID (unshifted). */
+    uint8_t remote_seid;       /**< Peer Source SEID (unshifted). */
+    uint8_t codec_id;          /**< BT_A2DP_CODEC_TYPE_SBC or BT_A2DP_CODEC_TYPE_AAC. */
+    uint32_t sample_rate_hz;
+    uint8_t channels;
+    union {
+        struct {
+            uint8_t channel_mode;      /**< A2DP_SBC_CH_MODE_* */
+            uint8_t block_length;       /**< Samples per subband (4, 8, 12 or 16). */
+            uint8_t subbands;
+            uint8_t allocation_method; /**< A2DP_SBC_ALLOC_MTHD_* */
+            uint8_t min_bitpool;
+            uint8_t max_bitpool;
+        } sbc;
+        struct {
+            uint8_t object_type;       /**< A2DP_AAC_OBJECT_* */
+            uint8_t vbr;               /**< 1 for variable bitrate, 0 for constant bitrate. */
+            uint32_t bitrate_bps;      /**< Negotiated AAC Bit Rate field. */
+        } aac;
+    } codec;
+};
+
+typedef void (*bt_a2dp_sink_config_cb_t)(struct bt_conn *conn,
+                                       const struct bt_a2dp_sink_config *config);
+
+/** Register one callback for accepted Sink SetConfiguration and Reconfigure.
+ *
+ *  The callback runs in the Bluetooth stack context after configuration
+ *  is stored. The snapshot and connection are borrowed for the call.
+ *  Register before negotiation to receive the first configuration.
+ *  A new registration replaces the previous callback. NULL clears it.
+ */
+void bt_a2dp_sink_register_config_cb(bt_a2dp_sink_config_cb_t callback);
 
 #if defined(BFLB_BREDR_PATCH_A2DP_DISCOVERY_CALLBACK)
 typedef void (*bt_a2dp_discovery_cb_t)(struct bt_conn *conn,
@@ -172,7 +231,7 @@ void a2dp_cb_register(struct a2dp_callback *cb);
  *
  *  This function is to be called after the conn parameter is obtained by
  *  performing a GAP procedure. The API is to be used to establish A2DP
- *  connection between devices.
+ *  connection between devices. The A2DP Source supports one session.
  *
  *  @param conn Pointer to bt_conn structure.
  *
@@ -200,7 +259,8 @@ int bt_a2dp_delay_report(struct bt_conn *conn);
  *
  *  This function is used for registering the stream end points. The user has
  *  to take care of allocating the memory, the preset pointer and then pass the
- *  required arguments. Also, only one sep can be registered at a time.
+ *  required arguments. Multiple codec SEPs may be registered for one role.
+ *  A Sink accepts one configured media stream at a time.
  *
  *  @param endpoint Pointer to bt_a2dp_endpoint structure.
  *  @param media_type Media type that the Endpoint is.
@@ -217,16 +277,41 @@ int bt_a2dp_register_endpoint(struct bt_a2dp_endpoint *endpoint,
  */
 int a2dp_sbc_decode_init();
 
-/** @brief Print current sink stream statistics (one log line). */
-void bt_a2dp_sink_stats_print(void);
-
-/** @brief Configure periodic sink statistics reporting.
- *
- *  @param period_seconds Dump interval in seconds; 0 stops the periodic dump.
- *
- *  @return 0 in case of success and error code in case of error.
+/** Statistics for one sink stream or one reporting interval.
+ *  Sequence numbers are valid when packets is nonzero. Sequence gaps count
+ *  skipped numbers at reception time, even if late packets arrive later.
  */
-int bt_a2dp_sink_stats_set_period(uint32_t period_seconds);
+struct bt_a2dp_sink_stats {
+    uint64_t payload_bytes;
+    uint32_t duration_ms;
+    uint32_t bitrate_kbps;
+    uint32_t packets;
+    uint32_t sequence_gaps;
+    uint32_t duplicates;
+    uint32_t out_of_order;
+    uint32_t invalid_packets;
+    uint32_t frames;
+    uint32_t reassembled_frames;
+    uint32_t dropped_frames;
+    uint32_t write_errors;
+    uint16_t first_sequence;
+    uint16_t last_sequence;
+    uint8_t codec;
+    uint8_t streaming;      /**< 1 while streaming, 0 once stopped. */
+};
+
+/** Read the current stream or the last completed stream. Returns -ENODATA
+ *  before the first successful Start. A completed stream stays frozen.
+ */
+int bt_a2dp_sink_get_stats(struct bt_a2dp_sink_stats *stats);
+
+/** Called on the Bluetooth work queue. The snapshot is valid during the call. */
+typedef void (*bt_a2dp_sink_stats_cb_t)(const struct bt_a2dp_sink_stats *stats);
+
+/** Report interval statistics while streaming. The interval survives Suspend.
+ *  Pass zero seconds to disable reporting. A nonzero interval requires a callback.
+ */
+int bt_a2dp_sink_set_stats_interval(uint32_t seconds, bt_a2dp_sink_stats_cb_t callback);
 
 /** @brief SBC decode process.
  *
@@ -242,7 +327,68 @@ int bt_stream_suspend(struct bt_conn *conn);
  * Valid when A2DP is registered as Source and its media stream is established.
  */
 int bt_a2dp_get_media_tx_mtu(struct bt_conn *conn, uint16_t *mtu);
+
+/** @brief Submit 44.1 kHz, 16-bit stereo PCM to the built-in SBC encoder.
+ *
+ *  Supply PCM in 512-byte blocks. The encoder task consumes the buffer
+ *  asynchronously, so it must remain valid until consumed.
+ *
+ *  @return Zero on successful submission, -ENOTCONN without a Source stream,
+ *          or -ENOTSUP when the stream uses another codec.
+ */
 int bt_a2dp_send_media(const void *buf, uint32_t size);
+
+/** @brief Supply the local AAC Source encoder's constant bitrate.
+ *
+ *  This optional weak hook is called by bt_a2dp_register(BT_A2DP_SOURCE).
+ *  Return the 44.1 kHz stereo AAC-LC bitrate in bits/s, or zero for SBC only.
+ */
+uint32_t bt_a2dp_source_aac_bitrate(void);
+
+/** @brief Register SBC and AAC Source endpoints.
+ *  @param aac_bitrate_bps Nonzero 44.1 kHz stereo AAC-LC CBR in bits/s.
+ *  @return Zero on success or a negative errno.
+ */
+int bt_a2dp_source_register_with_aac(uint32_t aac_bitrate_bps);
+
+/** @brief Select AAC preference for the next locally initiated configuration. */
+void bt_a2dp_source_prefer_aac(bool prefer);
+
+/** @brief Get the AVDTP state of the Source media stream.
+ *  @param conn Bluetooth connection with an AVDTP session.
+ *  @param codec_id Optional output, written when a codec is configured.
+ *  @return An AVDTP stream state, -EINPROGRESS while a procedure is pending,
+ *          or a negative errno. A failed configuration or Open is reported
+ *          after recovery and can be retried with bt_a2dp_source_open_media().
+ */
+int bt_a2dp_source_get_media_state(struct bt_conn *conn, uint8_t *codec_id);
+
+/** @brief Check if a discovered peer endpoint supports local Source settings.
+ *  @return 1 if compatible, 0 if incompatible, or -ENODATA before discovery.
+ */
+int bt_a2dp_source_peer_has_codec(struct bt_conn *conn, uint8_t codec);
+
+/** @brief Close a paused media stream while retaining the AVDTP session. */
+int bt_a2dp_source_close_media(struct bt_conn *conn);
+
+/** @brief Configure and open media with a discovered peer endpoint.
+ *  Call bt_stream_resume() after the stream reaches AVDTP_OPEN.
+ */
+int bt_a2dp_source_open_media(struct bt_conn *conn, uint8_t codec);
+
+/** @brief Get the codec ID of the active stream used by Source media APIs. */
+int bt_a2dp_source_get_codec(void);
+
+/** @brief Send one encoded AAC-LC LATM AudioMuxElement.
+ *
+ *  Supply a complete 44.1 kHz stereo frame without a LOAS header. Call from
+ *  one producer task. The buffer is borrowed for the duration of the call.
+ *
+ *  The call is paced at 1024 samples per frame. It returns -ENOTCONN if the
+ *  Source media stream is unavailable, -ENOTSUP for a different codec,
+ *  -ETIMEDOUT for a missed deadline, or -ENOMEM for TX buffer pressure.
+ */
+int bt_a2dp_source_send_aac(const void *buf, uint16_t size);
 
 #ifdef __cplusplus
 }

@@ -30,6 +30,10 @@ static struct {
     bool rec_enable;
     bool rec_path_enabled;
     bool rec_callback_active;
+    bool rec_stop;
+    uint32_t rec_duration_ms;
+    uint64_t rec_received_samples;
+    bool rec_discontinuous;
     wave_player_capture_layout_t capture_layout;
     wave_player_rec_cb_t rec_cb;
     void *rec_cb_user_data;
@@ -55,6 +59,7 @@ uint16_t wave_player_get_mic_mute_mask(void)
 }
 static jmp_buf done;
 static unsigned reads, calls;
+static unsigned expected_samples = 9;
 static bool stop_on_invalidate;
 static const int context;
 
@@ -81,7 +86,7 @@ static void capture(const wave_player_rec_frame_t *frame, void *ctx)
 {
     assert(g_audio.rec_callback_active);
     assert(ctx == &context && frame->sample_rate_hz == 16000);
-    assert(frame->channels == WAVE_PLAYER_REC_CHANNELS && frame->samples_per_channel == 9);
+    assert(frame->channels == WAVE_PLAYER_REC_CHANNELS && frame->samples_per_channel == expected_samples);
     assert(frame->samples == g_audio.cap_blocks[message.block_idx]);
     assert(frame->muted_mic_mask == mic_muted_mask);
     assert(frame->layout.mic_mask == g_audio.capture_layout.mic_mask);
@@ -222,5 +227,21 @@ int main(void)
     g_audio.rec_path_enabled = true;
     message.epoch = g_audio.cap_epoch;
     run(); assert(calls == 1);
-    puts("Capture slots, role metadata, stale DMA rejection, gates and raw-slot ring passed");
+    /* A 1 ms window at 16 kHz contains one complete nine-sample period
+     * and seven samples from the next period. */
+    g_audio.rec_duration_ms = 1;
+    run();
+    assert(calls == 1 && !g_audio.rec_stop && g_audio.rec_received_samples == 9);
+    message.first_sample_index = 9;
+    expected_samples = 7;
+    run();
+    assert(calls == 1 && g_audio.rec_stop && g_audio.rec_received_samples == 16);
+    message.first_sample_index = 18;
+    run();
+    assert(calls == 0 && !g_audio.rec_discontinuous);
+    g_audio.rec_received_samples = 0;
+    g_audio.rec_stop = false;
+    run();
+    assert(calls == 0 && g_audio.rec_stop && g_audio.rec_discontinuous);
+    puts("Capture slots, stale DMA rejection, timed sample boundaries and capture gaps passed");
 }

@@ -175,6 +175,8 @@ struct bt_hci_cmd_hdr {
 						BT_LE_FEAT_BIT_PHY_CODED)
 #define BT_FEAT_LE_PRIVACY(feat)                BT_LE_FEAT_TEST(feat, \
 						BT_LE_FEAT_BIT_PRIVACY)
+#define BT_FEAT_LE_EXT_SCAN(feat)               BT_LE_FEAT_TEST(feat, \
+						BT_LE_FEAT_BIT_EXT_SCAN)
 #define BT_FEAT_LE_EXT_ADV(feat)                BT_LE_FEAT_TEST(feat, \
 						BT_LE_FEAT_BIT_EXT_ADV)
 #define BT_FEAT_LE_EXT_PER_ADV(feat)            BT_LE_FEAT_TEST(feat, \
@@ -934,6 +936,8 @@ struct bt_hci_cp_le_set_adv_enable {
 
 #define BT_HCI_LE_SCAN_FP_NO_WHITELIST          0x00
 #define BT_HCI_LE_SCAN_FP_USE_WHITELIST         0x01
+#define BT_HCI_LE_SCAN_FP_EXT_NO_FILTER         0x02
+#define BT_HCI_LE_SCAN_FP_EXT_FILTER            0x03
 
 struct bt_hci_cp_le_set_scan_param {
 	u8_t  scan_type;

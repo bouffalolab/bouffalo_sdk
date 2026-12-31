@@ -1,9 +1,7 @@
 #include "bflb_l1c.h"
 #include "bflb_core.h"
 
-#if defined(BL616) ||   \
-    (defined(BL616CL) || defined(BL602P)) || \
-    (defined(BL618DG) && defined(CPU_MODEL_A0) && !defined(CPU_LP))
+#if defined(BL616) || defined(BL616CL) || defined(BL602P)
 /* Xuantie T-head  */
 #include "csi_core.h"
 
@@ -124,7 +122,7 @@ ATTR_TCM_SECTION void bflb_l1c_dcache_clean_invalidate_range(void *addr, uint32_
 #endif
 }
 
-#elif (defined(BL618DG) && !defined(CPU_MODEL_A0) && !defined(CPU_LP))
+#elif (defined(BL618DG) && !defined(CPU_LP))
 /* Nuclei */
 #include "nmsis_core.h"
 #include <risc-v/bflb_rv_privilege.h>

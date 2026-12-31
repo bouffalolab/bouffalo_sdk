@@ -14,6 +14,13 @@ config LWIP
 
 if LWIP
 
+config LWIP_IRAM_OPTIMIZATION
+    bool "Run lwIP hot paths in on-chip RAM"
+    default n
+    help
+      Move selected TCP, IPv4, checksum and buffer operations from Flash
+      to on-chip RAM. Disable to leave more RAM available for the heap.
+
 config IPV6
     bool "IPv6"
     default n
@@ -182,6 +189,13 @@ config WEBSOCKET
       Build the WebSocket upgrade and framing support.
 
 endif # CONFIG_HTTP
+
+config XWEBSOCKET
+    bool "WebSocket client (librws)"
+    depends on LWIP && POSIX && MBEDTLS
+    default n
+    help
+      Build the WebSocket client for ws:// and wss:// connections.
 
 config MQTT
     bool "MQTT"

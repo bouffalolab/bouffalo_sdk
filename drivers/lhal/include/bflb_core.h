@@ -7,7 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/errno.h>
-#if !defined(BL618DG) || defined(CPU_MODEL_A0) || defined(CPU_LP)
+#if !defined(BL618DG) || defined(CPU_LP)
 #include <risc-v/csr.h>
 #endif
 #include <risc-v/riscv_arch.h>
@@ -53,9 +53,9 @@
 #define BFLB_PSRAM_BASE 0x50000000
 #elif 0
 #define BFLB_PSRAM_BASE 0x54000000
-#elif (defined(BL618DG) && defined(CPU_MODEL_A0)) || (defined(BL616CL) || defined(BL602P))
+#elif defined(BL616CL) || defined(BL602P)
 #define BFLB_PSRAM_BASE 0x88000000
-#elif defined(BL618DG) && !defined(CPU_MODEL_A0)
+#elif defined(BL618DG)
 #define BFLB_PSRAM_BASE 0xB8000000
 #endif
 

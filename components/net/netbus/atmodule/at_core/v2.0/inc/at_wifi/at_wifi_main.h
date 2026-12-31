@@ -119,6 +119,8 @@ bool at_wifi_sta_provision_busy(void);
 
 int at_wifi_sta_disconnect(void);
 
+int at_wifi_sta_ip4_addr_get(uint32_t *addr, uint32_t *mask, uint32_t *gw, uint32_t *dns);
+
 int at_wifi_sta_wps_pbc(bool enable, int auth);
 
 int at_wifi_sta_set_reconnect(void);

@@ -107,4 +107,9 @@ void platform_hook_tcpip_rx(void) __attribute__((weak));
 #ifdef CFG_LPM
 uint8_t platform_get_chip_version(void);
 #endif
+
+/* Return -1 when the platform has no HE MCS override. */
+int platform_get_he_mcs(void);
+/* Return -1 to use the MACSW bandwidth defaults. */
+int platform_get_wifi_bw_caps(void);
 #endif

@@ -1,6 +1,8 @@
 #include "bflb_sec_sha.h"
 #include "hardware/sec_eng_reg.h"
 
+#define SHA_UPDATE_TIMEOUT_MS 300U
+
 #define PUT_UINT32_BE(n, b, i)               \
     {                                        \
         (b)[(i)] = (uint8_t)((n) >> 24);     \
@@ -26,6 +28,21 @@
         (b)[(i) + 6] = (uint8_t)((n) >> 8);  \
         (b)[(i) + 7] = (uint8_t)((n));       \
     }
+
+static inline bool bflb_sha_update_length_fits(uint64_t len, uint32_t pending, uint32_t block_size)
+{
+    if (pending != 0) {
+        uint32_t fill = block_size - pending;
+
+        if (len < fill) {
+            return true;
+        }
+
+        len -= fill;
+    }
+
+    return len / block_size <= BFLB_SHA_MAX_BLOCKS_PER_SUBMIT;
+}
 
 void bflb_sha_init(struct bflb_device_s *dev, uint8_t mode)
 {
@@ -110,8 +127,13 @@ int bflb_sha1_update(struct bflb_device_s *dev, struct bflb_sha1_ctx_s *ctx, con
     uint32_t left;
     uint64_t start_time;
 
-    if (len == 0) {
+    if (len == 0U) {
         return 0;
+    }
+
+    left = ctx->total[0] & 0x3F;
+    if (!bflb_sha_update_length_fits(len, left, sizeof(ctx->sha_buf))) {
+        return -EINVAL;
     }
 
     reg_base = dev->reg_base;
@@ -124,7 +146,6 @@ int bflb_sha1_update(struct bflb_device_s *dev, struct bflb_sha1_ctx_s *ctx, con
         regval &= ~SEC_ENG_SE_SHA_0_HASH_SEL;
     }
 
-    left = ctx->total[0] & 0x3F;
     fill = 64 - left;
 
     ctx->total[0] += len;
@@ -157,7 +178,7 @@ int bflb_sha1_update(struct bflb_device_s *dev, struct bflb_sha1_ctx_s *ctx, con
     if (fill > 0) {
         start_time = bflb_mtimer_get_time_ms();
         while (getreg32(reg_base + SEC_ENG_SE_SHA_0_CTRL_OFFSET) & SEC_ENG_SE_SHA_0_BUSY) {
-            if ((bflb_mtimer_get_time_ms() - start_time) > 100) {
+            if ((bflb_mtimer_get_time_ms() - start_time) > SHA_UPDATE_TIMEOUT_MS) {
                 return -ETIMEDOUT;
             }
         }
@@ -186,7 +207,7 @@ int bflb_sha1_update(struct bflb_device_s *dev, struct bflb_sha1_ctx_s *ctx, con
     if (len > 0) {
         start_time = bflb_mtimer_get_time_ms();
         while (getreg32(reg_base + SEC_ENG_SE_SHA_0_CTRL_OFFSET) & SEC_ENG_SE_SHA_0_BUSY) {
-            if ((bflb_mtimer_get_time_ms() - start_time) > 100) {
+            if ((bflb_mtimer_get_time_ms() - start_time) > SHA_UPDATE_TIMEOUT_MS) {
                 return -ETIMEDOUT;
             }
         }
@@ -197,7 +218,7 @@ int bflb_sha1_update(struct bflb_device_s *dev, struct bflb_sha1_ctx_s *ctx, con
 
     start_time = bflb_mtimer_get_time_ms();
     while (getreg32(reg_base + SEC_ENG_SE_SHA_0_CTRL_OFFSET) & SEC_ENG_SE_SHA_0_BUSY) {
-        if ((bflb_mtimer_get_time_ms() - start_time) > 100) {
+        if ((bflb_mtimer_get_time_ms() - start_time) > SHA_UPDATE_TIMEOUT_MS) {
             return -ETIMEDOUT;
         }
     }
@@ -214,8 +235,12 @@ int bflb_sha1_once_padded(struct bflb_device_s *dev, const uint8_t *input, uint8
     uint32_t reg_base;
     uint64_t start_time;
 
-    if (nblock == 0) {
+    if (nblock == 0U) {
         return 0;
+    }
+
+    if (nblock > BFLB_SHA_MAX_BLOCKS_PER_SUBMIT) {
+        return -EINVAL;
     }
 
     reg_base = dev->reg_base;
@@ -289,8 +314,13 @@ int bflb_sha512_update(struct bflb_device_s *dev, struct bflb_sha512_ctx_s *ctx,
     uint32_t left;
     uint64_t start_time;
 
-    if (len == 0) {
+    if (len == 0U) {
         return 0;
+    }
+
+    left = ctx->total[0] & 0x7F;
+    if (!bflb_sha_update_length_fits(len, left, sizeof(ctx->sha_buf))) {
+        return -EINVAL;
     }
 
     reg_base = dev->reg_base;
@@ -303,7 +333,6 @@ int bflb_sha512_update(struct bflb_device_s *dev, struct bflb_sha512_ctx_s *ctx,
         regval &= ~SEC_ENG_SE_SHA_0_HASH_SEL;
     }
 
-    left = ctx->total[0] & 0x7F;
     fill = 128 - left;
 
     ctx->total[0] += (uint64_t)len;
@@ -335,7 +364,7 @@ int bflb_sha512_update(struct bflb_device_s *dev, struct bflb_sha512_ctx_s *ctx,
     if (fill > 0) {
         start_time = bflb_mtimer_get_time_ms();
         while (getreg32(reg_base + SEC_ENG_SE_SHA_0_CTRL_OFFSET) & SEC_ENG_SE_SHA_0_BUSY) {
-            if ((bflb_mtimer_get_time_ms() - start_time) > 100) {
+            if ((bflb_mtimer_get_time_ms() - start_time) > SHA_UPDATE_TIMEOUT_MS) {
                 return -ETIMEDOUT;
             }
         }
@@ -364,7 +393,7 @@ int bflb_sha512_update(struct bflb_device_s *dev, struct bflb_sha512_ctx_s *ctx,
     if (len > 0) {
         start_time = bflb_mtimer_get_time_ms();
         while (getreg32(reg_base + SEC_ENG_SE_SHA_0_CTRL_OFFSET) & SEC_ENG_SE_SHA_0_BUSY) {
-            if ((bflb_mtimer_get_time_ms() - start_time) > 100) {
+            if ((bflb_mtimer_get_time_ms() - start_time) > SHA_UPDATE_TIMEOUT_MS) {
                 return -ETIMEDOUT;
             }
         }
@@ -375,7 +404,7 @@ int bflb_sha512_update(struct bflb_device_s *dev, struct bflb_sha512_ctx_s *ctx,
 
     start_time = bflb_mtimer_get_time_ms();
     while (getreg32(reg_base + SEC_ENG_SE_SHA_0_CTRL_OFFSET) & SEC_ENG_SE_SHA_0_BUSY) {
-        if ((bflb_mtimer_get_time_ms() - start_time) > 100) {
+        if ((bflb_mtimer_get_time_ms() - start_time) > SHA_UPDATE_TIMEOUT_MS) {
             return -ETIMEDOUT;
         }
     }
@@ -699,8 +728,13 @@ int bflb_sha1_link_update(struct bflb_device_s *dev,
     uint32_t left;
     uint64_t start_time;
 
-    if (len == 0) {
+    if (len == 0U) {
         return 0;
+    }
+
+    left = ctx->total[0] & 0x3F;
+    if (!bflb_sha_update_length_fits(len, left, sizeof(ctx->sha_buf))) {
+        return -EINVAL;
     }
 
     reg_base = dev->reg_base;
@@ -708,7 +742,6 @@ int bflb_sha1_link_update(struct bflb_device_s *dev,
     /* Set link address */
     putreg32(ctx->link_addr, reg_base + SEC_ENG_SE_SHA_0_LINK_OFFSET);
 
-    left = ctx->total[0] & 0x3F;
     fill = 64 - left;
 
     ctx->total[0] += len;
@@ -743,7 +776,7 @@ int bflb_sha1_link_update(struct bflb_device_s *dev,
     if (fill > 0) {
         start_time = bflb_mtimer_get_time_ms();
         while (getreg32(reg_base + SEC_ENG_SE_SHA_0_CTRL_OFFSET) & SEC_ENG_SE_SHA_0_BUSY) {
-            if ((bflb_mtimer_get_time_ms() - start_time) > 100) {
+            if ((bflb_mtimer_get_time_ms() - start_time) > SHA_UPDATE_TIMEOUT_MS) {
                 return -ETIMEDOUT;
             }
         }
@@ -764,7 +797,7 @@ int bflb_sha1_link_update(struct bflb_device_s *dev,
     if (len > 0) {
         start_time = bflb_mtimer_get_time_ms();
         while (getreg32(reg_base + SEC_ENG_SE_SHA_0_CTRL_OFFSET) & SEC_ENG_SE_SHA_0_BUSY) {
-            if ((bflb_mtimer_get_time_ms() - start_time) > 100) {
+            if ((bflb_mtimer_get_time_ms() - start_time) > SHA_UPDATE_TIMEOUT_MS) {
                 return -ETIMEDOUT;
             }
         }
@@ -775,7 +808,7 @@ int bflb_sha1_link_update(struct bflb_device_s *dev,
 
     start_time = bflb_mtimer_get_time_ms();
     while (getreg32(reg_base + SEC_ENG_SE_SHA_0_CTRL_OFFSET) & SEC_ENG_SE_SHA_0_BUSY) {
-        if ((bflb_mtimer_get_time_ms() - start_time) > 100) {
+        if ((bflb_mtimer_get_time_ms() - start_time) > SHA_UPDATE_TIMEOUT_MS) {
             return -ETIMEDOUT;
         }
     }
@@ -809,8 +842,13 @@ int bflb_sha512_link_update(struct bflb_device_s *dev,
     uint32_t left;
     uint64_t start_time;
 
-    if (len == 0) {
+    if (len == 0U) {
         return 0;
+    }
+
+    left = ctx->total[0] & 0x7F;
+    if (!bflb_sha_update_length_fits(len, left, sizeof(ctx->sha_buf))) {
+        return -EINVAL;
     }
 
     reg_base = dev->reg_base;
@@ -818,7 +856,6 @@ int bflb_sha512_link_update(struct bflb_device_s *dev,
     /* Set link address */
     putreg32(ctx->link_addr, reg_base + SEC_ENG_SE_SHA_0_LINK_OFFSET);
 
-    left = ctx->total[0] & 0x7F;
     fill = 128 - left;
 
     ctx->total[0] += len;
@@ -1132,6 +1169,12 @@ int bflb_sha_crc32_link_work(struct bflb_device_s *dev, uint32_t addr, const uin
     uint32_t reg_base;
     uint64_t start_time;
 
+    if (len == 0U || (len % 4U) != 0U || len > UINT16_MAX * 4U) {
+        return -EINVAL;
+    }
+
+    uint32_t blocks = len * 8U / 32U;
+
     reg_base = dev->reg_base;
     /* Link address should word align */
     if ((addr & 0x03) != 0) {
@@ -1145,7 +1188,7 @@ int bflb_sha_crc32_link_work(struct bflb_device_s *dev, uint32_t addr, const uin
     *(uint32_t *)(uintptr_t)(addr + 4) = (uint32_t)(uintptr_t)in;
 
     /* Set data length , 32 bits per block*/
-    *((uint16_t *)(uintptr_t)addr + 1) = len * 8 / 32;
+    *((uint16_t *)(uintptr_t)addr + 1) = (uint16_t)blocks;
 
     /* Trigger */
     regval = getreg32(reg_base + SEC_ENG_SE_SHA_0_CTRL_OFFSET);

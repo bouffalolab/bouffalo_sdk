@@ -78,7 +78,7 @@ static uint32_t bflb_sp_boot_parse_is_pkhash_valid(uint8_t pk_src, uint8_t *pkha
     }
 #endif
 
-#if defined(CHIP_BL618DG) && !defined(CPU_MODEL_A0)
+#if defined(CHIP_BL618DG)
     if (g_efuse_cfg.app_sign_type == HAL_APP_SIGN_SAME_AS_BOOT2) {
         return hal_boot2_is_pkhash_valid(&g_efuse_cfg, pkhash, sign_type);
     }

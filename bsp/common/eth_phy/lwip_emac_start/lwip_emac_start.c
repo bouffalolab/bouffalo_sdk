@@ -30,9 +30,20 @@
 #include "ephy_general.h"
 #include "lwip_netif_emac.h"
 #include "lwip_emac_start.h"
+#include "sysinit.h"
 
 #define DBG_TAG "LWIP_EMAC_START"
 #include "log.h"
+
+#if defined(CONFIG_SYSINIT) && defined(CONFIG_FREERTOS) && !defined(CONFIG_WIFI4) && !defined(CONFIG_WIFI6)
+static void lwip_emac_tcpip_sysinit(const void *arg)
+{
+    (void)arg;
+    _tcpip_init(NULL, NULL);
+}
+
+SYSINIT(lwip_emac_tcpip, SI_SUB_NET, SI_ORDER_FIRST, lwip_emac_tcpip_sysinit, NULL);
+#endif
 
 /** @name Static IPv4 configuration
  *
@@ -270,9 +281,14 @@ static int lwip_emac_netif_config(void)
         ip_addr_t gateway;
 
 #if LWIP_DHCP
-        ip_addr_set_zero_ip4(&ipaddr);
-        ip_addr_set_zero_ip4(&netmask);
-        ip_addr_set_zero_ip4(&gateway);
+        /* Avoid ip_addr_set_zero_ip4(): its pointer-null check triggers
+         * -Werror=address for these local variables in strict GCC builds. */
+        ipaddr = (ip_addr_t){0};
+        netmask = (ip_addr_t){0};
+        gateway = (ip_addr_t){0};
+        IP_SET_TYPE_VAL(ipaddr, IPADDR_TYPE_V4);
+        IP_SET_TYPE_VAL(netmask, IPADDR_TYPE_V4);
+        IP_SET_TYPE_VAL(gateway, IPADDR_TYPE_V4);
 #else
         /* The static IPv4 subnet follows the EMAC data port, so a single-port
          * setup that uses port 1 still gets the port-1 subnet. */

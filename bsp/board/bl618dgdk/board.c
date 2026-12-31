@@ -97,24 +97,12 @@ static void ATTR_CLOCK_SECTION __attribute__((noinline, unused)) system_clock_in
     if (GLB_CORE_ID_AP == GLB_Get_Core_Type()) {
         /* wifipll/cpupll */
         GLB_Power_On_XTAL_And_PLL_CLK(GLB_XTAL_40M, GLB_PLL_WIFIPLL | GLB_PLL_CPUPLL);
-#if defined(CPU_MODEL_A0)
-        GLB_Set_MCU_System_CLK(GLB_MCU_SYS_CLK_TOP_WIFIPLL_320M);
-        HBN_Set_MCU_XCLK_Sel(HBN_MCU_XCLK_RC32M);
-        GLB_Set_WL_MCU_System_CLK(GLB_WL_MCU_SYS_CLK_CPUPLL_DIV1, 0, 2);
-#else
         GLB_Set_MCU_System_CLK(GLB_MCU_SYS_CLK_CPUPLL_DIV1);
         HBN_Set_MCU_XCLK_Sel(HBN_MCU_XCLK_XTAL);
         GLB_Set_WL_MCU_System_CLK(GLB_WL_MCU_SYS_CLK_WIFIPLL_DIV2, 0, 1);
-#endif
         GLB_Set_WL_XCLK_Sel(GLB_WL_MCU_XCLK_XTAL);
-#if !defined(CPU_MODEL_A0)
         /* RC32M=32M */
         AON_Set_RC32M_Speed_As_8M(0);
-#else
-        /* RC32M=32M */
-        //AON_Set_RC32M_Speed_As_8M(0);
-        *(volatile uint32_t *)(0x2008F994) = 0x5A000000;
-#endif
 
         CPU_Set_MTimer_CLK(ENABLE, BL_MTIMER_SOURCE_CLOCK_MCU_XCLK,
                            Clock_System_Clock_Get(BL_SYSTEM_CLOCK_XCLK) / 1000000 - 1);
@@ -143,13 +131,8 @@ static void __attribute__((unused)) peripheral_clock_init(void)
         PERIPHERAL_CLOCK_DMA0_ENABLE();
         PERIPHERAL_CLOCK_UART0_ENABLE();
         PERIPHERAL_CLOCK_UART1_ENABLE();
-#if defined(CPU_MODEL_A0)
-        PERIPHERAL_CLOCK_SPI0_ENABLE();
-        PERIPHERAL_CLOCK_SPI1_ENABLE();
-#else
         PERIPHERAL_CLOCK_SPI0_2_ENABLE();
         PERIPHERAL_CLOCK_SPI3_ENABLE();
-#endif
         PERIPHERAL_CLOCK_I2C0_ENABLE();
         PERIPHERAL_CLOCK_PWM0_ENABLE();
         PERIPHERAL_CLOCK_TIMER0_1_WDG_ENABLE();
@@ -161,13 +144,8 @@ static void __attribute__((unused)) peripheral_clock_init(void)
 
         GLB_Set_UART_CLK(ENABLE, HBN_UART_CLK_XCLK, 0);
 
-#if defined(CPU_MODEL_A0)
-        GLB_Set_SPI1_CLK(ENABLE, GLB_SPI1_CLK_WIFIPLL_160M, 0);
-        GLB_Set_SPI0_CLK(ENABLE, GLB_SPI_CLK_WIFIPLL_160M, 0);
-#else
         GLB_Set_SPI0_2_CLK(ENABLE, GLB_SPI_CLK_WIFIPLL_160M, 0);
         GLB_Set_SPI3_CLK(ENABLE, GLB_SPI3_CLK_WIFIPLL_160M, 0);
-#endif
         GLB_Set_DBI_CLK(ENABLE, GLB_DBI_CLK_MCU_MUXPLL_160M, 0);
         GLB_Set_I2C_CLK(ENABLE, GLB_I2C_CLK_XCLK, 0);
         GLB_Set_ADC_CLK(ENABLE, GLB_ADC_CLK_XCLK, 1);
@@ -180,11 +158,7 @@ static void __attribute__((unused)) peripheral_clock_init(void)
         GLB_Set_Display_CLK(ENABLE, GLB_DP_CLK_WIFIPLL_96M, 3);
         GLB_Set_Audio_AUTO_CLK(DISABLE);
         // GLB_Set_Audio_ADC_CLK(ENABLE, 2);
-#if defined(CPU_MODEL_A0)
-        GLB_Set_PKA_CLK_Sel(GLB_PKA_CLK_WIFIPLL_160M);
-#else
         GLB_Set_PKA_CLK_Sel(GLB_PKA_CLK_WIFIPLL_320M);
-#endif
         GLB_Swap_MCU_SPI_0_MOSI_With_MISO(0);
         GLB_Swap_MCU_SPI_1_MOSI_With_MISO(0);
     }
@@ -235,6 +209,10 @@ static void peripheral_clock_init_lp(void)
     tmpVal = 0;
     tmpVal = BL_SET_REG_BITS_VAL(tmpVal, GLB_CGEN_S2_WIFI, 1);         // ungate wifi
     tmpVal = BL_SET_REG_BITS_VAL(tmpVal, GLB_CGEN_S1_EXT_EMI_MISC, 1); // ungate emi_misc
+
+#ifdef CONFIG_BSP_SDH_SD
+    tmpVal = BL_SET_REG_BITS_VAL(tmpVal, GLB_CGEN_S1_EXT_SDH, 1);      // ungate sdh for MSC after wakeup
+#endif
 
     // tmpVal = BL_SET_REG_BITS_VAL(tmpVal, GLB_CGEN_S1_EXT_DMA2, 1); // ungate dma2
     // tmpVal = BL_SET_REG_BITS_VAL(tmpVal, GLB_CGEN_S1_EXT_EMAC, 1); // ungate emac
@@ -539,7 +517,7 @@ void np_board_main(void)
         printf("0x24000000(wl cpu clock cfg):%08x\r\n", *(volatile uint32_t *)(0x24000000));
         printf("0x24000004(wl cpu divid cfg):%08x\r\n", *(volatile uint32_t *)(0x24000004));
         printf("mtimer current counter:%lld\r\n", bflb_mtimer_get_time_us());
-#if defined(CPU_MODEL_A0) || defined(CPU_LP)
+#if defined(CPU_LP)
         cycle_l = __get_MCYCLE();
         cycle_h = __get_MCYCLEH();
 #else
@@ -751,11 +729,7 @@ static void board_secondary_init(const void *arg)
 #ifdef CONFIG_DUALCORE_NP_ENABLE
     boot_up_np();
 #endif
-#if defined(CPU_MODEL_A0)
-    boot_up_lp(0x0);
-#else
     boot_up_lp(0x10000);
-#endif
 }
 SYSINIT(board_secondary, SI_SUB_DRIVERS, SI_ORDER_FIFTH, board_secondary_init, NULL);
 #endif
@@ -847,6 +821,69 @@ __attribute__((weak)) uint32_t get_fattime(void)
 
 #ifdef CONFIG_SHELL
 #include "shell.h"
+#if defined(CONFIG_IPC) && defined(CONFIG_RPMSG_SERVICE_MODE_MASTER)
+#include "bflb_multi_core_sync.h"
+#elif defined(CONFIG_IPC) && defined(CONFIG_RPMSG_SERVICE)
+#include "flash_ops_rpmsg.h"
+#endif
+
+#ifdef CPU_AP
+#include <stdlib.h>
+#include "bl618dg_aon.h"
+
+static void wdt_cmd(int argc, char **argv)
+{
+    /* Nominal SDK timeouts for consecutive codes starting at WDG_RESET_TIME_1MS9. */
+    static const uint32_t timeout_presets_ms[] = {
+        2, 4, 8, 16, 32, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000, 32000, 64000, 128000, 256000, 512000,
+    };
+    const unsigned long max_timeout_ms =
+        timeout_presets_ms[sizeof(timeout_presets_ms) / sizeof(timeout_presets_ms[0]) - 1];
+    char *end;
+    unsigned long timeout_ms;
+    size_t preset = 0;
+    uintptr_t irq_state;
+
+    if (argc == 2 && strcmp(argv[1], "feed") == 0) {
+        irq_state = bflb_irq_save();
+        bool enabled = BL_IS_REG_BIT_SET(BL_RD_REG(AON_BASE, AON_WDT), AON_CR_ANO_WDT_EN);
+        if (enabled) {
+            AON_Wdg_Kick();
+        }
+        bflb_irq_restore(irq_state);
+        printf("AON WDT %s\r\n", enabled ? "fed" : "is disabled");
+        return;
+    }
+
+    if (argc != 3 || strcmp(argv[1], "enable") != 0) {
+        printf("Usage: wdt enable <timeout_ms> | wdt feed\r\n");
+        return;
+    }
+
+    timeout_ms = strtoul(argv[2], &end, 10);
+    if (argv[2][0] < '0' || argv[2][0] > '9' || *end != '\0' || timeout_ms == 0 || timeout_ms > max_timeout_ms) {
+        printf("AON WDT timeout must be 1-%lu ms\r\n", max_timeout_ms);
+        return;
+    }
+
+    while (timeout_presets_ms[preset] < timeout_ms) {
+        preset++;
+    }
+
+    irq_state = bflb_irq_save();
+    AON_Wdg_Stop();
+    if (AON_Wdg_Init(WDG_RESET_TIME_1MS9 + preset) != SUCCESS) {
+        bflb_irq_restore(irq_state);
+        printf("Failed to configure AON WDT\r\n");
+        return;
+    }
+    AON_Wdg_Start();
+    AON_Wdg_Kick();
+    bflb_irq_restore(irq_state);
+    printf("AON WDT enabled, nominal timeout %lu ms\r\n", (unsigned long)timeout_presets_ms[preset]);
+}
+SHELL_CMD_EXPORT_ALIAS(wdt_cmd, wdt, enable or feed the AON watchdog);
+#endif /* CPU_AP */
 
 static void show_sys_version_cmd(int argc, char **argv)
 {
@@ -855,20 +892,74 @@ static void show_sys_version_cmd(int argc, char **argv)
 SHELL_CMD_EXPORT_ALIAS(show_sys_version_cmd, sysver, show sys version);
 
 #if !defined(CPU_LP)
+static void reopen_bootrom_log_cmd(int argc, char **argv)
+{
+    const uint32_t efuse_offset = 0x5c;
+    const uint32_t log_mask = 1U << 6;
+    struct bflb_device_s *dev = bflb_device_get_by_name("ef_ctrl");
+    uint32_t value = 0;
+    uintptr_t irq_state;
+
+    if (dev == NULL) {
+        printf("Cannot access the eFuse controller.\r\n");
+        return;
+    }
+    printf("WARNING: Enabling BootROM UART log permanently programs eFuse and is IRREVERSIBLE.\r\n");
+    if (argc != 2 || strcmp(argv[1], "--force") != 0) {
+        printf("Usage: reopen_bootrom_log --force\r\n");
+        return;
+    }
+
+    /* Protect the read/modify/write and verification sequence from local interrupts. */
+    irq_state = bflb_irq_save();
+    bflb_ef_ctrl_read_direct(dev, efuse_offset, &value, 1, 1);
+    if (value & log_mask) {
+        bflb_irq_restore(irq_state);
+        printf("BootROM UART log is already enabled; nothing programmed.\r\n");
+        return;
+    }
+
+    value |= log_mask;
+    bflb_ef_ctrl_write_direct(dev, efuse_offset, &value, 1, 1);
+    bflb_ef_ctrl_read_direct(dev, efuse_offset, &value, 1, 1);
+    bflb_irq_restore(irq_state);
+
+    if (!(value & log_mask)) {
+        printf("ERROR: eFuse readback verification failed.\r\n");
+        return;
+    }
+    printf("BootROM UART log enabled and verified. Reset to take effect.\r\n");
+}
+SHELL_CMD_EXPORT_ALIAS(reopen_bootrom_log_cmd, reopen_bootrom_log, permanently enable BootROM UART log);
+
 extern int bl_sys_reset_por(void);
 
 static void reboot_cmd(int argc, char **argv)
 {
+    HBN_Set_User_Boot_Config(0);
     if (argc > 1) {
         if (strcmp(argv[1], "uart") == 0) {
             HBN_Set_User_Boot_Config(1);
         }
     }
+#if defined(CONFIG_IPC) && defined(CONFIG_RPMSG_SERVICE_MODE_MASTER)
+    bflb_sys_reboot_mcs();
+#else
+#if defined(CONFIG_IPC) && defined(CONFIG_RPMSG_SERVICE)
+    int ret = bflb_reboot_rpmsg();
+
+    if (ret == 0) {
+        arch_delay_ms(100);
+        return;
+    }
+    printf("RPMsg reboot failed (%d), falling back to POR\r\n", ret);
+#endif
     bl_sys_reset_por();
+#endif
 }
 SHELL_CMD_EXPORT_ALIAS(reboot_cmd, reboot, reboot);
 
-#define MFG_CONFIG_REG (0x2000F100)
+#define MFG_CONFIG_REG (0x2008F100)
 #define MFG_CONFIG_VAL ("0mfg")
 
 void mfg_config(void)

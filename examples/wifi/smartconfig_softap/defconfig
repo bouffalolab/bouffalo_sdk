@@ -11,7 +11,6 @@ CONFIG_LITTLEFS  =y
 CONFIG_HTTPD=y
 
 ifeq ($(CHIP),bl618dg)
-    CONFIG_WRAM_FOR_AP_SIZE = 0x28000
 CONFIG_OVERRIDE_PTFILE =partition_cfg_4M.toml
 endif
 

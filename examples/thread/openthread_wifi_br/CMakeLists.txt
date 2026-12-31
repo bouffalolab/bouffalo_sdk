@@ -4,9 +4,11 @@ find_package(bouffalo_sdk REQUIRED HINTS $ENV{BL_SDK_BASE})
 
 sdk_add_compile_definitions(-DAPP_PRINT=printf)
 sdk_add_compile_definitions(-DWL_NIC=0)
+sdk_add_compile_definitions(-DOT_TASK_SIZE=4096)
 
 sdk_add_compile_definitions(-DOPENTHREAD_PROJECT_CORE_CONFIG_FILE=\"openthread-core-proj-config.h\")
 sdk_add_compile_definitions(-DOPENTHREAD_CORE_CONFIG_PLATFORM_CHECK_FILE=\"openthread-core-platform-config-check.h\")
+target_sources(app PRIVATE otbr_cmd.c)
 
 get_target_property(SDK_INTF_LIB_LINK_OPTIONS sdk_intf_lib INTERFACE_LINK_OPTIONS)
 
@@ -16,8 +18,6 @@ foreach(item ${SDK_INTF_LIB_LINK_OPTIONS})
 endforeach()
 
 sdk_add_include_directories(.)
-
-target_sources(app PRIVATE otbr_cmd.c)
 
 sdk_set_main_file(main.c)
 

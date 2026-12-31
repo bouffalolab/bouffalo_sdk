@@ -92,11 +92,7 @@ void boot_up_lp(uint32_t address)
 
     if (mini_code_src != NULL && mini_code_len != 0) {
         GLB_Release_Mini_Sys();
-#if defined(CPU_MODEL_A0)
-        GLB_Set_MINI_FCLK(ENABLE, GLB_MINI_FCLK_XCLK, 0);
-#else
         GLB_Set_MINI_FCLK(ENABLE, GLB_MINI_FCLK_RC32M, 0);
-#endif
         //GLB_Select_LPCPU_Jtag();
         arch_delay_us(10);
 

@@ -45,7 +45,6 @@
 #include "bflb_flash.h"
 #include "bflb_sp_port.h"
 
-#if !defined(CPU_MODEL_A0)
 static uint32_t hal_boot2_get_boot2_pk_hash_offset(uint32_t slot)
 {
     switch (slot) {
@@ -114,7 +113,6 @@ uint32_t hal_boot2_is_pkhash_valid(const boot2_efuse_hw_config *efuse_cfg, const
     BOOT2_MSG_DBG("PK hash no valid slot matched\r\n");
     return 0;
 }
-#endif
 
 /****************************************************************************/ /**
  * @brief  init boot2 system clock
@@ -127,24 +125,12 @@ uint32_t hal_boot2_is_pkhash_valid(const boot2_efuse_hw_config *efuse_cfg, const
 void hal_boot2_init_clock(void)
 {
     GLB_Power_On_XTAL_And_PLL_CLK(GLB_XTAL_40M, GLB_PLL_WIFIPLL | GLB_PLL_CPUPLL);
-#if defined(CPU_MODEL_A0)
-    GLB_Set_MCU_System_CLK(GLB_MCU_SYS_CLK_TOP_WIFIPLL_320M);
-    HBN_Set_MCU_XCLK_Sel(HBN_MCU_XCLK_XTAL);
-    GLB_Set_WL_MCU_System_CLK(GLB_WL_MCU_SYS_CLK_CPUPLL_DIV1, 0, 2);
-#else
     GLB_Set_MCU_System_CLK(GLB_MCU_SYS_CLK_CPUPLL_DIV1);
     HBN_Set_MCU_XCLK_Sel(HBN_MCU_XCLK_XTAL);
     GLB_Set_WL_MCU_System_CLK(GLB_WL_MCU_SYS_CLK_WIFIPLL_DIV2, 0, 1);
-#endif
     GLB_Set_WL_XCLK_Sel(GLB_WL_MCU_XCLK_XTAL);
-#if !defined(CPU_MODEL_A0)
     /* RC32M=32M */
     AON_Set_RC32M_Speed_As_8M(0);
-#else
-    /* RC32M=32M */
-    //AON_Set_RC32M_Speed_As_8M(0);
-    *(volatile uint32_t *)(0x2008F994) = 0x5A000000;
-#endif
 
     CPU_Reset_MTimer();
     /* set mtimer clock 1M */
@@ -470,9 +456,7 @@ void hal_boot2_get_efuse_cfg(boot2_efuse_hw_config *efuse_cfg)
     struct boot_efuse_sw_cfg0_t sw_cfg0;
     struct boot_efuse_sw_cfg1_t sw_cfg1;
     uint32_t tmpval = 0;
-#if !defined(CPU_MODEL_A0)
     uint32_t pk_hash_revoke = 0;
-#endif
 
     /* get app encrypt and sign type */
     bflb_ef_ctrl_read_direct(NULL, 0x7C, (uint32_t *)&app_encrypt_sign, 1, 0);
@@ -518,21 +502,11 @@ void hal_boot2_get_efuse_cfg(boot2_efuse_hw_config *efuse_cfg)
         switch (efuse_cfg->app_sign_type) {
             case HAL_APP_SIGN_SAME_AS_BOOT2:
                 efuse_cfg->sign[i] = ((struct boot_efuse_sw_cfg1_t)sw_cfg1).sign_cfg;
-#if !defined(CPU_MODEL_A0)
                 bflb_ef_ctrl_read_direct(NULL, HAL_BOOT2_PK_HASH_REVOKE_OFFSET, &pk_hash_revoke, 1, 0);
                 efuse_cfg->pk_hash_revoke = (pk_hash_revoke >> HAL_BOOT2_PK_HASH_REVOKE_POS) &
                                             HAL_BOOT2_PK_HASH_REVOKE_MASK;
-#else
-                bflb_ef_ctrl_read_direct(NULL, 0x1C, (uint32_t *)efuse_cfg->pk_hash_cpu[i], HAL_BOOT2_PK_HASH_SIZE / 4, 0);
-#if HAL_BOOT2_SUPPORT_SIGN_SHA384
-                if (efuse_cfg->sign[i] == HAL_BOOT_SIGN_TYPE_ECC_SHA384) {
-                    /* Read additional 16 bytes (4 words) for SHA384 pk hash at offset 32 bytes */
-                    bflb_ef_ctrl_read_direct(NULL, 0xC0, (uint32_t *)((uint8_t *)efuse_cfg->pk_hash_cpu[i] + HAL_BOOT2_PK_HASH_SIZE), 4, 0);
-                }
-#endif
-#endif
                 break;
-#if defined(BL618DG) && !defined(CPU_MODEL_A0)
+#if defined(BL618DG)
             case HAL_APP_SIGN_INDIVIDUAL_SHA256:
                 efuse_cfg->sign[i] = HAL_BOOT_SIGN_TYPE_ECC_SHA256;
                 bflb_ef_ctrl_read_direct(NULL, HAL_BOOT2_APP_PK0_HASH_OFFSET, (uint32_t *)efuse_cfg->pk_hash_cpu[i], HAL_BOOT2_PK_HASH_SIZE / 4, 0);
@@ -592,11 +566,7 @@ void hal_boot2_get_efuse_cfg(boot2_efuse_hw_config *efuse_cfg)
 void hal_boot2_reset_sec_eng(void)
 {
     GLB_AHB_MCU_Software_Reset(GLB_AHB_MCU_SW_SEC_ENG);
-#if defined(CPU_MODEL_A0)
-    GLB_Set_PKA_CLK_Sel(GLB_PKA_CLK_WIFIPLL_160M);
-#else
     GLB_Set_PKA_CLK_Sel(GLB_PKA_CLK_WIFIPLL_320M);
-#endif
 }
 
 /****************************************************************************/ /**

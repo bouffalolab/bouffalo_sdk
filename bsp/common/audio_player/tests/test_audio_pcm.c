@@ -2,7 +2,7 @@
 /* Exercise the production session owner with controlled RTOS/DMA failures. */
 #define _POSIX_C_SOURCE 200809L
 #include "audio_pcm.h"
-#include "wave_player_pcm.h"
+#include "audio_pcm_engine.h"
 #include "dma_mgr.h"
 #include <math.h>
 #include <FreeRTOS.h>
@@ -36,7 +36,7 @@ static unsigned tx_starts;
 static bool fail_init;
 static bool fail_config;
 static bool fail_start;
-static bool fail_reload;
+static bool fail_resume;
 static bool tx_registers_reloaded;
 static bool tx_peripheral_paused;
 static bool tx_dma_restarted;
@@ -62,11 +62,6 @@ static pthread_mutex_t handoff_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t handoff_condition = PTHREAD_COND_INITIALIZER;
 static void (*capture_reservation_hook)(void);
 static uint8_t hardware_tokens[4];
-struct bflb_dma_channel_lli_transfer_s {
-    uint32_t src_addr;
-    uint32_t dst_addr;
-    uint32_t nbytes;
-};
 static struct {
     unsigned size;
     unsigned used;
@@ -77,12 +72,9 @@ static struct {
     void *dma_ch_tx;
     void *dma_ch_rx;
     dma_mgr_periph_info_t dma_tx_info;
-    uint32_t tx_llipool[8];
-    int16_t pcm_ping[WAVE_PLAYER_OUT_SAMPLES * 2];
-    int16_t pcm_pong[WAVE_PLAYER_OUT_SAMPLES * 2];
     wave_player_backend_t playback_backend;
     uint32_t tx_block_bytes;
-    uint32_t tx_lli_count;
+    unsigned tx_ready;
     uint32_t out_hz;
     uint32_t cap_hz;
     uint32_t logical_tx_block_bytes;
@@ -98,6 +90,10 @@ static struct {
     bool rec_stop;
     bool stop;
     bool paused;
+    bool playback_eos;
+    bool drain_fence_valid;
+    uint32_t drain_start_completion;
+    uint32_t drain_periods;
     TaskHandle_t wave_task;
     TaskHandle_t cap_task;
     wave_player_capture_layout_t capture_layout;
@@ -108,6 +104,7 @@ static struct {
     int wave_rb;
 } g_audio;
 #include "mock_codec_channel_caps.h"
+static uint32_t playback_flush_epoch;
 static wave_player_playback_frame_cb_t playback_frame_cb;
 static void *playback_frame_user_data;
 static int audio_pcm_lock(void);
@@ -187,8 +184,11 @@ static int audio_io_resume(bool sync_controls)
     (void)sync_controls;
     assert(g_audio.io_started);
     assert(tx_peripheral_paused && tx_dma_restarted && tx_registers_reloaded);
-    tx_peripheral_paused = false;
     ++tx_resumes;
+    if (fail_resume) {
+        return -EIO;
+    }
+    tx_peripheral_paused = false;
     return 0;
 }
 
@@ -219,7 +219,7 @@ static uint8_t wave_player_default_capture_channels(void)
     return 4;
 }
 
-int wave_player_init(const wave_player_hw_cfg_t *config)
+int audio_pcm_engine_init(const wave_player_hw_cfg_t *config)
 {
     ++init_calls;
     if (fail_init) {
@@ -282,30 +282,20 @@ static void bflb_dma_channel_stop(void *device)
     tx_registers_reloaded = false;
 }
 
-static int bflb_dma_channel_lli_reload(void *device, void *pool, uint32_t capacity,
-                                       struct bflb_dma_channel_lli_transfer_s *transfers, uint32_t count)
+static void wave_player_tx_reset(unsigned primed)
 {
-    assert(device == g_audio.dma_ch_tx && pool == g_audio.tx_llipool && capacity >= count && count == 2);
-    assert(transfers[0].src_addr == (uint32_t)(uintptr_t)g_audio.pcm_ping);
-    assert(transfers[1].src_addr == (uint32_t)(uintptr_t)g_audio.pcm_pong);
-    assert(transfers[0].dst_addr == DMA_ADDR_I2S_TDR && transfers[1].dst_addr == DMA_ADDR_I2S_TDR);
-    assert(transfers[0].nbytes == g_audio.tx_block_bytes && transfers[1].nbytes == g_audio.tx_block_bytes);
-    assert(tx_peripheral_paused);
-    if (fail_reload) {
-        return -1;
-    }
+    assert(tx_peripheral_paused && primed == g_audio.tx_ready);
     tx_registers_reloaded = true;
-    return 2;
+}
+
+static bool wave_player_tx_drain_pending(void)
+{
+    return false;
 }
 
 static void bflb_dma_channel_tcint_clear(void *device)
 {
     assert(device == g_audio.dma_ch_tx);
-}
-
-static void bflb_dma_channel_lli_link_head(void *device, void *pool, uint32_t count)
-{
-    assert(device == g_audio.dma_ch_tx && pool == g_audio.tx_llipool && count == g_audio.tx_lli_count);
 }
 
 static void bflb_dma_channel_start(void *device)
@@ -316,7 +306,7 @@ static void bflb_dma_channel_start(void *device)
     ++tx_starts;
 }
 
-static int wave_player_start_internal(void)
+static int audio_pcm_start_task(void)
 {
     if (capture_reservation_hook != NULL) {
         void (*hook)(void) = capture_reservation_hook;
@@ -360,6 +350,9 @@ static uint32_t wave_player_trim_buffer_internal(uint32_t max_bytes)
 static void wave_player_flush_internal(void)
 {
     fake_ring.used = 0;
+    ++playback_flush_epoch;
+    g_audio.playback_eos = false;
+    g_audio.drain_fence_valid = false;
 }
 
 int audio_codec_set_speaker_channel_mute(audio_codec_dev_t *codec, uint16_t mask, bool mute)
@@ -441,8 +434,11 @@ int audio_codec_set_mic_channel_mute(audio_codec_dev_t *codec, uint16_t mask, bo
 
 /* Exercise the real engine boundary and session module together. The engine
  * primitives above provide controlled RTOS, codec and DMA failures. */
-#include "wave_player_pcm_engine_under_test.h"
-#include "../audio_pcm.c"
+#include "audio_pcm_engine_under_test.h"
+struct bflb_device_s {
+    uint8_t idx;
+};
+#include "../../audio_pcm/audio_pcm.c"
 
 static char cli_message[160];
 
@@ -844,6 +840,8 @@ int main(void)
 {
     current_task = &current_task;
     test_cli_uninitialized();
+    audio_pcm_codec_info_t identity;
+    assert(audio_pcm_get_codec_info(AUDIO_PCM_CAPTURE, &identity) == -ENODEV);
     fake_ring.size = 11;
     const wave_player_hw_cfg_t hardware = {
         .i2s_dev_name = "i2s0",
@@ -859,6 +857,17 @@ int main(void)
     fail_init = false;
     assert(audio_pcm_init(&hardware) == 0);
     assert(audio_pcm_init(&hardware) == -EALREADY);
+    assert(audio_pcm_get_codec_info(AUDIO_PCM_CAPTURE, NULL) == -EINVAL);
+    assert(audio_pcm_get_codec_info((audio_pcm_direction_t)2, &identity) == -EINVAL);
+    struct bflb_device_s i2c = { .idx = 1 };
+    g_audio.play_codec.type = AUDIO_CODEC_TYPE_ES8311;
+    g_audio.play_codec.i2c = &i2c;
+    g_audio.play_codec.i2c_addr = 0x18;
+    g_audio.cap_codec.type = AUDIO_CODEC_TYPE_BL;
+    assert(audio_pcm_get_codec_info(AUDIO_PCM_PLAYBACK, &identity) == 0);
+    assert(identity.type == AUDIO_CODEC_TYPE_ES8311 && identity.i2c_port == 1 && identity.i2c_addr == 0x18);
+    assert(audio_pcm_get_codec_info(AUDIO_PCM_CAPTURE, &identity) == 0);
+    assert(identity.type == AUDIO_CODEC_TYPE_BL && identity.i2c_port == UINT8_MAX);
     unsigned initialized = init_calls;
     unsigned char initialized_state[sizeof(g_audio)];
     memcpy(initialized_state, &g_audio, sizeof(g_audio));
@@ -876,8 +885,8 @@ int main(void)
     };
     assert(audio_controls_init(&narrow_controls) == 0);
     assert(wave_player_set_speaker_mute(true) == 0 && wave_player_get_speaker_mute());
-    wave_player_pcm_engine_state_t narrow_state;
-    wave_player_pcm_engine_snapshot(&narrow_state);
+    audio_pcm_engine_state_t narrow_state;
+    audio_pcm_engine_snapshot(&narrow_state);
     assert(!narrow_state.muted);
     audio_controls_config_t full_controls = narrow_controls;
     full_controls.speaker_mask = 3;
@@ -969,6 +978,23 @@ int main(void)
     audio_pcm_unlock();
     assert(audio_pcm_write(output, pcm, 12) == 10 && fake_ring.used == 10);
     assert(audio_pcm_write(output, pcm, 3) == -EINVAL);
+    /* A writer can submit new data after an interrupted drain without reopening. */
+    assert(audio_pcm_drain(output, 0) == -ETIMEDOUT);
+    fake_ring.used -= 2;
+    assert(audio_pcm_write(output, pcm, 2) == 2 && !g_audio.playback_eos);
+    assert(audio_pcm_drain(output, 0) == -ETIMEDOUT);
+    /* A completion counter wrap must not change the fence distance. */
+    g_audio.drain_fence_valid = true;
+    g_audio.drain_start_completion = UINT32_MAX - 1U;
+    g_audio.drain_periods = 3;
+    g_audio.tx_dma_completions = 0;
+    assert(audio_pcm_drain(output, 0) == -ETIMEDOUT);
+    g_audio.tx_dma_completions = 1;
+    assert(audio_pcm_drain(output, 0) == 0);
+    fake_ring.used = 0;
+    assert(audio_pcm_write(output, pcm, 10) == 10);
+    assert(!g_audio.playback_eos);
+
     assert(audio_pcm_flush(output) == 0);
     g_audio.tx_total_samples = 3840;
     audio_pcm_playback_dispatch(pcm, 160, 16000, 1, NULL);
@@ -1009,11 +1035,11 @@ int main(void)
     assert(reference.first_sample_index == 4480 && reference.samples_per_channel == 640);
     assert(reference.flags == 0);
     assert(audio_pcm_open(AUDIO_PCM_PLAYBACK, &play, &output) == 0);
-    fail_reload = true;
+    fail_resume = true;
     audio_pcm_player_started();
     assert(g_pcm.player_start_result == -EIO && g_audio.stop && !tx_registers_reloaded);
     assert(audio_pcm_write(output, pcm, 2) == -EIO);
-    fail_reload = false;
+    fail_resume = false;
     assert(audio_pcm_close(output, 20) == 0 && g_audio.rec_enable);
     play.channels = 2;
     assert(audio_pcm_open(AUDIO_PCM_PLAYBACK, &play, &output) == 0);

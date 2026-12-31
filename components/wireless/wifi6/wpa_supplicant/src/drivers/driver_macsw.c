@@ -188,8 +188,7 @@ static void macsw_to_hostapd_channel(struct mac_chan_def *macsw,
 		hostapd->flag |= HOSTAPD_CHAN_DISABLED;
 	}
 
-	// TODO, update this accordingly to regulatory
-	hostapd->allowed_bw = ~0;
+	hostapd->allowed_bw = HOSTAPD_CHAN_WIDTH_20;
 
 	dl_list_init(&hostapd->survey_list);
 }
@@ -456,12 +455,20 @@ bool macsw_hw_feature_uses_static_channels(const struct hostapd_channel_data *ch
 }
 
 static void macsw_ht_capabilities_init(struct hostapd_hw_modes *mode,
-				      struct mac_htcapability *ht_cap)
+				      const struct mac_htcapability *ht_cap, u8 bw_max)
 {
 	mode->flags |= HOSTAPD_MODE_FLAG_HT_INFO_KNOWN;
 	mode->ht_capab = ht_cap->ht_capa_info;
 	mode->a_mpdu_params = ht_cap->a_mpdu_param;
 	os_memcpy(mode->mcs_set, ht_cap->mcs_rate, sizeof(mode->mcs_set));
+	if (bw_max < PHY_CHNL_BW_40) {
+		mode->ht_capab &= ~(HT_CAP_INFO_SUPP_CHANNEL_WIDTH_SET | HT_CAP_INFO_SHORT_GI40MHZ |
+				    MAC_HTCAPA_DSSS_CCK_40);
+		/* Clear MCS32 and the optional highest-rate field. */
+		mode->mcs_set[4] &= ~1U;
+		mode->mcs_set[10] = 0;
+		mode->mcs_set[11] = 0;
+	}
 }
 
 static void macsw_vht_capabilities_init(struct hostapd_hw_modes *mode,
@@ -485,18 +492,6 @@ static void macsw_he_capabilities_init(struct hostapd_hw_modes *mode,
 	macsw_to_hostapd_he_capab(he_cap, &mode->he_capab[IEEE80211_MODE_MESH]);
 
 #endif
-	// In AP mode, always set capab "40/80MHz supported in 5G" as long as HW suuports
-	// 40MHz otherwise wpa_supplicant prevent to start a 40MHz AP if 80MHz is not supported.
-	// It is assumed that 80MHz will be refused at fhost level if not supported by the HW
-	if ((mode->mode == HOSTAPD_MODE_IEEE80211A) &&
-	    (mode->ht_capab & HT_CAP_INFO_SUPP_CHANNEL_WIDTH_SET)) {
-		mode->he_capab[IEEE80211_MODE_AP].phy_cap[HE_PHYCAP_CHANNEL_WIDTH_SET_IDX] |=
-			HE_PHYCAP_CHANNEL_WIDTH_SET_40MHZ_80MHZ_IN_5G;
-#if MACSW_MESH_EN
-		mode->he_capab[IEEE80211_MODE_MESH].phy_cap[HE_PHYCAP_CHANNEL_WIDTH_SET_IDX] |=
-			HE_PHYCAP_CHANNEL_WIDTH_SET_40MHZ_80MHZ_IN_5G;
-#endif
-	}
 #endif // MACSW_BEACONING
 
 
@@ -1176,21 +1171,14 @@ static void wpa_macsw_driver_process_tx_status_event(struct wpa_macsw_driver_dat
 		data.tx_status.data_len = tx_frame->data_len;
 		acknowledged = event.acknowledged;
 		/*
-		 * A P2P peer can receive the association response while its ACK is
-		 * lost on the GO side.  Treating that status as a hard TX failure
-		 * makes hostapd remove the freshly added STA before EAPOL-1 arrives,
-		 * which creates a spurious first-attempt 4-way timeout.  Limit this
-		 * compatibility path to successful association responses on the
-		 * fixed P2P GO VIF; all other management TX statuses keep their
-		 * hardware result.
+		 * The client may receive the response even if the AP misses
+		 * its link-layer ACK. For SoftAP and P2P GO, report successful
+		 * association and reassociation responses as ACKed so hostapd
+		 * keeps the newly added STA. If the response was lost, the
+		 * client can retry and hostapd can clean up the STA on timeout.
 		 */
-		#ifdef CONFIG_MACSW_P2P
-		if (!acknowledged &&
-		    (data.tx_status.stype == WLAN_FC_STYPE_ASSOC_RESP ||
-		     data.tx_status.stype == WLAN_FC_STYPE_REASSOC_RESP) &&
+		if (!acknowledged && tx_frame->assoc_response &&
 		    (tx_frame->drv->status & MACSW_AP_STARTED) &&
-		    tx_frame->drv->fhost_vif_idx ==
-			WIFI_MGMR_P2P_FHOST_VIF_IDX &&
 		    tx_frame->data_len >= IEEE80211_HDRLEN + 4 &&
 		    WPA_GET_LE16(tx_frame->data + IEEE80211_HDRLEN + 2) ==
 			WLAN_STATUS_SUCCESS) {
@@ -1200,7 +1188,6 @@ static void wpa_macsw_driver_process_tx_status_event(struct wpa_macsw_driver_dat
 			       tx_frame->drv->fhost_vif_idx,
 			       MAC2STR(data.tx_status.dst));
 		}
-		#endif
 		data.tx_status.ack = acknowledged;
 		wpa_event = EVENT_TX_STATUS;
 	}
@@ -1564,7 +1551,7 @@ static void *wpa_macsw_driver_global_init(void *ctx)
 	gdrv->extended_capab_mask[(x)/8] |= 1 << ((x) % 8)
 
 #if MACSW_TWT
-	SET_EXT_CAPA_BIT(77); // TWT requester
+    SET_EXT_CAPA_BIT(WLAN_EXT_CAPAB_TWT_REQUESTER);
 #endif
 
 #undef SET_EXT_CAPA_BIT
@@ -1727,10 +1714,19 @@ static int macsw_populate_2g_mode(struct hostapd_hw_modes *mode,
 		return -1;
 
 	if (hw_mode == HOSTAPD_MODE_IEEE80211G && feat->me_config.ht_supp) {
-		macsw_ht_capabilities_init(mode, (struct mac_htcapability *)&feat->me_config.ht_cap);
+		macsw_ht_capabilities_init(mode, &feat->me_config.ht_cap,
+					   feat->me_config.ht_bw_max_2g4);
+
+		if (mode->ht_capab & HT_CAP_INFO_SUPP_CHANNEL_WIDTH_SET) {
+			for (i = 0; i < mode->num_channels; i++)
+				mode->channels[i].allowed_bw |=
+					HOSTAPD_CHAN_WIDTH_40P |
+					HOSTAPD_CHAN_WIDTH_40M;
+		}
 
 		if (feat->me_config.he_supp)
-			macsw_he_capabilities_init(mode, (struct mac_hecapability *)&feat->me_config.he_cap);
+			macsw_he_capabilities_init(mode,
+					   (struct mac_hecapability *)&feat->me_config.he_cap);
 	}
 
 	return 0;
@@ -1803,7 +1799,8 @@ static struct hostapd_hw_modes *wpa_macsw_driver_get_hw_feature_data(void *priv,
 		mode->num_rates = ARRAY_SIZE(macsw_legacy_rates_5g);
 
 		if (feat.me_config.ht_supp) {
-			macsw_ht_capabilities_init(mode, &feat.me_config.ht_cap);
+			macsw_ht_capabilities_init(mode, &feat.me_config.ht_cap,
+						   feat.me_config.ht_bw_max_5g);
 
 			if (feat.me_config.vht_supp)
 				macsw_vht_capabilities_init(mode, &feat.me_config.vht_cap);
@@ -1812,7 +1809,7 @@ static struct hostapd_hw_modes *wpa_macsw_driver_get_hw_feature_data(void *priv,
 				macsw_he_capabilities_init(mode, &feat.me_config.he_cap);
 		}
 		macsw_set_5g_channel_width_flags(mode,
-						 feat.me_config.phy_bw_max);
+						 feat.me_config.bw_max_5g);
 		mode++;
 	}
 
@@ -2579,9 +2576,17 @@ static int wpa_macsw_driver_switch_channel(void *priv,
 	struct cfgmacsw_bcn_update cmd;
 	struct cfgmacsw_resp resp;
 	struct wpa_driver_ap_params params;
+	enum mac_chan_band band = settings->freq_params.freq >= MACSW_FREQ_5G ?
+		PHY_BAND_5G : PHY_BAND_2G4;
 	int res = 0;
 
 	if (!(drv->status & MACSW_AP_STARTED))
+		return -1;
+
+	if ((band == PHY_BAND_5G && !WIFI6_HAS_5G) ||
+	    settings->freq_params.center_freq2 ||
+	    settings->freq_params.bandwidth >
+	    (20 << fhost_config_get_bw_max(band)))
 		return -1;
 
 	/* Build a beacon carrying the CSA IE (settings->beacon_csa). Only the
@@ -3243,7 +3248,7 @@ static int wpa_macsw_join_mesh(void *priv,struct wpa_driver_mesh_join_params *pa
 	cmd.ie = params->ies;
 
 	// Compute the number of legacy rates depending on the band
-	if ( params->freq.freq >= PHY_FREQ_5G)
+	if ( params->freq.freq >= MACSW_FREQ_5G)
 	{
 		rate_len = MAC_RATES_ELMT_MAX_LEN;
 		rate_oft = 4;

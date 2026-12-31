@@ -1,7 +1,7 @@
 #include "stddef.h"
 #include "assert.h"
 #include <string.h>
-#include "mac_frame.h"
+#include "macsw_config.h"
 #include "mm.h"
 
 #ifndef ASSERT_ERR

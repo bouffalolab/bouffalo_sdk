@@ -165,7 +165,10 @@ SYSINIT(wifi_app_events, SI_SUB_APP, SI_ORDER_LAST, wifi_app_events, NULL);
 extern int mfg_media_read_macaddr_with_lock(uint8_t mac[6], uint8_t reload);
 
 static TimerHandle_t timeout_tmr;
-const struct platform_feature wl80211_platform_feature[] = { { 2, 1, 1 }, { 1, 0, 0 } };
+const struct platform_feature wl80211_platform_feature[] = {
+    { .he_mcs = 1, .band_5g = 1 },
+    { .he_mcs = 1, .band_5g = 0 },
+};
 
 /// RX Packet Reordering Buffer Size
 #define MACSW_AMPDU_RX_BUF_SIZE CFG_REORD_BUF
@@ -218,11 +221,15 @@ void rtos_unlock(void)
 
 uint32_t rtos_now(bool isr)
 {
+    TickType_t ticks;
+
     if (isr) {
-        return xTaskGetTickCountFromISR();
+        ticks = xTaskGetTickCountFromISR();
     } else {
-        return xTaskGetTickCount();
+        ticks = xTaskGetTickCount();
     }
+
+    return (uint32_t)(((uint64_t)ticks * 1000U) / configTICK_RATE_HZ);
 }
 
 int rtos_semaphore_create(rtos_semaphore *semaphore, int max_count, int init_count)

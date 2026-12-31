@@ -410,7 +410,7 @@ application_interrupt_handler:
 #ifdef CONFIG_HIGH_ISR_STACK
     csrr  t1, mcause
     andi  t1, t1, 0x3FF
-    li t0, 78
+    li t0, portasmHIGH_IRQ_NUMBER
     bne t1, t0, low_level_irq
 high_level_irq:
     load_x sp, xHighISRStackTop

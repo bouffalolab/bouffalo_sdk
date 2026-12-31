@@ -3,7 +3,7 @@
 
 #include <stdint.h>
 
-#if defined(BL618DG) && !defined(CPU_MODEL_A0) && !defined(CPU_LP)
+#if defined(BL618DG) && !defined(CPU_LP)
 #if defined(CONFIG_RV_PRIVILEGE_MODE_S) && (!defined(__TEE_PRESENT) || (__TEE_PRESENT != 1))
 #error "CONFIG_RV_PRIVILEGE_MODE_S on BL618DG N900 requires __TEE_PRESENT=1"
 #endif
@@ -16,7 +16,7 @@ extern "C" {
 uintptr_t bflb_rv_irq_save(void);
 void bflb_rv_irq_restore(uintptr_t flags);
 
-#if defined(BL618DG) && !defined(CPU_MODEL_A0) && !defined(CPU_LP)
+#if defined(BL618DG) && !defined(CPU_LP)
 void bflb_rv_eclic_enable_irq(int irq);
 void bflb_rv_eclic_disable_irq(int irq);
 void bflb_rv_eclic_set_pending_irq(int irq);

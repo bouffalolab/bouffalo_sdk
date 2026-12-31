@@ -34,12 +34,12 @@ extern "C" {
  *   SI_SUB_POST_SCHED first post-scheduler phase (reserved)
  *   SI_SUB_EVENTS   async event loop ready
  *   SI_SUB_WIRELESS RF / Wi-Fi backend bring-up (synchronous)
- *   SI_SUB_NET      reserved for a future TCP/IP hand-off (no records today)
+ *   SI_SUB_NET      standalone TCP/IP initialization
  *   SI_SUB_APP      application main(); SI_ORDER_MIDDLE enters main()
- * The Wi-Fi backend and TCP/IP finish synchronously before APP, so applications
- * can use both the network stack and the Wi-Fi APIs directly from main(). The
- * application-facing INIT_DONE/MGMR_DONE compatibility events are posted by the
- * backend's APP/LAST record after main() returns, not from the NET phase. */
+ * The Wi-Fi backend or standalone TCP/IP initialization runs before APP, so
+ * applications can use the configured network stack directly from main(). The
+ * backend's APP/LAST record posts the application-facing INIT_DONE/MGMR_DONE
+ * compatibility events after main() returns. */
 #define SI_SUB_SCHED     SI_PRIO(55)
 /* First post-scheduler phase: reserved for common records that must run in the
  * continuation task before the component phases below. */
@@ -49,15 +49,13 @@ extern "C" {
  * runs before WIRELESS. */
 #define SI_SUB_EVENTS    SI_PRIO(58)
 /* RF and Wi-Fi backend bring-up; runs synchronously before the application
- * entry (NET is reserved). */
+ * entry. */
 #define SI_SUB_WIRELESS  SI_PRIO(70)
-/* Reserved for a future TCP/IP hand-off record; there are no registrations
- * today. TCP/IP is initialized by the WIRELESS backend records and the
- * application-facing compatibility events are posted by APP/LAST after
- * main() returns. */
+/* The EMAC startup framework initializes TCP/IP here for builds without
+ * Wi-Fi. Wi-Fi backends initialize TCP/IP in WIRELESS. */
 #define SI_SUB_NET       SI_PRIO(80)
 /* Application main(); the FreeRTOS integration registers the only entry at
- * SI_ORDER_MIDDLE. It runs after WIRELESS, so initialization is complete when
+ * SI_ORDER_MIDDLE. It runs after NET, so initialization is complete when
  * main() starts; APP/LAST records post the application-facing compatibility
  * events after main() returns. */
 #define SI_SUB_APP       SI_PRIO(90)

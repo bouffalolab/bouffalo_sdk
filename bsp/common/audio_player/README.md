@@ -22,16 +22,10 @@ The firmware selects one frontend at build time. With `CONFIG_BSP_AUDIO_PCM`,
 applications and shell controls use PCM; otherwise they use the direct player
 APIs. Shared control functions remain available in both builds; direct transport APIs are excluded from PCM builds.
 
-`wave_player.c` retains codec device instances, DMA buffers, the ring buffer and
-hardware tasks. `audio_controls.c` owns microphone/speaker control state and the
-shared `wave_player_set/get_*` control APIs declared in `audio_controls.h`.
-`audio_pcm.c` implements the PCM device APIs and owns logical sessions, locks,
-callback reservations and the reference-audio timeline. `wave_player_pcm.h`
-defines a small runtime snapshot and typed engine operations; neither module
-exposes its internal context. Device capabilities are cached at initialization.
-Shell handlers stay in `audio_controls.c`. PCM builds use the session adapter
-for serialization; direct builds call the shared control APIs. The shared core
-does not call PCM, start tasks or reconfigure DMA.
+The [PCM configuration](../audio_pcm/Kconfig) declares the shared WAVE_PLAYER_* settings. Applications choose capture, sample rate, playback channels and block size in defconfig. Board profiles supply the capture slot count and MIC/REF masks. Plain PCM works with CONFIG_MULTIMEDIA disabled. Applications using MP3 or SpeexDSP enable Multimedia and their individual libraries.
+
+The shared engine lives in `../audio_pcm`. Its `audio_pcm_engine.c` initializes hardware and manages the workers in `audio_pcm_playback.c` and `audio_pcm_capture.c`. The transport owns I2S and DMA. Shared controls and shell commands live in `audio_controls.c`. Legacy playback calls the engine through `wave_player.c`. PCM builds omit the legacy playback and MP3 sources. They use `audio_pcm.c` for ownership, callbacks and reference timing. The internal operations are declared in `audio_pcm_engine.h`.
+
 Native drivers retain volume and gain across rate changes; the player does not
 repeat their restore operations.
 

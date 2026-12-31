@@ -17,7 +17,11 @@
 #endif
 
 #ifndef CONFIG_USB_DBG_LEVEL
+#ifdef CONFIG_NETHUB_USB_MSC
+#define CONFIG_USB_DBG_LEVEL USB_DBG_ERROR
+#else
 #define CONFIG_USB_DBG_LEVEL USB_DBG_INFO
+#endif
 #endif
 
 /* Enable print with color */
@@ -33,7 +37,16 @@
 #endif
 
 /* attribute data into no cache ram */
+#if defined(BL618DG) && defined(CONFIG_NETHUB_USB_MSC)
+/* BL618DG WRAM is DMA-accessible and uncached, as are the NetHub ECM
+ * buffers. Keep the MSC double buffer out of OCRAM: FreeRTOS allocates
+ * task stacks/queues only there, and low-power firmware also reserves 64 KiB.
+ * The board linker collects .wifi_ram.* and excludes it from the WRAM heap.
+ */
+#define USB_NOCACHE_RAM_SECTION __attribute__((section(".wifi_ram.usb")))
+#else
 #define USB_NOCACHE_RAM_SECTION __attribute__((section(".noncacheable")))
+#endif
 
 /* use usb_memcpy default for high performance but cost more flash memory.
  * And, arm libc has a bug that memcpy() may cause data misalignment when the size is not a multiple of 4.
@@ -72,39 +85,9 @@
 #define CONFIG_USBDEV_EP0_STACKSIZE 2048
 #endif
 
-#ifndef CONFIG_USBDEV_MSC_MAX_LUN
-#define CONFIG_USBDEV_MSC_MAX_LUN 1
-#endif
-
-#ifndef CONFIG_USBDEV_MSC_MAX_BUFSIZE
-#define CONFIG_USBDEV_MSC_MAX_BUFSIZE 1024
-#endif
-
-#ifndef CONFIG_USBDEV_MSC_MANUFACTURER_STRING
-#define CONFIG_USBDEV_MSC_MANUFACTURER_STRING ""
-#endif
-
-#ifndef CONFIG_USBDEV_MSC_PRODUCT_STRING
-#define CONFIG_USBDEV_MSC_PRODUCT_STRING ""
-#endif
-
-#ifndef CONFIG_USBDEV_MSC_VERSION_STRING
-#define CONFIG_USBDEV_MSC_VERSION_STRING "0.01"
-#endif
-
-/* move msc read & write from isr to while(1), you should call usbd_msc_polling in while(1) */
-// #define CONFIG_USBDEV_MSC_POLLING
-
-/* move msc read & write from isr to thread */
-#define CONFIG_USBDEV_MSC_THREAD
-
-#ifndef CONFIG_USBDEV_MSC_PRIO
-#define CONFIG_USBDEV_MSC_PRIO 15
-#endif
-
-#ifndef CONFIG_USBDEV_MSC_STACKSIZE
-#define CONFIG_USBDEV_MSC_STACKSIZE 2048
-#endif
+/* The reader's MSC class, worker and two 32 KiB buffers are configured in
+ * examples/cherryusb/msc_card_reader_common/app_msc_dynamic_media.c.
+ * Stock MSC is not linked. */
 
 #ifndef CONFIG_USBDEV_MTP_MAX_BUFSIZE
 #define CONFIG_USBDEV_MTP_MAX_BUFSIZE 2048

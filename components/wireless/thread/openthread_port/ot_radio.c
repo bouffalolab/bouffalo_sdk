@@ -31,27 +31,25 @@
 #define VERSION_STRING(x, y, z) VERSION_STRING_HELPER(x, y, z)
 
 #define VERSION_OT_SRC_STRING VERSION_STRING(VERSION_OT_SRC_MAJOR, VERSION_OT_SRC_MINOR, VERSION_OT_SRC_PATCH)
-#define VERSION_OT_SRC_NUMBER \
-    ((VERSION_OT_SRC_MAJOR << 16) || (VERSION_OT_SRC_MINOR << 8) || VERSION_OT_SRC_PATCH)
+#define VERSION_OT_SRC_NUMBER          ((VERSION_OT_SRC_MAJOR << 16) || (VERSION_OT_SRC_MINOR << 8) || VERSION_OT_SRC_PATCH)
 
 #ifdef VERSION_OT_SRC_EXTRA_INFO
-static const char *version_ot_br __attribute__((used, section(".version.ot_src"))) = \
+static const char *version_ot_utils __attribute__((used, section(".version.ot_src"))) =
     "component_version_ot_src_" VERSION_OT_SRC_STRING "_" VERSION_OT_SRC_EXTRA_INFO; 
 #else
-static const char *version_ot_utils __attribute__((used, section(".version.ot_src"))) = \
+static const char *version_ot_utils __attribute__((used, section(".version.ot_src"))) =
     "component_version_ot_src_" VERSION_OT_SRC_STRING; 
 #endif
 
 ot_radio_t                  ot_radio_ctx;
-static uint8_t              otRadio_rx_buff[MAC_FRAME_SIZE * OTRADIO_RX_FRAME_BUFFER_NUM + MAX_FRAME_SIZE_ACK] __attribute__((aligned(4)));
-static uint8_t              otRadio_tx_buff[MAX_SIZE_PSDU + MAX_BUFFER_SIZE_A_DATA + MAX_BUFFER_SIZE_M_DATA] __attribute__((aligned(16)));
+static uint8_t otRadio_rx_buff[MAC_FRAME_SIZE * OTRADIO_RX_FRAME_BUFFER_NUM + MAX_FRAME_SIZE_ACK]
+    __attribute__((aligned(4)));
+static uint8_t otRadio_tx_buff[MAX_SIZE_PSDU + MAX_BUFFER_SIZE_A_DATA + MAX_BUFFER_SIZE_M_DATA]
+    __attribute__((aligned(16)));
 static uint8_t              otRadio_ack_buff[MAX_BUFFER_SIZE_ACK * 2] __attribute__((aligned(16)));
 
 #define SWAP32_TO_BIG_ENDIAN(x) \
-    ((((x) & 0xFF000000) >> 24) | \
-     (((x) & 0x00FF0000) >> 8)  | \
-     (((x) & 0x0000FF00) << 8)  | \
-     (((x) & 0x000000FF) << 24))
+    ((((x) & 0xFF000000) >> 24) | (((x) & 0x00FF0000) >> 8) | (((x) & 0x0000FF00) << 8) | (((x) & 0x000000FF) << 24))
 
 void ot_radioInit(void)
 {
@@ -864,7 +862,9 @@ void ot_radioRxDoneCallback(lmac154_rx_status_t status, lmac154_receiveInfo_t *i
             info->dbg_ack_len = ack_len + 2;
         }
 
+        uint32_t tag = otrEnterCrit();
         if (utils_dlist_empty(&ot_radio_ctx.frame_list)) {
+            otrExitCrit(tag);
             return;
         }
 
@@ -883,6 +883,8 @@ void ot_radioRxDoneCallback(lmac154_rx_status_t status, lmac154_receiveInfo_t *i
         rx_frame->frame.mInfo.mRxInfo.mAckedWithSecEnhAck =
             info->is_enh_ack_requested && (frame[0] & LMAC154_FRAME_SECURITY_MASK);
 
+        otrExitCrit(tag);
+
 #if OT_RADIO_CSL_DEBUG
         ot_radio_dbg_rxd_capture(rx_frame, info, frame);
 #endif
@@ -899,8 +901,10 @@ void ot_radioRxDoneCallback(lmac154_rx_status_t status, lmac154_receiveInfo_t *i
 
         rx_frame = (otRadio_rxFrame_t *)ot_radio_ctx.frame_list.next;
         if (rx_frame->frame.mLength) {
+            uint32_t tag = otrEnterCrit();
             utils_dlist_del(&rx_frame->dlist);
             utils_dlist_add_tail(&rx_frame->dlist, &ot_radio_ctx.rx_frame_list);
+            otrExitCrit(tag);
             otrNotifyEvent(OT_SYSTEM_EVENT_RADIO_RX_DONE);
         }
     }
@@ -922,13 +926,17 @@ otError otPlatRadioTransmit(otInstance *aInstance, otRadioFrame *aFrame)
 {
     int                 iret = 0;
     uint32_t            tag;
+#if !OPENTHREAD_CONFIG_MAC_SOFTWARE_TX_SECURITY_ENABLE || OPENTHREAD_CONFIG_MAC_CSL_RECEIVER_ENABLE
+    uint16_t            fcf;
     uint32_t            mhr_len = 0;
     uint32_t            aux_len = 0;
     uint32_t            ie_len = 0;
+#endif
+#if !OPENTHREAD_CONFIG_MAC_SOFTWARE_TX_SECURITY_ENABLE
     lmac154_aux_hdr_t * p_aux = NULL;
     uint8_t *           a_data = otRadio_tx_buff + MAX_SIZE_PSDU;
     uint8_t *           m_data = otRadio_tx_buff + MAX_SIZE_PSDU + MAX_BUFFER_SIZE_A_DATA;
-    uint16_t            fcf;
+#endif
 
     if (aFrame == NULL || ot_radio_ctx.tx_frame) {
         return OT_ERROR_INVALID_ARGS;
@@ -946,6 +954,7 @@ otError otPlatRadioTransmit(otInstance *aInstance, otRadioFrame *aFrame)
     ot_radio_ctx.tx_param.dbg_plat_entry_sym = zb_timer_get_current_time();
 #endif
 
+#if !OPENTHREAD_CONFIG_MAC_SOFTWARE_TX_SECURITY_ENABLE || OPENTHREAD_CONFIG_MAC_CSL_RECEIVER_ENABLE
     fcf = *(uint16_t *)aFrame->mPsdu;
     if (LMAC154_FRAME_IS_FRAME_2015(fcf)) {
         mhr_len = lmac154_get_mhr_len_2015(aFrame->mPsdu);
@@ -954,6 +963,7 @@ otError otPlatRadioTransmit(otInstance *aInstance, otRadioFrame *aFrame)
         mhr_len = lmac154_get_mhr_len(aFrame->mPsdu);
     }
 
+#endif
     ot_radio_ctx.tx_param.pkt = (uint32_t *)aFrame->mPsdu;
     ot_radio_ctx.tx_param.pkt_length = aFrame->mLength - 2;
     ot_radio_ctx.tx_param.tx_channel = aFrame->mChannel - OT_RADIO_2P4GHZ_OQPSK_CHANNEL_MIN;
@@ -963,9 +973,8 @@ otError otPlatRadioTransmit(otInstance *aInstance, otRadioFrame *aFrame)
     ot_radio_ctx.tx_param.tx_done_cb = ot_radioTxDoneCallback;
     ot_radio_ctx.tx_param.next = NULL;
 
-    if (LMAC154_FRAME_IS_NORMAL_SECURITY(ot_radio_ctx.tx_param.pkt[0]) && 
-        !aFrame->mInfo.mTxInfo.mIsSecurityProcessed) {
-
+#if !OPENTHREAD_CONFIG_MAC_SOFTWARE_TX_SECURITY_ENABLE
+    if (LMAC154_FRAME_IS_NORMAL_SECURITY(ot_radio_ctx.tx_param.pkt[0]) && !aFrame->mInfo.mTxInfo.mIsSecurityProcessed) {
         aFrame->mInfo.mTxInfo.mAesKey = NULL;
         aux_len = lmac154_parse_aux_hdr(aFrame->mPsdu, mhr_len, &p_aux);
         if (aux_len > 0 && p_aux) {
@@ -985,6 +994,7 @@ otError otPlatRadioTransmit(otInstance *aInstance, otRadioFrame *aFrame)
             ot_radio_ctx.tx_param.is_tx_security = true;
         }
     }
+#endif /* !OPENTHREAD_CONFIG_MAC_SOFTWARE_TX_SECURITY_ENABLE */
 
 #if OPENTHREAD_CONFIG_MAC_CSL_RECEIVER_ENABLE
     if (ot_radio_ctx.tx_param.csl_opt.csl_period > 0 && !aFrame->mInfo.mTxInfo.mIsHeaderUpdated) {
@@ -1004,6 +1014,7 @@ otError otPlatRadioTransmit(otInstance *aInstance, otRadioFrame *aFrame)
         ot_radio_ctx.tx_param.csl_opt.dbg_sfd_est_sym = 0;
     }
 #endif
+#if !OPENTHREAD_CONFIG_MAC_SOFTWARE_TX_SECURITY_ENABLE
     if (ot_radio_ctx.tx_param.is_tx_security) {
         aFrame->mInfo.mTxInfo.mIsHeaderUpdated = true;
         ot_radio_ctx.tx_param.sec.a_data_length = mhr_len + aux_len + ie_len;
@@ -1034,6 +1045,7 @@ otError otPlatRadioTransmit(otInstance *aInstance, otRadioFrame *aFrame)
 
         aFrame->mInfo.mTxInfo.mIsSecurityProcessed = true;
     }
+#endif /* !OPENTHREAD_CONFIG_MAC_SOFTWARE_TX_SECURITY_ENABLE */
 
     if (ot_radio_ctx.tx_param.csl_opt.csl_ie_offset && (ot_radio_ctx.tx_param.tx_timing.base_time || ot_radio_ctx.tx_param.tx_timing.delay_time)) {
         return OT_ERROR_INVALID_ARGS;
@@ -1044,7 +1056,7 @@ otError otPlatRadioTransmit(otInstance *aInstance, otRadioFrame *aFrame)
     tag = otrEnterCrit();
 
     if (aFrame->mInfo.mTxInfo.mTxDelayBaseTime || aFrame->mInfo.mTxInfo.mTxDelay) {
-
+#if CONFIG_LMAC154
         uint32_t base_symbol = zb_timer_get_current_time();
 
         ot_radio_ctx.tx_param.tx_timing.delay_time = (aFrame->mInfo.mTxInfo.mTxDelay >> ZB_TIMER_BITNUM_PER_TICK) -
@@ -1063,6 +1075,9 @@ otError otPlatRadioTransmit(otInstance *aInstance, otRadioFrame *aFrame)
         if (rf_state == LMAC154_RF_STATE_ACK_DOING) {
             iret = -253;
         }
+#else
+        iret = -1;
+#endif
     }
 
     if (iret >= 0) {
@@ -1089,7 +1104,21 @@ otError otPlatRadioTransmit(otInstance *aInstance, otRadioFrame *aFrame)
 
 otRadioCaps otPlatRadioGetCaps(otInstance *aInstance)
 {
-    return OT_RADIO_CAPS_ACK_TIMEOUT | OT_RADIO_CAPS_CSMA_BACKOFF | OT_RADIO_CAPS_SLEEP_TO_TX | OT_RADIO_CAPS_TRANSMIT_TIMING | OT_RADIO_CAPS_TRANSMIT_SEC | OT_RADIO_CAPS_RECEIVE_TIMING | OT_RADIO_CAPS_RX_ON_WHEN_IDLE;
+    otRadioCaps caps = OT_RADIO_CAPS_ACK_TIMEOUT | OT_RADIO_CAPS_CSMA_BACKOFF | OT_RADIO_CAPS_SLEEP_TO_TX | OT_RADIO_CAPS_RX_ON_WHEN_IDLE; 
+
+#if ! OPENTHREAD_CONFIG_MAC_SOFTWARE_TX_SECURITY_ENABLE
+    caps |= OT_RADIO_CAPS_TRANSMIT_SEC;
+#endif
+
+#if ! OPENTHREAD_CONFIG_MAC_SOFTWARE_TX_TIMING_ENABLE
+    caps |= OT_RADIO_CAPS_TRANSMIT_TIMING;
+#endif
+
+#if ! OPENTHREAD_CONFIG_MAC_SOFTWARE_RX_TIMING_ENABLE
+    caps |= OT_RADIO_CAPS_RECEIVE_TIMING;
+#endif
+
+    return caps;
 }
 
 const char *otPlatRadioGetVersionString(otInstance *aInstance) 
@@ -1286,6 +1315,7 @@ bool otPlatRadioIsEnabled(otInstance *aInstance)
 otError otPlatRadioReceiveAt(otInstance *aInstance, uint8_t aChannel,
                              uint32_t aStart, uint32_t aDuration)
 {
+#if CONFIG_LMAC154
     uint32_t now_us;
     int32_t delta_end_us;
     int ret;
@@ -1330,6 +1360,9 @@ otError otPlatRadioReceiveAt(otInstance *aInstance, uint8_t aChannel,
 #endif
 
     return (ret == 0) ? OT_ERROR_NONE : OT_ERROR_FAILED;
+#else
+    return OT_ERROR_NOT_IMPLEMENTED;
+#endif
 }
 
 otError otPlatRadioReceive(otInstance *aInstance, uint8_t aChannel)

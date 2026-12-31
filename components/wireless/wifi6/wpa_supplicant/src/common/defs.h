@@ -436,6 +436,17 @@ enum chan_width {
 	CHAN_WIDTH_UNKNOWN
 };
 
+/* Requested P2P GO bandwidth, independent of the VHT Operation encoding. */
+enum p2p_oper_chwidth {
+	P2P_CHWIDTH_INVALID = -1,
+	P2P_CHWIDTH_AUTO = 0,
+	P2P_CHWIDTH_20,
+	P2P_CHWIDTH_40,
+	P2P_CHWIDTH_80,
+	P2P_CHWIDTH_160,
+	P2P_CHWIDTH_80P80,
+};
+
 enum key_flag {
 	KEY_FLAG_MODIFY			= BIT(0),
 	KEY_FLAG_DEFAULT		= BIT(1),

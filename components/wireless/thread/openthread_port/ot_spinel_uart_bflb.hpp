@@ -9,7 +9,7 @@
 #include "lib/hdlc/hdlc.hpp"
 #include "lib/spinel/spinel_interface.hpp"
 
-#include <ot_rcp_host.h>
+#include "ot_host.h"
 
 namespace ot {
 namespace Bflb {

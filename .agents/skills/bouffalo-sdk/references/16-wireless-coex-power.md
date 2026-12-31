@@ -6,7 +6,7 @@
 
 | 目标 | 共存硬件路径 | 注意 |
 | --- | --- | --- |
-| BL616 / BL616CL | combo 共享路径，当前 plan 为 2.4 GHz | 该示例在启动时准备 RF，再执行 `wifi_bt_init` |
+| BL616 / BL616CL | combo 共享路径，当前 plan 为 2.4 GHz | 该示例在启动时准备 RF，再执行 `wifi_bt_init`；BL616CL 仅支持 BLE |
 | BL618DG combo | 共享路径，当前 plan 为 2.4 GHz | 先声明 `wifi_coex_board_config combo`，再 `wifi_coex_init combo` |
 | BL618DG standalone 单天线 | SPDT + diplexer，支持 2.4/5 GHz 的硬件配置 | 必须按真实接线声明 SPDT GPIO 和极性；没有默认引脚 |
 | BL618DG standalone 双天线 | 双路径并行，2.4/5 GHz hardware-only | 需 `COEX_DUAL_ANT_VALIDATION=ON` 和实际板级验证，默认关闭 |

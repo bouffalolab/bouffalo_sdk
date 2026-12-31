@@ -149,9 +149,6 @@ void bt_enable_cb(int err)
 #endif
 static void bluetooth_start_task(void *pvParameters)
 {
-#if defined(BL618DG) && defined(CFG_BLE_ENABLE)
-    bt_addr_le_t addr;
-#endif
     app_clock_init();
 #if defined(CFG_BLE_ENABLE)
     btble_controller_init(configMAX_PRIORITIES - 1);
@@ -163,9 +160,8 @@ static void bluetooth_start_task(void *pvParameters)
     printf("cmd_set_btble_standalone\r\n");
     extern void cmd_set_btble_standalone(int argc, char **argv);
     cmd_set_btble_standalone(0, 0);
-    /* The Wi-Fi SYSINIT path owns cold-start RF initialization. Apply the
-     * parameters again after selecting the standalone BLE path. */
-    if (0 != board_rf_ctl(BRD_CTL_RF_INIT_BZ)) {
+    /* Retain both radios for BLE events and Wi-Fi beacon reception in LPFW. */
+    if (0 != board_rf_ctl(BRD_CTL_RF_INIT_ALL)) {
         printf("standalone PHY RF init failed!\r\n");
     }
 #else
@@ -175,6 +171,7 @@ static void bluetooth_start_task(void *pvParameters)
 #endif
 
 #if 0
+    bt_addr_le_t addr;
     if (bt_addr_le_create_static(&addr) == 0) {
         bt_id_create(&addr, NULL);
     }

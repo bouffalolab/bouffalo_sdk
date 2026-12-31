@@ -11368,9 +11368,9 @@ Classic Bluetooth. A2DP uses SBC and connection index ``0``.
        address format in a query. A query with no active connection returns
        ``+BTA2DPCONN:-1``. Inbound connections also report the address.
    * - ``AT+BTA2DPDISCONN=0``
-     - Disconnect A2DP. The command returns ``OK``, followed by
-       ``+BTA2DPDISCONN:0,"<address>"`` after disconnection. Existing SPP links
-       can continue transferring data.
+     - Once A2DP disconnects, the command reports ``+BTA2DPDISCONN:0,"<address>"``
+       followed by ``OK``. A timeout returns ``ERROR``. Existing SPP links can
+       continue transferring data.
    * - ``AT+BTA2DPSRC?``, ``AT+BTA2DPSRC=0,"<url>"``
      - Query or set the Source MP3 URL. Changes take effect the next time
        the source opens. The query returns ``+BTA2DPSRC:<url>,mp3`` when a URL
@@ -11953,6 +11953,13 @@ Set the parameters of BLE scanning.
   * 1: BLE_SCAN_FILTER_ALLOW_ONLY_WLST
   * 2: BLE_SCAN_FILTER_ALLOW_UND_RPA_DIR
   * 3: BLE_SCAN_FILTER_ALLOW_WLIST_PRA_DIR
+
+Address types 2 and 3 use an RPA with a matching local IRK. Otherwise
+they fall back to a public or random address, respectively. Configure
+the whitelist before scanning with policy 1 or 3. Policies 2 and 3 also
+report directed advertisements with an unresolved target RPA. Both
+data fields are empty for these reports. Unsupported settings return
+``ERROR`` and leave the previous configuration unchanged.
 
 - <scan_interval>: scan interval. It should be more than or equal to the value of <scan_window>. The range of this parameter is [0x0004,0x4000], which corresponds to [4, 16384] . The scan interval equals this parameter multiplied by 0.625 ms, so the range for the actual scan interval is [2.5,10240] ms.
 
@@ -14891,7 +14898,7 @@ Integrate certificate files into the firmware by embedding them within a ROMFS (
 
 4. Locate the partition table
 
-   The BL616 AT 2.0 examples use ``config/bl616/partition_cfg_4M.toml``.
+   The AT 2.0 examples use ``config/partition_cfg_4M.toml``.
    Use the ``media`` address from the partition table selected by ``CONFIG_OVERRIDE_PTFILE``.
    Other projects may use a board partition table, for example:
 

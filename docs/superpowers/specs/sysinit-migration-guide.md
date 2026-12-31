@@ -9,7 +9,7 @@
 > [框架设计](2026-04-29-sysinit-framework-design.md) 为准。
 > FreeBSD 原理参考见 [SYSINIT_ARCHITECTURE.md](SYSINIT_ARCHITECTURE.md)，它不是 SDK 接入指南。
 
-> **文档状态（2026-11-11 更新）**：本文已按当前实现与合规审计同步（NET 阶段预留、
+> **文档状态**：本文按当前实现与合规审计同步（NET 阶段的独立 lwIP 初始化、
 > APP/LAST 兼容事件、续跑任务优先级窗口、`CONFIG_COMPAT_V2` 验收口径、专用固件开关归属）。
 > 已知但尚未修复的代码问题见
 > [SYSINIT 迁移合规性审计报告](../../../SYSINIT_MIGRATION_AUDIT_2026-11-11.md)；
@@ -34,7 +34,7 @@
    - SoC 收尾：RC32K/RC32M trim/DCDC 在表前由 `System_Post_Init()` 完成；全局开中断 → `PRE_SCHED`；
    - async_event → `EVENTS/FIRST` 之后；
    - RF/WiFi 后端 → `WIRELESS`；
-   - TCP/IP 交接 → `NET`（当前预留）；
+   - 无 Wi-Fi 的 lwIP 初始化 → `NET`；
    - 应用 `main()` / 面向应用的事件 → `APP`。
 
 4. **有没有旧公开入口需要兼容？**
@@ -79,7 +79,7 @@ sysinit 续跑任务（configMAX_PRIORITIES - 1）
   → SI_SUB_POST_SCHED（56，当前预留）
   → SI_SUB_EVENTS（58）：async_event 初始化 + 平台 EV_WIFI filter
   → SI_SUB_WIRELESS（70）：RF / WiFi 后端同步初始化
-  → SI_SUB_NET（80，当前预留）：TCP/IP 交接
+  → SI_SUB_NET（80）：无 Wi-Fi 时由 EMAC 启动组件初始化 lwIP
   → SI_SUB_APP/MIDDLE：进入应用 main()
   → SI_SUB_APP/LAST：发布面向应用的 INIT_DONE/MGMR_DONE 兼容事件
   → 续跑任务删除；应用任务运行
@@ -115,8 +115,8 @@ sysinit 续跑任务（configMAX_PRIORITIES - 1）
 | `55` | `SI_SUB_SCHED` | 分隔符 | 仅 FreeRTOS 集成注册一条 | 其他组件注册 | `sysinit_sched` |
 | `56` | `SI_SUB_POST_SCHED` | post-sched 早期 | 通用 post-sched 记录 | 跳过 EVENTS 依赖 | 当前预留 |
 | `58` | `SI_SUB_EVENTS` | 异步事件 | async_event 初始化；WiFi4/FHOST 同时注册 `EV_WIFI` 系统 filter（WL80211 不注册） | 依赖 WiFi 后端 | `wifi_events` |
-| `70` | `SI_SUB_WIRELESS` | 无线后端 | RF、WiFi firmware/manager | 应用/AT/业务组件 | `rfparam`、`wifi_start`、`board_rf_btble`（BL618DG 仅蓝牙） |
-| `80` | `SI_SUB_NET` | TCP/IP 交接 | TCP/IP hand-off | 应用业务 | 当前预留 |
+| `70` | `SI_SUB_WIRELESS` | 无线后端 | RF、WiFi firmware/manager | 应用/AT/业务组件 | `board_rf_prepare`（仅 FHOST）、`rfparam`、`wifi_start`、`board_rf_btble`（BL618DG 仅蓝牙） |
+| `80` | `SI_SUB_NET` | 网络层 | 无 Wi-Fi 时由 EMAC 启动组件初始化 lwIP | 应用业务 | `lwip_emac_tcpip` |
 | `90` | `SI_SUB_APP` | 应用阶段 | `main()`、APP 级事件记录 | SDK 业务初始化 | `app_main`、`wifi_app_events` |
 | `ff` | `SI_SUB_HIGHEST` | 保留 | — | — | — |
 
@@ -127,7 +127,7 @@ sysinit 续跑任务（configMAX_PRIORITIES - 1）
 ├─ 是 → 必须放在 SI_SUB_SCHED 之后
 │   ├─ 依赖 async_event？            → SI_SUB_EVENTS 或之后
 │   ├─ RF/WiFi 后端？                → SI_SUB_WIRELESS
-│   ├─ TCP/IP 交接/设备事件？        → SI_SUB_NET（当前预留，不要直接注册）
+│   ├─ 无 Wi-Fi 的 lwIP 初始化？    → SI_SUB_NET
 │   ├─ 通用 post-sched 早期记录？    → SI_SUB_POST_SCHED
 │   └─ 应用入口/APP 级事件？        → SI_SUB_APP（MIDDLE/LAST，见第 4 章）
 └─ 否 → 放在 SI_SUB_SCHED 之前
@@ -146,8 +146,8 @@ sysinit 续跑任务（configMAX_PRIORITIES - 1）
    “分隔符前/后”和依赖顺序。
 2. **优先复用现有阶段，不新增 subsystem。** 新增会引入全局顺序约定和文档维护成本；
    只有出现现有阶段无法表达的全局阶段需求时才新增，并同步更新 `sysinit.h`、本指南和框架设计。
-3. **`SI_SUB_NET`、`SI_SUB_POST_SCHED` 当前预留**，不要直接注册实现；确需使用时先更新
-   设计文档并验证记录顺序。
+3. **`SI_SUB_POST_SCHED` 当前预留**，确需使用时先更新设计文档并验证记录顺序。
+   EMAC 启动组件在 `SI_SUB_NET` 初始化独立的 lwIP，Wi-Fi 后端在 `SI_SUB_WIRELESS` 初始化 lwIP。
 4. **应用层禁止注册 SYSINIT。** 唯一例外是 `CONFIG_SYSINIT_CUSTOM_BOARD_INIT=y` 的工程
    自定义板级源码，且只能注册自己的板级硬件流程，不能注册 FS/RF/WiFi/事件/业务初始化。
 5. **AT 等可选应用模块** 在其 `*_start()` 里初始化/注册事件，不占 `SI_SUB_WIRELESS`；
@@ -197,11 +197,13 @@ sysinit 续跑任务（configMAX_PRIORITIES - 1）
 52/THIRD  pm_sys（LPAPP）
 52/FOURTH bl_lp（LPAPP）
 58/FIRST  wifi_events（WiFi4/FHOST 另注册 EV_WIFI 系统 filter）
-70/FIRST  rfparam、wifi_start（同 order 按名字排序）
+70/FIRST  board_rf_prepare（仅 FHOST）→ rfparam → wifi_start（同 order 按名字排序）
 70/SECOND board_rf_btble（BL618DG 仅蓝牙镜像：板级 RF 路径选择；standalone 时第二次 _rfparam_init）
 90/MIDDLE app_main
 90/LAST   wifi_app_events（main() 返回后发布兼容事件）
 ```
+
+FHOST 和 WL80211 共用 `rfparam` 冷启动记录。FHOST 的 `board_rf_prepare` 先恢复 BL616 的 EM 配置或准备 BL618DG 共存所需的 RF 路径。如果板级代码已成功初始化 RF，`rfparam` 跳过重复初始化。WiFi4 在自己的启动任务中初始化 RF，专用 WLAN 固件由平台代码初始化 RF。
 
 ---
 

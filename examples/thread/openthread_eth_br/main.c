@@ -2,6 +2,9 @@
 
 #if defined(BL616)
 #include "bl616.h"
+#include <bl616_glb.h>
+#elif defined(BL616CL)
+#include "bl616cl_glb.h"
 #elif defined(BL618DG)
 #include "bl618dg_glb.h"
 #elif defined(BL702L)
@@ -12,11 +15,6 @@
 #include <bflb_uart.h>
 #include <bflb_wdg.h>
 #include <bflb_emac.h>
-#if defined(BL616)
-#include <bl616_glb.h>
-#elif defined(BL618DG)
-#include <bl618dg_glb.h>
-#endif
 
 #include <rfparam_adapter.h>
 #include <bl_sys.h>
@@ -40,11 +38,9 @@
 #endif
 #include "lwip_netif_emac.h"
 
+#ifndef CONFIG_OT_HOST
 #include <lmac154.h>
-#if defined (BL616) || defined (BL702L)
-#include <lmac154_fpt.h>
 #endif
-#include <zb_timer.h>
 
 #include OPENTHREAD_PROJECT_CORE_CONFIG_FILE
 #include <openthread/thread.h>
@@ -120,38 +116,14 @@ static uint8_t ATTR_NOCACHE_NOINIT_RAM_SECTION __ALIGNED(32)
  ****************************************************************************/
 extern void shell_init_with_task(struct bflb_device_s *shell);
 
-void lmac154_app_init(void)
-{
-    irq_callback lmac154_isr_callback;
-
-    lmac154_init();
-    lmac154_enableCoex();
-    lmac154_setStd2015Extra(true);
-    lmac154_setTxRetry(0);
-    lmac154_fptClear();
-    lmac154_setEnhAckWaitTime((LMAC154_AIFS + 10 + (6 + 42) * 2) << LMAC154_US_PER_SYMBOL_BITS);
-    lmac154_setRxStateWhenIdle(true);
-
-#if defined(BL702L)
-    lmac154_setTxRxTransTime(0xA0);
-#endif
-#if (defined (BL616) || defined(BL702L))
-    lmac154_setFramePendingMode(LMAC154_FPT_ANY);
-#endif
-    zb_timer_cfg(bflb_mtimer_get_time_us() >> LMAC154_US_PER_SYMBOL_BITS);
-    lmac154_disableRx();
-
-    lmac154_isr_callback = (irq_callback)lmac154_getInterruptCallback();
-    bflb_irq_attach(M154_INT_IRQn, lmac154_isr_callback, NULL);
-    bflb_irq_enable(M154_INT_IRQn);
-}
-
+#if defined(BL616) && defined(CONFIG_LMAC154)
 void vApplicationTickHook( void )
 {
-#ifdef BL616
+#if defined(BL616) && defined(CONFIG_LMAC154)
     lmac154_monitor(10000);
 #endif
 }
+#endif
 
 otbr_lwip_netif_type_t otbr_getInfraNetif(void)
 {
@@ -316,8 +288,6 @@ void otrInitUser(otInstance *instance)
 
 static void prvInitTask(void *pvParameters)
 {
-    lmac154_app_init();
-
     otrStart();
 
     vTaskDelete(NULL);

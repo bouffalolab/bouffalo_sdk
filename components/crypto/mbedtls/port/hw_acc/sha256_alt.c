@@ -154,13 +154,17 @@ int mbedtls_sha256_starts_ret( mbedtls_sha256_context *ctx, int is224 )
         ctx->sha = bflb_device_get_by_name(BFLB_NAME_SEC_SHA);
     }
 
-    bflb_sec_sha_mutex_take();
+    if (bflb_sec_sha_mutex_take() != 0) {
+        return MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED;
+    }
     bflb_sha_link_init(ctx->sha);
     memcpy(&link_ctx_temp, &ctx->link_ctx, sizeof(struct bflb_sha256_link_ctx_s));
     bflb_sha256_link_start(ctx->sha, &link_ctx_temp, is224);
     sha256_link_cfg_load(&link_ctx_temp);
     memcpy(&ctx->link_ctx, &link_ctx_temp, sizeof(struct bflb_sha256_link_ctx_s));
-    bflb_sec_sha_mutex_give();
+    if (bflb_sec_sha_mutex_give() != 0) {
+        return MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED;
+    }
     return( 0 );
 }
 
@@ -197,14 +201,18 @@ int mbedtls_sha256_update_ret( mbedtls_sha256_context *ctx,
         return( 0 );
 
     bflb_l1c_dcache_clean_range((void *)input, ilen);
-    bflb_sec_sha_mutex_take();
+    if (bflb_sec_sha_mutex_take() != 0) {
+        return MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED;
+    }
     bflb_sha_link_init(ctx->sha);
     memcpy(&link_ctx_temp, &ctx->link_ctx, sizeof(struct bflb_sha256_link_ctx_s));
     sha256_link_cfg_load(&link_ctx_temp);
     ret = bflb_sha256_link_update(ctx->sha, &link_ctx_temp, input, ilen);
     sha256_link_cfg_store(&link_ctx_temp);
     memcpy(&ctx->link_ctx, &link_ctx_temp, sizeof(struct bflb_sha256_link_ctx_s));
-    bflb_sec_sha_mutex_give();
+    if (bflb_sec_sha_mutex_give() != 0 && ret == 0) {
+        ret = MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED;
+    }
 
     if( ret != 0 )
         return( MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED );
@@ -241,14 +249,17 @@ int mbedtls_sha256_finish_ret( mbedtls_sha256_context *ctx,
     SHA256_VALIDATE_RET( ctx != NULL );
     SHA256_VALIDATE_RET( (unsigned char *)output != NULL );
 
-    bflb_sec_sha_mutex_take();
+    if (bflb_sec_sha_mutex_take() != 0) {
+        return MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED;
+    }
     bflb_sha_link_init(ctx->sha);
     memcpy(&link_ctx_temp, &ctx->link_ctx, sizeof(struct bflb_sha256_link_ctx_s));
     sha256_link_cfg_load(&link_ctx_temp);
-    ret = 0;
-    bflb_sha256_link_finish(ctx->sha, &link_ctx_temp, output);
+    ret = bflb_sha256_link_finish(ctx->sha, &link_ctx_temp, output);
     sha256_link_cfg_store(&link_ctx_temp);
-    bflb_sec_sha_mutex_give();
+    if (bflb_sec_sha_mutex_give() != 0 && ret == 0) {
+        ret = MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED;
+    }
 
     if( ret != 0 )
         return( MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED );

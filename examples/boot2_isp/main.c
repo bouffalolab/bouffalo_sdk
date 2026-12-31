@@ -553,9 +553,7 @@ int main(void)
             bflb_sp_boot2_on_error("flash cfg err\r\n");
         }
     }
-    BOOT2_MSG_DBG("flash init %d\r\n", (int)ret);
-
-    BOOT2_MSG_DBG("Boot2 start:%s,%s\r\n", BFLB_BUILD_DATE, BFLB_BUILD_TIME);
+    BOOT2_MSG_DBG("flash init %d\r\nBoot2 start:" BFLB_BUILD_DATE "," BFLB_BUILD_TIME "\r\n", (int)ret);
     BOOT2_MSG_DBG("Group=%d,CPU Count=%d\r\n", BFLB_SP_BOOT2_CPU_GROUP_MAX, BFLB_SP_BOOT2_CPU_MAX);
 
     BOOT2_MSG_DBG("ver:%s\r\n", BFLB_BOOT2_VER);

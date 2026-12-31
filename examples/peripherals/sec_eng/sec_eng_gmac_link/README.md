@@ -9,6 +9,7 @@
 | BL702L/BL704L |        |
 | BL616/BL618   |        |
 | BL616CL       |        |
+| BL602P        |        |
 | BL618DG       |        |
 
 ## Compile
@@ -35,6 +36,12 @@ make CHIP=bl616 BOARD=bl616dk
 
 ```
 make CHIP=bl616cl BOARD=bl616cldk
+```
+
+- BL602P
+
+```
+make CHIP=bl602p BOARD=bl602pdk
 ```
 
 - BL618DG

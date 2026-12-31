@@ -1,6 +1,4 @@
 
-CONFIG_SHELL                	=y
-
 CONFIG_VSNPRINTF_NANO       	=n
 CONFIG_VSNPRINTF_FLOAT      	=y
 CONFIG_VSNPRINTF_FLOAT_EX   	=y
@@ -27,15 +25,46 @@ CONFIG_MBEDTLS_SSL_DTLS_CONNECTION_ID       =y
 CONFIG_MBEDTLS_CMAC                         =y
 endif
 
-CONFIG_BFLB_LOG					=n
+CONFIG_BFLB_LOG                 =n
 CONFIG_FREERTOS             	=y
 
+CONFIG_BLUETOOTH ?= n
+CONFIG_BT_STACK_CLI ?= n
+ifeq ($(CONFIG_BLUETOOTH),y)
+# Optional BLE shell commands
+CONFIG_BT_STACK_CLI =y
+CONFIG_BLE_USE_MAC2 =n
+ifeq ($(CHIP),bl616cl)
+CONFIG_BTBLECONTROLLER_LIB =m0s1
+CONFIG_BT_SETTINGS =n
+else ifeq ($(CHIP),bl616)
+CONFIG_BTBLECONTROLLER_LIB =ble1m0s1bredr0
+CONFIG_BT_SETTINGS =n
+else ifeq ($(CHIP),bl618dg)
+CONFIG_BTBLECONTROLLER_LIB =ble1m0s1bredr0
+CONFIG_BT_SETTINGS =n
+endif
+endif
+
+ifeq ($(CONFIG_OT_HOST),y)
+# OpenThread uses the external Spinel RCP.
+else ifeq ($(CONFIG_SUBG),y)
+# OpenThread uses the Sub-G adapter.
+else
 CONFIG_RF                   	=y
 CONFIG_LMAC154              	=y
+endif
 CONFIG_THREAD               	=y
 CONFIG_COREDUMP             	=y
 CONFIG_THREAD_TPERF         	=n
-CONFIG_LMAC154_DBG_ALL          =n
+CONFIG_LMAC154_DBG              =n
 
 # FreeRTOS kernel settings
+ifeq ($(CHIP),bl616)
+ifeq ($(CONFIG_LMAC154),y)
 CONFIG_FREERTOS_TICK_HOOK = y
+endif
+endif
+ifeq ($(CONFIG_LMAC154_DBG),y)
+CONFIG_FREERTOS_TICK_HOOK = y
+endif

@@ -30,7 +30,7 @@ static int wave_player_config_internal(uint32_t rate, uint32_t tx_bytes, uint32_
     return config_result;
 }
 
-static int wave_player_start_internal(void)
+static int audio_pcm_start_task(void)
 {
     assert(g_audio.io_started);
     ++start_calls;

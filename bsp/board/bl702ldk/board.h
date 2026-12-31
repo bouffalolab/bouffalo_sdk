@@ -1,6 +1,10 @@
 #ifndef _BOARD_H
 #define _BOARD_H
 
+#include "bflb_rtc.h"
+
+enum bflb_rtc_32k_clk_type board_get_rtc_32k_clk_type(void);
+
 /* Compatibility entry point; board startup is handled by SYSINIT. */
 #if IS_ENABLED(CONFIG_COMPAT_V2)
 void board_init(void) __attribute__((deprecated("handled by SYSINIT; will be removed in Bouffalo SDK v3")));

@@ -165,7 +165,12 @@ void bl_packet_to_host(uint8_t pkt_type, uint16_t src_id, uint8_t *param, uint8_
         {
             prio = false;
             bt_buf_set_type(buf, BT_BUF_EVT);
+#if defined(BFLB_BLE_PATCH_SCAN_ADDR_FILTER)
+            if(param[0] == BT_HCI_EVT_LE_ADVERTISING_REPORT ||
+               param[0] == BT_HCI_EVT_LE_DIRECT_ADV_REPORT)
+#else
             if(param[0] == BT_HCI_EVT_LE_ADVERTISING_REPORT)
+#endif
             {
                 bt_buf_set_rx_adv(buf, true);
             }
@@ -298,7 +303,12 @@ static void bl_onchiphci_rx_packet_handler(uint8_t pkt_type, uint16_t src_id, ui
         return;
     }
     #if defined(CONFIG_BT_OBSERVER) || defined(CONFIG_BT_CENTRAL) || defined(CONFIG_BT_ALLROLES)
+#if defined(BFLB_BLE_PATCH_SCAN_ADDR_FILTER)
+    else if(pkt_type == BT_HCI_LE_EVT && (param[0] == BT_HCI_EVT_LE_ADVERTISING_REPORT ||
+             param[0] == BT_HCI_EVT_LE_DIRECT_ADV_REPORT))
+#else
     else if(pkt_type == BT_HCI_LE_EVT && param[0] == BT_HCI_EVT_LE_ADVERTISING_REPORT)
+#endif
     {
         if(bt_buf_get_rx_avail_cnt() <= CONFIG_BT_RX_BUF_RSV_COUNT){
             BT_INFO("Discard adv report.");

@@ -381,7 +381,7 @@ int at_wifi_mgmr_sniffer_enable(at_wifi_mgmr_sniffer_item_t *sniffer_item)
     wifi_mgmr_sniffer_item_t item = {
         .itf = sniffer_item->itf,
         .type = 0,
-        .prim20_freq = phy_channel_to_freq(0, sniffer_item->channel),
+        .prim20_freq = wifi_mgmr_channel_to_freq(WIFI_MGMR_BAND_2G4, sniffer_item->channel),
         .center1_freq = sniffer_item->center1_freq,
         .center2_freq = sniffer_item->center2_freq,
         .cb = _sniffer_cb,

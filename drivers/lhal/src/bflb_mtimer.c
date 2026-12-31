@@ -3,7 +3,7 @@
 #if defined(BL602) || defined(BL702) || defined(BL702L)
 #include <risc-v/e24/clic.h>
 #else
-#if !defined(BL618DG) || defined(CPU_MODEL_A0) || defined(CPU_LP)
+#if !defined(BL618DG) || defined(CPU_LP)
 #include <csi_core.h>
 #else
 #include <nmsis_core.h>
@@ -28,7 +28,7 @@ static uint64_t current_set_ticks = 0;
 
 static int bflb_mtimer_irqn(void)
 {
-#if defined(BL618DG) && !defined(CPU_MODEL_A0) && !defined(CPU_LP)
+#if defined(BL618DG) && !defined(CPU_LP)
     return bflb_rv_systimer_irqn();
 #else
     return 7;
@@ -40,7 +40,7 @@ static void systick_isr(int irq, void *arg)
 #if defined(BL702) || defined(BL602) || defined(BL702L)
     *(volatile uint64_t *)(CLIC_CTRL_BASE + CLIC_MTIMECMP_OFFSET) += current_set_ticks;
 #else
-#if !defined(BL618DG) || defined(CPU_MODEL_A0) || defined(CPU_LP)
+#if !defined(BL618DG) || defined(CPU_LP)
     csi_coret_config(current_set_ticks, 7);
 #else
     bflb_rv_systimer_set_compare(bflb_rv_systimer_get_compare() + current_set_ticks);
@@ -60,7 +60,7 @@ void bflb_mtimer_config(uint64_t ticks, void (*interruptfun)(void))
 #if defined(BL702) || defined(BL602) || defined(BL702L)
     *(volatile uint64_t *)(CLIC_CTRL_BASE + CLIC_MTIMECMP_OFFSET) = (*(volatile uint64_t *)(CLIC_CTRL_BASE + CLIC_MTIME_OFFSET)) + ticks;
 #else
-#if !defined(BL618DG) || defined(CPU_MODEL_A0) || defined(CPU_LP)
+#if !defined(BL618DG) || defined(CPU_LP)
     csi_coret_config_use(ticks, 7);
 #else
     bflb_rv_systimer_set_compare(bflb_rv_systimer_get_time() + ticks);
@@ -81,7 +81,7 @@ uint64_t ATTR_TCM_SECTION bflb_mtimer_get_time_us(void)
 #ifdef romapi_bflb_mtimer_get_time_us
     return romapi_bflb_mtimer_get_time_us();
 #else
-#if !defined(BL618DG) || defined(CPU_MODEL_A0) || defined(CPU_LP)
+#if !defined(BL618DG) || defined(CPU_LP)
     volatile uint32_t timeout = 0;
     volatile uint64_t tmp_low, tmp_high, tmp_low1, tmp_high1;
 

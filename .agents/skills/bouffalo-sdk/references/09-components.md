@@ -12,7 +12,7 @@
 | 堆、内存管理 | `components/mm/` | [内存与分区](10-memory-management.md) |
 | 核间通信、OpenAMP 和 RPMsg | `components/ipc/` | `examples/openamp/`、[IPC 与 Offload](18-ipc-offload.md) |
 | 文件系统、KV、MTD | `components/fs/` | `examples/fatfs/`、[文件系统与存储](28-filesystems-storage.md) |
-| SPI NAND 和 Dhara FTL | `components/spi_nand/`、`components/spi_nand/Kconfig` | `examples/peripherals/spi/spi_nand/README.md`、[文件系统与存储](28-filesystems-storage.md) |
+| SPI NAND and Dhara FTL | `components/fs/cherryflash/`, `components/fs/fatfs/port/fatfs_spi_nand.c` | Raw device: `examples/peripherals/spi/spi_nand/README.md`; FatFs on SD or NAND: `examples/fatfs/README.md`; [storage](28-filesystems-storage.md) |
 | 固件升级 | `components/fota/` | [OTA 与 FOTA](29-ota-fota.md) |
 | XZ/LZMA2 解码 | `components/lzma/Kconfig`、`components/lzma/xz/` | `examples/boot2_isp/defconfig`、`examples/eflash_loader/defconfig`，见[运行时工具](34-runtime-utilities.md) |
 | 加密与 TLS | `components/crypto/` | `examples/mbedtls/`、[安全和加密](11-security.md) |

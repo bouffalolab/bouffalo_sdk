@@ -77,7 +77,7 @@ const struct bflb_device_s bl618dg_device_table[] = {
       .user_data = NULL },
     { .name = BFLB_NAME_SPI1,
       .reg_base = SPI1_BASE,
-#if !defined(CPU_LP) || defined(CPU_MODEL_A0)
+#if !defined(CPU_LP)
       .irq_num = BL618DG_IRQ_SPI1,
 #else
       .irq_num = 0xff,
@@ -85,7 +85,6 @@ const struct bflb_device_s bl618dg_device_table[] = {
       .idx = 1,
       .dev_type = BFLB_DEVICE_TYPE_SPI,
       .user_data = NULL },
-#if !defined(CPU_MODEL_A0)
     { .name = BFLB_NAME_SPI2,
       .reg_base = SPI2_BASE,
 #if !defined(CPU_LP)
@@ -102,7 +101,6 @@ const struct bflb_device_s bl618dg_device_table[] = {
       .idx = 3,
       .dev_type = BFLB_DEVICE_TYPE_SPI,
       .user_data = NULL },
-#endif
     { .name = BFLB_NAME_PWM_V2_0,
       .reg_base = PWM_BASE,
       .irq_num = BL618DG_IRQ_PWM,
@@ -513,7 +511,6 @@ const struct bflb_device_s bl618dg_device_table[] = {
       .sub_idx = 1,
       .dev_type = BFLB_DEVICE_TYPE_IPC,
       .user_data = NULL },
-#if !defined(CPU_MODEL_A0)
     { .name = BFLB_NAME_CAN0,
       .reg_base = CAN0_BASE,
 #if !defined(CPU_LP)
@@ -547,7 +544,6 @@ const struct bflb_device_s bl618dg_device_table[] = {
       .sub_idx = 0,
       .dev_type = BFLB_DEVICE_TYPE_CAN,
       .user_data = NULL },
-#endif
     { .name = BFLB_NAME_USB_V2,
       .reg_base = USB_BASE,
       .irq_num = BL618DG_IRQ_USB,
@@ -595,7 +591,6 @@ const struct bflb_device_s bl618dg_device_table[] = {
       .sub_idx = 0,
       .dev_type = BFLB_DEVICE_TYPE_OSD,
       .user_data = NULL },
-#if !defined(CPU_MODEL_A0)
     { .name = BFLB_NAME_DMA2D_CH0,
       .reg_base = DMA2D_BASE + 1 * DMA_CHANNEL_OFFSET,
       .irq_num = BL618DG_IRQ_DMA2D,
@@ -654,7 +649,6 @@ const struct bflb_device_s bl618dg_device_table[] = {
       .sub_idx = 0,
       .dev_type = BFLB_DEVICE_TYPE_KYS,
       .user_data = NULL },
-#endif
 };
 
 struct bflb_device_s *bflb_device_get_by_name(const char *name)

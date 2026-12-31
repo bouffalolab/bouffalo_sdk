@@ -291,6 +291,15 @@ bool wl80211_supplicant_auth_done_internal(uint8_t sta_idx, uint16_t reason_code
     return true;
 }
 
+static void bl_wifi_timer_callback(struct timeout_s *timeout)
+{
+    bl_wifi_timer_t *timer = container_of(timeout, bl_wifi_timer_t, e);
+
+    if (timer->callback) {
+        timer->callback(timer->e.opaque);
+    }
+}
+
 void bl_wifi_timer_start(bl_wifi_timer_t *ptimer, uint32_t time_ms)
 {
     timeout_start(&ptimer->e, time_ms);
@@ -303,8 +312,9 @@ void bl_wifi_timer_stop(bl_wifi_timer_t *ptimer)
 
 void bl_wifi_timer_setfn(bl_wifi_timer_t *ptimer, bl_wifi_timer_func_t *pfunction, void *parg)
 {
-    ptimer->e.callback = (void *)pfunction;
+    ptimer->e.callback = bl_wifi_timer_callback;
     ptimer->e.opaque = parg;
+    ptimer->callback = pfunction;
 }
 
 int wl80211_supplicant_set_appie_internal(uint8_t vif_idx, wifi_appie_t type, uint8_t *ie, uint16_t len, bool sta)

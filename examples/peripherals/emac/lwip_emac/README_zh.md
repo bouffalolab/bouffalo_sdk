@@ -112,6 +112,13 @@ make CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap
 make CHIP=bl616cl BOARD=bl616cldk
 ```
 
+选择 `BOARD=bl616cl_link` 时，BSP 将 GPIO23–31 配置为 IP101GR 的管理和 RMII 信号。示例在注册 EMAC0 前初始化 lwIP。
+
+```sh
+make CHIP=bl616cl BOARD=bl616cl_link BUILD_DIR=build_link
+make flash CHIP=bl616cl BOARD=bl616cl_link BUILD_DIR=build_link COMX=/dev/ttyUSB0
+```
+
 ## 测试
 
 HTTP Server 在网络初始化后已经运行。先在开发板 Shell 中查看每口状态：

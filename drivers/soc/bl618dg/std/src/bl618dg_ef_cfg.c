@@ -36,15 +36,9 @@
 #include "bl618dg_common.h"
 #include "bflb_efuse.h"
 
-#if defined(CPU_MODEL_A0)
-#define EFUSE_TRIM_PSRAM_OFFSET      0xB4
-#define EFUSE_TRIM_LDO_RC32M_OFFSET  0xB8
-#define EFUSE_TRIM_XTAL_OFFSET       0xBC
-#else
 #define EFUSE_TRIM_PSRAM_OFFSET      0x1F0
 #define EFUSE_TRIM_LDO_RC32M_OFFSET  0x1F4
 #define EFUSE_TRIM_XTAL_OFFSET       0x1F8
-#endif
 
 static const bflb_ef_ctrl_com_trim_cfg_t trim_list[] = {
     {

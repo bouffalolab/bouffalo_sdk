@@ -418,6 +418,7 @@ static const struct country_reg_map_t country_reg_map[] = {
     // North America
     {"US", REG_DOMAIN_FCC,  "",  1},
     {"CA", REG_DOMAIN_FCC,  "",  1},
+    { "MX", REG_DOMAIN_MAX, "", 52 },
     
     // Asia Pacific
     {"CN", REG_DOMAIN_SRRC, "",  86},
@@ -468,6 +469,7 @@ static const struct country_reg_map_t country_reg_map[] = {
 
     // Special Values
     {"00", REG_DOMAIN_ROW,  "",  800},
+    {"01", REG_DOMAIN_ROW,  "",  800}, /* World Safe Mode */
     {"WW", REG_DOMAIN_ROW,  "",  800},
 };
 

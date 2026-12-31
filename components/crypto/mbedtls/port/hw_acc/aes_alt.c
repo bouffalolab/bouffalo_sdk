@@ -182,7 +182,9 @@ int gcm_hw_prefetch_encrypt_block(mbedtls_aes_context *ctx,
     memcpy(output, gcm_result_batch + gcm_cache.next * 16U, 16);
     gcm_cache.next++;
     gcm_counter_increment(gcm_cache.expected);
-    bflb_sec_aes_mutex_give();
+    if (bflb_sec_aes_mutex_give() != 0) {
+        return MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED;
+    }
     return 0;
 }
 #endif
@@ -499,18 +501,28 @@ int mbedtls_internal_aes_encrypt( mbedtls_aes_context *ctx,
                                   const unsigned char input[16],
                                   unsigned char output[16] )
 {
+    int ret;
+
     ctx->link_ctx.aes_mode = AES_MODE_ECB;
     memset(&ctx->link_ctx.aes_iv0, 0, 16);
 
-    bflb_sec_aes_mutex_take();
+    if (bflb_sec_aes_mutex_take() != 0) {
+        return MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED;
+    }
     memcpy(ecb_enc_buf, input, 16);
     memcpy(&link_ctx_temp, &ctx->link_ctx, sizeof(struct bflb_aes_link_s));
-    bflb_aes_link_update(ctx->aes, (uint32_t)&link_ctx_temp, ecb_enc_buf, ecb_dec_buf, 16);
-    memcpy(&ctx->link_ctx, &link_ctx_temp, sizeof(struct bflb_aes_link_s));
-    memcpy(output, ecb_dec_buf, 16);
-    bflb_sec_aes_mutex_give();
+    ret = bflb_aes_link_update(ctx->aes, (uint32_t)&link_ctx_temp, ecb_enc_buf, ecb_dec_buf, 16);
+    if (ret == 0) {
+        memcpy(&ctx->link_ctx, &link_ctx_temp, sizeof(struct bflb_aes_link_s));
+        memcpy(output, ecb_dec_buf, 16);
+    } else {
+        ret = MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED;
+    }
+    if (bflb_sec_aes_mutex_give() != 0 && ret == 0) {
+        ret = MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED;
+    }
 
-    return( 0 );
+    return ret;
 }
 
 #if !defined(MBEDTLS_DEPRECATED_REMOVED)
@@ -529,18 +541,28 @@ int mbedtls_internal_aes_decrypt( mbedtls_aes_context *ctx,
                                   const unsigned char input[16],
                                   unsigned char output[16] )
 {
+    int ret;
+
     ctx->link_ctx.aes_mode = AES_MODE_ECB;
     memset(&ctx->link_ctx.aes_iv0, 0, 16);
 
-    bflb_sec_aes_mutex_take();
+    if (bflb_sec_aes_mutex_take() != 0) {
+        return MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED;
+    }
     memcpy(ecb_enc_buf, input, 16);
     memcpy(&link_ctx_temp, &ctx->link_ctx, sizeof(struct bflb_aes_link_s));
-    bflb_aes_link_update(ctx->aes, (uint32_t)&link_ctx_temp, ecb_enc_buf, ecb_dec_buf, 16);
-    memcpy(&ctx->link_ctx, &link_ctx_temp, sizeof(struct bflb_aes_link_s));
-    memcpy(output, ecb_dec_buf, 16);
-    bflb_sec_aes_mutex_give();
+    ret = bflb_aes_link_update(ctx->aes, (uint32_t)&link_ctx_temp, ecb_enc_buf, ecb_dec_buf, 16);
+    if (ret == 0) {
+        memcpy(&ctx->link_ctx, &link_ctx_temp, sizeof(struct bflb_aes_link_s));
+        memcpy(output, ecb_dec_buf, 16);
+    } else {
+        ret = MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED;
+    }
+    if (bflb_sec_aes_mutex_give() != 0 && ret == 0) {
+        ret = MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED;
+    }
 
-    return( 0 );
+    return ret;
 }
 
 #if !defined(MBEDTLS_DEPRECATED_REMOVED)
@@ -628,7 +650,9 @@ int mbedtls_aes_crypt_cbc( mbedtls_aes_context *ctx,
     }
 #endif
 
-    bflb_sec_aes_mutex_take();
+    if (bflb_sec_aes_mutex_take() != 0) {
+        return MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED;
+    }
 
     if( mode == MBEDTLS_AES_DECRYPT )
     {
@@ -664,8 +688,10 @@ int mbedtls_aes_crypt_cbc( mbedtls_aes_context *ctx,
     }
 
 exit:
-    bflb_sec_aes_mutex_give();
-    return( ret );
+    if (bflb_sec_aes_mutex_give() != 0 && ret == 0) {
+        ret = MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED;
+    }
+    return ret;
 }
 #endif /* MBEDTLS_CIPHER_MODE_CBC */
 
@@ -995,7 +1021,13 @@ int mbedtls_aes_crypt_ctr( mbedtls_aes_context *ctx,
     if( offset > 0x0F )
         return( MBEDTLS_ERR_AES_BAD_INPUT_DATA );
 
-    bflb_sec_aes_mutex_take();
+    if (length == 0) {
+        return 0;
+    }
+
+    if (bflb_sec_aes_mutex_take() != 0) {
+        return MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED;
+    }
 
     while( length > 0 )
     {
@@ -1024,8 +1056,10 @@ int mbedtls_aes_crypt_ctr( mbedtls_aes_context *ctx,
     *nc_off = offset;
 
 exit:
-    bflb_sec_aes_mutex_give();
-    return( ret );
+    if (bflb_sec_aes_mutex_give() != 0 && ret == 0) {
+        ret = MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED;
+    }
+    return ret;
 }
 #endif /* MBEDTLS_CIPHER_MODE_CTR */
 

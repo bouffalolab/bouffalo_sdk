@@ -689,18 +689,17 @@ void *net_buf_tx_info(net_al_tx_t *net_buf, uint16_t *tot_len, int *seg_cnt,
     inet_buf_tx_t *buf = (inet_buf_tx_t *)net_buf;
     uint16_t length;
 
-    void *headroom;
-    uint32_t start_payload, end_payload;
+    uintptr_t frame_addr, desc_addr;
 
     length = buf->tot_len;
     *tot_len = length;
 
     // Sanity check - the payload shall be in shared RAM
     assert(!TST_SHRAM_PTR(buf->payload));
-    seg_addr[0] = (uint32_t)buf->payload;
+    frame_addr = (uintptr_t)buf->payload;
+    seg_addr[0] = (uint32_t)frame_addr;
     seg_len[0] = buf->len;
     length -= buf->len;
-    start_payload = (uint32_t)buf->payload;
 
     // Get pointer to reserved headroom
     /* The pbuf structure and payload used by sdio are not in a contiguous ram,
@@ -721,11 +720,12 @@ void *net_buf_tx_info(net_al_tx_t *net_buf, uint16_t *tot_len, int *seg_cnt,
             return NULL;
         }
     }
-#define ALIGN4_HI(val) (((val)+3)&~3)
-    headroom = (void *)ALIGN4_HI((uint32_t)buf->payload);
-    end_payload = (uint32_t)headroom;
+    desc_addr = NET_AL_ALIGN4_LO((uintptr_t)buf->payload + 3);
+    if (desc_addr > frame_addr) {
+        return NULL;
+    }
     if (headroom_len) {
-        *headroom_len = end_payload - start_payload;
+        *headroom_len = (uint32_t)(frame_addr - desc_addr);
     }
 
     // Get info of extra segments if any
@@ -751,7 +751,7 @@ void *net_buf_tx_info(net_al_tx_t *net_buf, uint16_t *tot_len, int *seg_cnt,
         return NULL;
     }
 
-    return headroom;
+    return (void *)desc_addr;
 }
 
 void net_buf_tx_free(net_al_tx_t net_buf)

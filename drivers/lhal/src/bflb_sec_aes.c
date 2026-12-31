@@ -169,7 +169,7 @@ int bflb_aes_encrypt(struct bflb_device_s *dev,
 
     reg_base = dev->reg_base;
 
-    if (len % 16) {
+    if (len == 0U || (len % 16U) != 0U || (len / 16U) > UINT16_MAX) {
         return -EINVAL;
     }
 
@@ -245,7 +245,7 @@ int bflb_aes_decrypt(struct bflb_device_s *dev,
 
     reg_base = dev->reg_base;
 
-    if (len % 16) {
+    if (len == 0U || (len % 16U) != 0U || (len / 16U) > UINT16_MAX) {
         return -EINVAL;
     }
 
@@ -359,7 +359,11 @@ int bflb_aes_link_update(struct bflb_device_s *dev,
 
     reg_base = dev->reg_base;
 
-    if ((len % 16) || ((link_addr & 0x03))) {
+    if (len == 0U || (len % 16U) != 0U || (len / 16U) > UINT16_MAX) {
+        return -EINVAL;
+    }
+
+    if ((link_addr & 0x03) != 0) {
         return -EINVAL;
     }
 

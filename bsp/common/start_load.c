@@ -1,6 +1,6 @@
 #include <stdint.h>
 
-#if defined(BL618DG) && !defined(CPU_MODEL_A0) && !defined(CPU_LP) && defined(CONFIG_PSRAM_COPY_CODE)
+#if defined(BL618DG) && !defined(CPU_LP) && defined(CONFIG_PSRAM_COPY_CODE)
 #include "nmsis_core.h"
 #endif
 
@@ -175,7 +175,7 @@ void start_load(void)
         *dest++ = 0UL;
 #endif
 
-#if defined(BL618DG) && !defined(CPU_MODEL_A0) && !defined(CPU_LP) && defined(CONFIG_PSRAM_COPY_CODE)
+#if defined(BL618DG) && !defined(CPU_LP) && defined(CONFIG_PSRAM_COPY_CODE)
     /* Publish copied code before the first instruction is fetched from PSRAM. */
     MFlushDCache();
     MInvalICache();

@@ -2,6 +2,9 @@ config PSRAM_LENGTH
     # Reference 4 MiB profile; applications may override the linker region.
     default 0x400000
 
+config WAVE_PLAYER_REC_DEFAULT_MIC_GAIN_DB
+    default 24
+
 if BSP_DISPLAY && DISPLAY_DEFAULT
 
 choice DISPLAY_DEFAULT_MODULE

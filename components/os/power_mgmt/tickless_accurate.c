@@ -19,6 +19,7 @@
 
 #include "board_rf.h"
 #include "tickless.h"
+#include "tickless_debug.h"
 #include "pm_manager.h"
 
 //#define TICKLESS_DEBUG 0

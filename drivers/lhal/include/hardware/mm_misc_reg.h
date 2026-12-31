@@ -51,15 +51,12 @@
 #define MM_MISC_DVP_BT656_OFFSET        (0x18) /* dvp_bt656 */
 #define MM_MISC_MM_BUS_OFFSET           (0x20) /* mm_bus */
 #define MM_MISC_OFFSET                  (0x40) /* mm_misc */
-#if !defined(CPU_MODEL_A0)
 #define MM_MISC_MM_BUS_ERR_CSR_1_OFFSET (0x60) /* mm_bus_err_csr_1 */
 #define MM_MISC_SEOF0_CFG_OFFSET        (0xA0) /* seof0_cfg */
 #define MM_MISC_SEOF1_CFG_OFFSET        (0xA4) /* seof1_cfg */
 #define MM_MISC_SEOF_CLR_OFFSET         (0xBC) /* seof_clr */
-#endif
 #define MM_MISC_RST_0_OFFSET (0x100) /* mm_misc_rst_0 */
 #define MM_MISC_CLK_0_OFFSET (0x120) /* mm_misc_clk_0 */
-#if !defined(CPU_MODEL_A0)
 #define MM_MISC_ISP_Y2R_CONFIG_0_OFFSET (0x180) /* isp_y2r_config_0 */
 #define MM_MISC_ISP_Y2R_CONFIG_1_OFFSET (0x184) /* isp_y2r_config_1 */
 #define MM_MISC_ISP_Y2R_CONFIG_2_OFFSET (0x188) /* isp_y2r_config_2 */
@@ -68,7 +65,6 @@
 #define MM_MISC_ISP_Y2R_CONFIG_5_OFFSET (0x194) /* isp_y2r_config_5 */
 #define MM_MISC_ISP_Y2R_CONFIG_6_OFFSET (0x198) /* isp_y2r_config_6 */
 #define MM_MISC_ISP_Y2R_CONFIG_7_OFFSET (0x19C) /* isp_y2r_config_7 */
-#endif
 #define MM_MISC_DISP_Y2R_CONFIG_0_OFFSET    (0x200) /* disp_y2r_config_0 */
 #define MM_MISC_DISP_Y2R_CONFIG_1_OFFSET    (0x204) /* disp_y2r_config_1 */
 #define MM_MISC_DISP_Y2R_CONFIG_2_OFFSET    (0x208) /* disp_y2r_config_2 */
@@ -125,23 +121,6 @@
 #define MM_MISC_CR_ACT_START_LINE_AS_SHIFT  (16U)
 #define MM_MISC_CR_ACT_START_LINE_AS_MASK   (0xffff << MM_MISC_CR_ACT_START_LINE_AS_SHIFT)
 
-#if defined(CPU_MODEL_A0)
-/* 0x10 : dvp_mux_sel_reg */
-#define MM_MISC_REG_D2SA_IN_SEL_SHIFT  (0U)
-#define MM_MISC_REG_D2SA_IN_SEL_MASK   (0x3 << MM_MISC_REG_D2SA_IN_SEL_SHIFT)
-#define MM_MISC_REG_D2SB_IN_SEL_SHIFT  (4U)
-#define MM_MISC_REG_D2SB_IN_SEL_MASK   (0x3 << MM_MISC_REG_D2SB_IN_SEL_SHIFT)
-#define MM_MISC_REG_D2XA_IN_SEL_SHIFT  (24U)
-#define MM_MISC_REG_D2XA_IN_SEL_MASK   (0x3 << MM_MISC_REG_D2XA_IN_SEL_SHIFT)
-#define MM_MISC_REG_D2XB_IN_SEL_SHIFT  (28U)
-#define MM_MISC_REG_D2XB_IN_SEL_MASK   (0x3 << MM_MISC_REG_D2XB_IN_SEL_SHIFT)
-
-/* 0x14 : dvp_mux_sel_reg2 */
-#define MM_MISC_RG_DISP_OSD_SEL_SHIFT  (0U)
-#define MM_MISC_RG_DISP_OSD_SEL_MASK   (0x3 << MM_MISC_RG_DISP_OSD_SEL_SHIFT)
-#define MM_MISC_RG_DISP_MUXO_SEL_SHIFT (4U)
-#define MM_MISC_RG_DISP_MUXO_SEL_MASK  (0x3 << MM_MISC_RG_DISP_MUXO_SEL_SHIFT)
-#else
 /* 0x10 : dvp_mux_sel_reg */
 #define MM_MISC_REG_D2SA_IN_SEL_SHIFT  (0U)
 #define MM_MISC_REG_D2SA_IN_SEL_MASK   (0x7 << MM_MISC_REG_D2SA_IN_SEL_SHIFT)
@@ -158,7 +137,6 @@
 #define MM_MISC_RG_DISP_MUXO_SEL_SHIFT (4U)
 #define MM_MISC_RG_DISP_MUXO_SEL_MASK  (0x3 << MM_MISC_RG_DISP_MUXO_SEL_SHIFT)
 #define MM_MISC_REG_422TO444_SEL       (1 << 8U)
-#endif
 
 /* 0x18 : dvp_bt656 */
 #define MM_MISC_CR_DVP_BT656_EN        (1 << 0U)
@@ -176,24 +154,6 @@
 #define MM_MISC_CR_R2B_C_SEL_MASK      (0x7 << MM_MISC_CR_R2B_C_SEL_SHIFT)
 #define MM_MISC_CR_BLOCK_SRAM_EN       (1 << 31U)
 
-#if defined(CPU_MODEL_A0)
-/* 0x100 : mm_misc_rst_0 */
-#define MM_MISC_SWRST_MM_MISC (1 << 0U)
-#define MM_MISC_SWRST_D2XA    (1 << 1U)
-#define MM_MISC_SWRST_D2XB    (1 << 2U)
-#define MM_MISC_SWRST_JENC    (1 << 3U)
-#define MM_MISC_SWRST_JDEC    (1 << 4U)
-#define MM_MISC_SWRST_DTSRC   (1 << 5U)
-#define MM_MISC_SWRST_R2B     (1 << 6U)
-#define MM_MISC_SWRST_B2R     (1 << 7U)
-#define MM_MISC_SWRST_D2SA    (1 << 8U)
-#define MM_MISC_SWRST_D2SB    (1 << 9U)
-#define MM_MISC_SWRST_OSDA    (1 << 10U)
-#define MM_MISC_SWRST_DISP    (1 << 11U)
-
-/* 0x120 : mm_misc_clk_0 */
-#define MM_MISC_CGEN_MM       (1 << 0U)
-#else
 /* 0x60 : mm_bus_err_csr_1 */
 #define MM_MISC_REG_MM_BERR_EN_SHIFT    (0U)
 #define MM_MISC_REG_MM_BERR_EN_MASK     (0x7 << MM_MISC_REG_MM_BERR_EN_SHIFT)
@@ -306,7 +266,6 @@
 /* 0x19C : isp_y2r_config_7 */
 #define MM_MISC_CR_ISP_Y2R_MTX_22_SHIFT (0U)
 #define MM_MISC_CR_ISP_Y2R_MTX_22_MASK  (0xfff << MM_MISC_CR_ISP_Y2R_MTX_22_SHIFT)
-#endif
 
 /* 0x200 : disp_y2r_config_0 */
 #define MM_MISC_CR_DISP_Y2R_PRE_0_SHIFT       (0U)

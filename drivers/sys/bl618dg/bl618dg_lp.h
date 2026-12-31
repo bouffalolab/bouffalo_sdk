@@ -83,7 +83,7 @@ enum PSM_EVENT {
 #define LPFW_BLE_APP_RETURN_EARLY_US               7000U
 
 #define LP_FW_BLE_PARA_MAGIC                       0x424C4550UL /* "BLEP" */
-#define LP_FW_BLE_PARA_VERSION                     33U /* Separate hardware SPDT handoff. */
+#define LP_FW_BLE_PARA_VERSION                     34U /* BLE connection anchor handoff. */
 /* Reject lost-event estimates as clock calibration; keep APP active to reacquire. */
 #define LP_FW_BLE_RX_PPM_MAX                       5000
 #define LP_FW_BLE_DFE_MODE_STANDALONE              0U
@@ -377,7 +377,9 @@ typedef struct {
     uint32_t con_sync_win_hus;    /* next event: RX window, half-us */
     uint32_t con_last_sync_ts;
     int16_t  con_last_sync_bit_off;
-    int16_t  con_rsvd0;
+    /* Set when RXSTAT_CRC_ERR or RXSTAT_LEN_ERR is received before anchor setup. */
+    uint8_t  con_rx_first_err;
+    uint8_t  con_rx_anchor_valid; /* LPFW synchronized this event before handing off RX. */
     uint32_t con_last_crc_ok_ts;
     uint32_t con_timeout_hs;      /* supervision timeout, half-slots */
     uint32_t con_duration_min_hus;
@@ -436,6 +438,13 @@ typedef struct {
     uint16_t con_sleep_bt_hus;
     uint8_t con_sleep_valid;
     uint8_t con_sleep_reserved;
+    /* Keep existing offsets intact. Applied and pending maps can coexist. */
+    uint8_t  con_chmap_accept;
+    uint8_t  con_rx_encrypted;
+    uint8_t  con_chmap_received;
+    uint8_t  con_chmap_applied;
+    uint16_t con_chmap_current[3];
+    uint32_t con_anchor_ts;       /* Base time of con_sync_evt_cnt. */
 } lp_fw_ble_para_t;
 
 /* Hardware SPDT configuration shared by Wi-Fi and BLE. */
@@ -456,6 +465,11 @@ int lp_fw_rf_path_validate(const lp_fw_spdt_para_t *spdt);
  * Enabling captures the current GPIO configurations; this API does not drive pins.
  * Enabling this API requires deployment of a matching rebuilt LPFW. */
 int bl_lp_rf_path_set(const uint8_t *spdt_gpio, uint8_t spdt_enabled, uint8_t gpio_count);
+
+typedef struct {
+    uint32_t pmpaddr[32];
+    uint32_t pmpcfg[8];
+} lp_fw_pmp_para_t;
 
 typedef struct {
     uint32_t pattern; /*0xAA5555AA*/
@@ -524,6 +538,8 @@ typedef struct {
 
     /* One-wake-round plan retained in no-cache RAM. */
     lp_fw_wake_plan_t *wake_plan;
+    /* Use the RV32 alignment slot before the next 64-bit field. */
+    lp_fw_pmp_para_t *pmp_parameter;
 
     uint64_t last_ntp_sync_rtc;
 

@@ -7,7 +7,7 @@
 
 #define VERSION_OT_BR_MAJOR 1
 #define VERSION_OT_BR_MINOR 7
-#define VERSION_OT_BR_PATCH 6
+#define VERSION_OT_BR_PATCH 7
 
 // #define VERSION_OT_BR_EXTRA_INFO "customer-1"
 

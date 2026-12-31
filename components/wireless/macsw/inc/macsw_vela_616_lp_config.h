@@ -11,10 +11,6 @@
  * - 对于默认配置中已禁用（值为0）的功能，无需任何操作。
  */
 
-// 禁用 ER
-#define CFG_MACSW_HE_DISABLE_ER
-
-
 // TX DESC 1
 #undef CFG_TXDESC1
 #define CFG_TXDESC1 16

@@ -70,6 +70,8 @@ int at_ble_set_tx_power(int power);
 
 int at_ble_get_tx_power(void);
 
+bool at_ble_scan_params_supported(int own_addr_type, int filter_policy);
+
 int at_ble_scan_start(ble_scan_callback_t cb, uint32_t duration_seconds, const struct ble_scan_filter *filter);
 
 int at_ble_scan_stop(void);

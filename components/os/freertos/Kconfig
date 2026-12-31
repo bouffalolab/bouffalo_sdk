@@ -1,6 +1,13 @@
 menu "FreeRTOS kernel settings"
     depends on FREERTOS
 
+config FREERTOS_IRAM_OPTIMIZATION
+    bool "Run FreeRTOS hot paths in on-chip RAM"
+    default n
+    help
+      Move selected queue, locking and task operations from Flash to
+      on-chip RAM. Disable to leave more RAM available for the heap.
+
 config FREERTOS_TICK_RATE_HZ
     int "Tick rate (Hz)"
     range 1000 1000 if TICKLESS_EXT

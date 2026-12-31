@@ -52,16 +52,12 @@
 #define CAM_FRONT_DVP_BT656_OFFSET        (0x18) /* dvp_bt656 */
 #define CAM_FRONT_MM_BUS_OFFSET           (0x20) /* mm_bus */
 #define CAM_FRONT_MM_MISC_OFFSET          (0x40) /* mm_misc */
-#if !defined(CPU_MODEL_A0)
 #define CAM_FRONT_MM_MISC_SEOF0_CFG_OFFSET (0xA0) /* seof0_cfg */
 #define CAM_FRONT_MM_MISC_SEOF1_CFG_OFFSET (0xA4) /* seof1_cfg */
 #define CAM_FRONT_MM_MISC_SEOF_CLR_OFFSET  (0xBC) /* seof_clr */
-#endif
 #define CAM_FRONT_MM_MISC_RST_0_OFFSET (0x100) /* mm_misc_rst_0 */
 #define CAM_FRONT_MM_MISC_CLK_0_OFFSET (0x120) /* mm_misc_clk_0 */
-#if !defined(CPU_MODEL_A0)
 #define CAM_FRONT_MM_MISC_ISP_Y2R_CONFIG_0_OFFSET (0x180) /* isp_y2r_config_0 */
-#endif
 #else
 #define CAM_FRONT_CONFIG_OFFSET            (0x0) /* config */
 #define CAM_FRONT_DVP2BUS_SRC_SEL_1_OFFSET (0x8) /* dvp2bus_src_sel_1 */
@@ -129,29 +125,6 @@
 #define CAM_FRONT_CR_ACT_START_LINE_AS_SHIFT  (16U)
 #define CAM_FRONT_CR_ACT_START_LINE_AS_MASK   (0xffff << CAM_FRONT_CR_ACT_START_LINE_AS_SHIFT)
 
-#if defined(CPU_MODEL_A0)
-/* 0x10 : dvp_mux_sel_reg */
-#define CAM_FRONT_REG_422TO420A_IN_SEL_SHIFT (4U)
-#define CAM_FRONT_REG_422TO420A_IN_SEL_MASK  (0x7 << CAM_FRONT_REG_422TO420A_IN_SEL_SHIFT)
-#define CAM_FRONT_REG_420TO422A_IN_SEL_SHIFT (12U)
-#define CAM_FRONT_REG_420TO422A_IN_SEL_MASK  (0x3 << CAM_FRONT_REG_420TO422A_IN_SEL_SHIFT)
-#define CAM_FRONT_REG_B2RA_IN_SEL_SHIFT      (16U)
-#define CAM_FRONT_REG_B2RA_IN_SEL_MASK       (0x3 << CAM_FRONT_REG_B2RA_IN_SEL_SHIFT)
-#define CAM_FRONT_REG_D2XA_IN_SEL_SHIFT      (24U)
-#define CAM_FRONT_REG_D2XA_IN_SEL_MASK       (0x7 << CAM_FRONT_REG_D2XA_IN_SEL_SHIFT)
-#define CAM_FRONT_REG_D2XB_IN_SEL_SHIFT      (28U)
-#define CAM_FRONT_REG_D2XB_IN_SEL_MASK       (0x7 << CAM_FRONT_REG_D2XB_IN_SEL_SHIFT)
-
-/* 0x14 : dvp_mux_sel_reg2 */
-#define CAM_FRONT_REG_D2SA_IN_SEL_SHIFT      (0U)
-#define CAM_FRONT_REG_D2SA_IN_SEL_MASK       (0x7 << CAM_FRONT_REG_D2SA_IN_SEL_SHIFT)
-#define CAM_FRONT_REG_D2SB_IN_SEL_SHIFT      (4U)
-#define CAM_FRONT_REG_D2SB_IN_SEL_MASK       (0x7 << CAM_FRONT_REG_D2SB_IN_SEL_SHIFT)
-#define CAM_FRONT_REG_OSDA_IN_SEL_SHIFT      (8U)
-#define CAM_FRONT_REG_OSDA_IN_SEL_MASK       (0x7 << CAM_FRONT_REG_OSDA_IN_SEL_SHIFT)
-#define CAM_FRONT_REG_DISP_IN_SEL_SHIFT      (12U)
-#define CAM_FRONT_REG_DISP_IN_SEL_MASK       (0x7 << CAM_FRONT_REG_DISP_IN_SEL_SHIFT)
-#else
 /* 0x10 : dvp_mux_sel_reg */
 #define CAM_FRONT_REG_D2SA_IN_SEL_SHIFT (0U)
 #define CAM_FRONT_REG_D2SA_IN_SEL_MASK  (0x7 << CAM_FRONT_REG_D2SA_IN_SEL_SHIFT)
@@ -169,7 +142,6 @@
 #define CAM_FRONT_REG_DISP_IN_SEL_MASK  (0x3 << CAM_FRONT_REG_DISP_IN_SEL_SHIFT)
 #define CAM_FRONT_REG_422TO444_SEL      (1 << 8U)
 
-#endif
 
 /* 0x18 : dvp_bt656 */
 #define CAM_FRONT_CR_DVP_BT656_EN        (1 << 0U)
@@ -187,7 +159,6 @@
 #define CAM_FRONT_CR_R2B_C_SEL_MASK      (0x7 << CAM_FRONT_CR_R2B_C_SEL_SHIFT)
 #define CAM_FRONT_CR_BLOCK_SRAM_EN       (1 << 31U)
 
-#if !defined(CPU_MODEL_A0)
 /* 0xA0 : seof0_cfg */
 #define CAM_FRONT_MM_MISC_RG_SEOF0_LCNT_SHIFT    (0U)
 #define CAM_FRONT_MM_MISC_RG_SEOF0_LCNT_MASK     (0x3fff << CAM_FRONT_MM_MISC_RG_SEOF0_LCNT_SHIFT)
@@ -217,7 +188,6 @@
 #define CAM_FRONT_MM_MISC_RG_SEOF1_TYPE0_CLR     (1 << 4U)
 #define CAM_FRONT_MM_MISC_RG_SEOF1_TYPE1_CLR     (1 << 5U)
 #define CAM_FRONT_MM_MISC_RG_SEOF1_TYPE2_CLR     (1 << 6U)
-#endif
 
 /* 0x100 : mm_misc_rst_0 */
 #define CAM_FRONT_SWRST_MM_MISC (1 << 0U)
@@ -236,10 +206,8 @@
 /* 0x120 : mm_misc_clk_0 */
 #define CAM_FRONT_CGEN_MM       (1 << 0U)
 
-#if !defined(CPU_MODEL_A0)
 /* 0x180 : isp_y2r_config_0 */
 #define CAM_FRONT_MM_MISC_CR_ISP_Y2R_EN (1 << 27U)
-#endif
 #endif
 
 #if 0

@@ -9,6 +9,7 @@
 #ifndef P2P_H
 #define P2P_H
 
+#include "common/defs.h"
 #include "common/ieee802_11_defs.h"
 #include "wps/wps.h"
 
@@ -101,7 +102,7 @@ struct p2p_go_neg_results {
 
 	int edmg;
 
-	u8 max_oper_chwidth;
+	enum p2p_oper_chwidth max_oper_chwidth;
 
 	unsigned int vht_center_freq2;
 

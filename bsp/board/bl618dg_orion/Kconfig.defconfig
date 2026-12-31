@@ -1,8 +1,31 @@
-# Orion uses the JY6311 DAC and JY6166 ADC pair.
+# Orion has a JY6311 DAC and either one or two JY6166 ADCs.
 if BSP_AUDIO_CODEC
 
 config AUDIO_CODEC_JY6316_ENABLE
     default y
+
+config AUDIO_CODEC_JY6416_ENABLE
+    default y if BFLB_CODEC_DEV
+
+endif
+
+# Reserve the larger frame. The scan result sets the active slot count.
+if BSP_AUDIO_PCM && AUDIO_CODEC_JY6416_ENABLE
+
+config I2S_DSP_MODE
+    default y
+
+config WAVE_PLAYER_I2S_TX_SLOTS
+    default 0
+
+config WAVE_PLAYER_REC_CHANNELS
+    default 6
+
+config BOARD_AUDIO_CAPTURE_MIC_MASK
+    default 0x3c
+
+config BOARD_AUDIO_CAPTURE_REF_MASK
+    default 0x01
 
 endif
 
@@ -10,6 +33,13 @@ if XCODEC_IO
 
 config BSP_AUDIO_CODEC
     default y
+
+config BOARD_AUDIO_CAPTURE_MIC_MASK
+    default 0x3c if AUDIO_CODEC_JY6416_ENABLE
+    default 0x0c
+
+config BOARD_AUDIO_CAPTURE_REF_MASK
+    default 0x01
 
 endif
 

@@ -13,15 +13,42 @@ OTBR with Ethernet infrastructure does't have above two limitations.
 
 | CHIP        | Remark |
 |:-----------:|:------:|
-| BL616/BL618 |        |
+| BL616/BL618DG | Local-radio BR |
+| BL616/BL616CL/BL618DG | `OT_HOST` over UART1 to an RCP |
 
 ## Compile
 
-- BL616/BL618
+- BL616/BL618DG
 
 ```
 make CHIP=bl616 BOARD=bl616dk
 ```
+
+- OpenThread Host on the BR, connected to an OpenThread RCP over Spinel
+
+```shell
+make CHIP=bl616 BOARD=bl616dk CONFIG_OT_HOST=y
+make CHIP=bl616cl BOARD=bl616cldk CONFIG_OT_HOST=y
+make CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap CONFIG_OT_HOST=y
+```
+
+  An application can provide `ot_host_config.h` to redefine the `OT_HOST_*`
+  macros for its Spinel UART, DMA, baud rate, and pin configuration. 
+
+- BL618DG with local LMAC154 radio
+
+  Select the topology matching the board wiring at build time. For example:
+
+  ```shell
+  # Combo shared path
+  make CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap CONFIG_COEX=y CONFIG_COEX_BOARD_TOPOLOGY_COMBO=y
+
+  # Standalone dual antenna
+  make CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap CONFIG_COEX=y CONFIG_COEX_BOARD_TOPOLOGY_STANDALONE_DUAL_ANT=y CONFIG_COEX_DUAL_ANT_EXPERIMENTAL=y
+
+  # Standalone single antenna with RF switch; replace 18 with the board GPIO
+  make CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap CONFIG_COEX=y CONFIG_COEX_BOARD_TOPOLOGY_STANDALONE_SINGLE_ANT_SPDT=y CONFIG_COEX_BOARD_SPDT_GPIO=18
+  ```
 
 ## Flash
 
@@ -60,9 +87,14 @@ make flash CHIP=chip_name COMX=xxx # xxx is your com name
     ```
     > OTBR will acquire IPv4 address at its Wi-Fi interface after it connects to Wi-Fi AP successfully;  before that, RF is almost not available for M154/Thread.
     >
-    > After IPv4 address assigned at Wi-Fi interface. OTBR starts/attaches Thread network, and plays Thread Border Routing forwarding.
+    > Thread stays disabled by default so Wi-Fi can be checked independently. After Wi-Fi connects, start the Thread interface and protocol manually:
 
-- After OTBR gets IPv4 address from Wi-Fi AP, check Thread state becomes Leader, this may take minute, try more. Then, go to next step.
+    ```shell
+    bouffalolab />otc ifconfig up
+    bouffalolab />otc thread start
+    ```
+
+- After manually starting Thread, check its state becomes Leader; this may take a minute, so retry if needed. Then, go to next step.
 
   ```shell
   # Get Thread state with command otc state.

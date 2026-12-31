@@ -1,4 +1,5 @@
 /* BL616CL AVE V10  GPIO assignments */
+#include <errno.h>
 #include <stdio.h>
 
 #include "board_gpio.h"
@@ -186,6 +187,19 @@ void board_lcd_dbi_type_b_gpio_init(void)
     bflb_gpio_init(gpio, GPIO_PIN_0, GPIO_FUNC_DBI_B | GPIO_ALTERNATE | GPIO_PULLUP | GPIO_SMT_EN | GPIO_DRV_2);
     bflb_gpio_init(gpio, GPIO_PIN_2, GPIO_FUNC_DBI_B | GPIO_ALTERNATE | GPIO_PULLUP | GPIO_SMT_EN | GPIO_DRV_2);
     bflb_gpio_init(gpio, GPIO_PIN_36, GPIO_FUNC_DBI_B | GPIO_ALTERNATE | GPIO_PULLUP | GPIO_SMT_EN | GPIO_DRV_2);
+}
+#endif
+
+#if defined(CONFIG_BSP_DISPLAY) && defined(CONFIG_DISPLAY_DEFAULT_IF_DBI_B8)
+/* GPIO36 is D/C on U10. The DK button hook would remux it after display init. */
+int board_button_gpio_init(void)
+{
+    return -ENOTSUP;
+}
+
+uint32_t board_button_pressed(void)
+{
+    return 0;
 }
 #endif
 

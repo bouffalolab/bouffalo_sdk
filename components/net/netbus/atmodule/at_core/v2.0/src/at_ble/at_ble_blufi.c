@@ -120,7 +120,7 @@ static void blufi_get_wifi_state(void (*complete)(void *))
     ip4_addr_t ip = { 0 }, mask = { 0 }, gateway = { 0 };
     struct wifi_state state = { 0 };
 
-    wifi_sta_ip4_addr_get(&ip.addr, &mask.addr, &gateway.addr, NULL);
+    at_wifi_sta_ip4_addr_get(&ip.addr, &mask.addr, &gateway.addr, NULL);
     wifi_mgmr_sta_connect_ind_stat_get(&info);
 
     state.state = ip.addr ? 0x04 : 0x03;

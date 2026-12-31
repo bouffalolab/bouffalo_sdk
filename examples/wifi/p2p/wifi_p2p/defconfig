@@ -14,8 +14,6 @@ ifeq ($(CHIP),bl618dg)
     CONFIG_PSRAM_COPY_CODE    =y
     CONFIG_ROMAPI             =n
     CONFIG_DUALCORE_DISABLE   =y
-    CONFIG_WRAM_FOR_AP_SIZE   = 0x50000
-    CONFIG_RAM_FOR_AP_SIZE    = 0x50000
 endif
 
 # FreeRTOS kernel settings

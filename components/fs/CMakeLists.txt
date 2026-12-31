@@ -1,3 +1,4 @@
+sdk_add_subdirectory_ifdef(CONFIG_CHERRYFLASH cherryflash/port/bouffalo)
 sdk_add_subdirectory_ifdef(CONFIG_FATFS fatfs)
 sdk_add_subdirectory_ifdef(CONFIG_ROMFS romfs)
 

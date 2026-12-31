@@ -306,6 +306,12 @@ void ram_heap_init(void)
 
 static uintptr_t board_irq_flags;
 
+enum bflb_rtc_32k_clk_type board_get_rtc_32k_clk_type(void)
+{
+    /* Change to BFLB_RTC_32K_CLK_XTAL when the board uses an external 32 kHz crystal. */
+    return BFLB_RTC_32K_CLK_RC;
+}
+
 static void board_sysinit_flash(const void *arg)
 {
     (void)arg;
@@ -321,6 +327,7 @@ static void board_clock_init(const void *arg)
 {
     (void)arg;
     system_clock_init();
+    bflb_rtc_init(NULL, board_get_rtc_32k_clk_type());
     peripheral_clock_init();
 }
 

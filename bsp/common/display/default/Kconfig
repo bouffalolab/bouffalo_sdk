@@ -46,15 +46,15 @@ config DISPLAY_DEFAULT_IF_SPI
     select DISPLAY_BUS_SPI
 config DISPLAY_DEFAULT_IF_DBI_C4
     bool "DBI peripheral, Type C 4-wire (SCL + SDA + D/C)"
-    depends on CHIP = "bl616" || CHIP = "bl616cl" || CHIP = "bl602p" || CHIP = "bl618dg"
+    depends on CHIP = "bl616" || CHIP = "bl616cl" || CHIP = "bl618dg"
     select DISPLAY_BUS_DBI
 config DISPLAY_DEFAULT_IF_DBI_B8
     bool "DBI peripheral, Type B (8080 x8)"
-    depends on CHIP = "bl616" || CHIP = "bl616cl" || CHIP = "bl602p" || CHIP = "bl618dg"
+    depends on CHIP = "bl616" || CHIP = "bl616cl" || CHIP = "bl618dg"
     select DISPLAY_BUS_DBI
 config DISPLAY_DEFAULT_IF_QSPI
     bool "DBI peripheral, QSPI"
-    depends on CHIP = "bl616" || CHIP = "bl616cl" || CHIP = "bl602p" || CHIP = "bl618dg"
+    depends on CHIP = "bl616" || CHIP = "bl616cl" || CHIP = "bl618dg"
     select DISPLAY_BUS_DBI
 endchoice
 

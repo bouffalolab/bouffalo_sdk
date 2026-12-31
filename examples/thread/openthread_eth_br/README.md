@@ -6,16 +6,27 @@ Please refer to document [Introduction](./openthread_wifi_br/Introduction.md) fo
 
 | CHIP        | Remark |
 |:-----------:|:------:|
-| BL616/BL618 |        |
+| BL616/BL618DG | Local-radio BR |
+| BL616/BL616CL/BL618DG | `OT_HOST` over UART1 to an RCP |
 
 ## Compile
 
-- BL616/BL618
+- BL616/BL618DG
 
 ```
 make CHIP=bl616 BOARD=bl616dk
 ```
 
+- OpenThread Host on the BR, connected to an OpenThread RCP over Spinel
+
+```shell
+make CHIP=bl616 BOARD=bl616dk CONFIG_OT_HOST=y
+make CHIP=bl616cl BOARD=bl616cldk CONFIG_OT_HOST=y
+make CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap CONFIG_OT_HOST=y
+```
+
+  An application can provide `ot_host_config.h` to redefine the `OT_HOST_*`
+  macros for its Spinel UART, DMA, baud rate, and pin configuration. 
 
 ## Flash
 
@@ -250,4 +261,3 @@ make flash CHIP=chip_name COMX=xxx # xxx is your com name
       nc -lu 0::0 12345
       hello
       ```
-

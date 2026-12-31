@@ -996,6 +996,9 @@ static void hci_num_completed_packets(struct net_buf *buf)
 
 		bt_conn_unref(conn);
 	}
+
+	/* Recheck queues skipped while the controller pool was full. */
+	k_sem_give(&g_poll_sem);
 }
 
 #if defined(CONFIG_BT_CENTRAL)
@@ -3593,6 +3596,9 @@ static int le_set_privacy_mode(const bt_addr_le_t *addr, u8_t mode)
 
 	return 0;
 }
+#endif /* CONFIG_BT_SMP */
+
+#if defined(CONFIG_BT_SMP) || (defined(CONFIG_BT_OBSERVER) && defined(BFLB_BLE_PATCH_SCAN_ADDR_FILTER))
 #if defined(CONFIG_BT_STACK_PTS)
 int addr_res_enable(u8_t enable)
 #else
@@ -3613,8 +3619,9 @@ static int addr_res_enable(u8_t enable)
 	return bt_hci_cmd_send_sync(BT_HCI_OP_LE_SET_ADDR_RES_ENABLE,
 				    buf, NULL);
 }
+#endif
 
-
+#if defined(CONFIG_BT_SMP)
 #if defined(CONFIG_BT_STACK_PTS)
 int hci_id_add(const bt_addr_le_t *addr, u8_t val[16])
 #else
@@ -3681,8 +3688,12 @@ void bt_id_add(struct bt_keys *keys)
 	}
 #endif /* CONFIG_BT_OBSERVER */
 
+#if defined(BFLB_BLE_PATCH_SCAN_ADDR_FILTER)
+	if (bt_dev.le.rl_entries || atomic_test_bit(bt_dev.flags, BT_DEV_SCAN_EXT_FILTER)) {
+#else
 	/* If there are any existing entries address resolution will be on */
 	if (bt_dev.le.rl_entries) {
+#endif
 		err = addr_res_enable(BT_HCI_ADDR_RES_DISABLE);
 		if (err) {
 			BT_WARN("Failed to disable address resolution");
@@ -3819,8 +3830,12 @@ void bt_id_del(struct bt_keys *keys)
 	bt_dev.le.rl_entries--;
 
 done:
+#if defined(BFLB_BLE_PATCH_SCAN_ADDR_FILTER)
+	if (bt_dev.le.rl_entries || atomic_test_bit(bt_dev.flags, BT_DEV_SCAN_EXT_FILTER)) {
+#else
 	/* Only re-enable if there are entries to do resolving with */
 	if (bt_dev.le.rl_entries) {
+#endif
 		addr_res_enable(BT_HCI_ADDR_RES_ENABLE);
 	}
 
@@ -4184,7 +4199,29 @@ static void hci_cmd_status(struct net_buf *buf)
 }
 
 #if defined(CONFIG_BT_OBSERVER)
+#if defined(BFLB_BLE_PATCH_SCAN_ADDR_FILTER)
+static int scan_set_addr(u8_t own_addr_type)
+{
+	if (own_addr_type != BT_ADDR_LE_RANDOM &&
+	    own_addr_type != BT_HCI_OWN_ADDR_RPA_OR_RANDOM) {
+		return 0;
+	}
+
+	/* Legacy scanning and advertising share the random address register. */
+	if (atomic_test_bit(bt_dev.flags, BT_DEV_ADVERTISING)) {
+		return bt_dev.random_addr.type == BT_ADDR_LE_RANDOM ? 0 : -EBUSY;
+	}
+	if (bt_dev.id_addr[BT_ID_DEFAULT].type == BT_ADDR_LE_RANDOM) {
+		return set_random_address(&bt_dev.id_addr[BT_ID_DEFAULT].a);
+	}
+	return le_set_private_addr(BT_ID_DEFAULT);
+}
+
+static int start_le_scan(u8_t scan_type, u16_t interval, u16_t window,
+			 const u8_t *own_addr_type, u8_t filter_policy)
+#else
 static int start_le_scan(u8_t scan_type, u16_t interval, u16_t window)
+#endif
 {
 	struct bt_hci_cp_le_set_scan_param set_param;
 	struct net_buf *buf;
@@ -4200,13 +4237,23 @@ static int start_le_scan(u8_t scan_type, u16_t interval, u16_t window)
 	set_param.interval = sys_cpu_to_le16(interval);
 	set_param.window = sys_cpu_to_le16(window);
 
+#if defined(BFLB_BLE_PATCH_SCAN_ADDR_FILTER)
+	set_param.filter_policy = filter_policy;
+	if (own_addr_type) {
+		err = scan_set_addr(*own_addr_type);
+		if (err) {
+			return err;
+		}
+		set_param.addr_type = *own_addr_type;
+	} else
+#else
 	if (IS_ENABLED(CONFIG_BT_WHITELIST) &&
 	    atomic_test_bit(bt_dev.flags, BT_DEV_SCAN_WL)) {
 		set_param.filter_policy = BT_HCI_LE_SCAN_FP_USE_WHITELIST;
 	} else {
 		set_param.filter_policy = BT_HCI_LE_SCAN_FP_NO_WHITELIST;
 	}
-
+#endif
 	if (IS_ENABLED(CONFIG_BT_PRIVACY)) {
 		err = le_set_private_addr(BT_ID_DEFAULT);
 		if (err) {
@@ -4249,7 +4296,10 @@ static int start_le_scan(u8_t scan_type, u16_t interval, u16_t window)
 
 	net_buf_add_mem(buf, &set_param, sizeof(set_param));
 
-	bt_hci_cmd_send_sync(BT_HCI_OP_LE_SET_SCAN_PARAM, buf, NULL);
+	err = bt_hci_cmd_send_sync(BT_HCI_OP_LE_SET_SCAN_PARAM, buf, NULL);
+	if (err) {
+		return err;
+	}
 
 	err = set_le_scan_enable(BT_HCI_LE_SCAN_ENABLE);
 	if (err) {
@@ -4340,6 +4390,34 @@ static int start_le_scan_with_isrpa(u8_t scan_type, u16_t interval, u16_t window
 
 #endif
 
+#if defined(BFLB_BLE_PATCH_SCAN_ADDR_FILTER)
+/* The Controller requires address resolution for policies 2 and 3, even
+ * when no peer IRKs are installed. Leave bond-owned resolution enabled.
+ */
+static int scan_ext_filter_set(bool enable)
+{
+	int err;
+
+	if (enable == atomic_test_bit(bt_dev.flags, BT_DEV_SCAN_EXT_FILTER)) {
+		return 0;
+	}
+#if defined(CONFIG_BT_SMP)
+	if (enable && bt_dev.le.rl_entries > bt_dev.le.rl_size) {
+		return -ENOTSUP;
+	}
+	if (!bt_dev.le.rl_entries)
+#endif
+	{
+		err = addr_res_enable(enable ? BT_HCI_ADDR_RES_ENABLE : BT_HCI_ADDR_RES_DISABLE);
+		if (err) {
+			return err;
+		}
+	}
+	atomic_set_bit_to(bt_dev.flags, BT_DEV_SCAN_EXT_FILTER, enable);
+	return 0;
+}
+#endif
+
 int bt_le_scan_update(bool fast_scan)
 {
 	if (atomic_test_bit(bt_dev.flags, BT_DEV_EXPLICIT_SCAN)) {
@@ -4354,6 +4432,16 @@ int bt_le_scan_update(bool fast_scan)
 			return err;
 		}
 	}
+
+#if defined(BFLB_BLE_PATCH_SCAN_ADDR_FILTER)
+	if (atomic_test_bit(bt_dev.flags, BT_DEV_SCAN_EXT_FILTER)) {
+		int err = scan_ext_filter_set(false);
+
+		if (err) {
+			return err;
+		}
+	}
+#endif
 
 	if (IS_ENABLED(CONFIG_BT_CENTRAL)) {
 		u16_t interval, window;
@@ -4398,7 +4486,12 @@ int bt_le_scan_update(bool fast_scan)
 			window = CONFIG_BT_BACKGROUND_SCAN_WINDOW;
 		}
 
+#if defined(BFLB_BLE_PATCH_SCAN_ADDR_FILTER)
+		return start_le_scan(BT_HCI_LE_SCAN_PASSIVE, interval, window,
+				     NULL, BT_HCI_LE_SCAN_FP_NO_WHITELIST);
+#else
 		return start_le_scan(BT_HCI_LE_SCAN_PASSIVE, interval, window);
+#endif
 	}
 
 	return 0;
@@ -4487,6 +4580,46 @@ static void le_adv_report(struct net_buf *buf)
 		net_buf_pull(buf, info->length + sizeof(rssi));
 	}
 }
+
+#if defined(BFLB_BLE_PATCH_SCAN_ADDR_FILTER)
+static void le_dir_adv_report(struct net_buf *buf)
+{
+	u8_t num_reports = net_buf_pull_u8(buf);
+
+	if (!atomic_test_bit(bt_dev.flags, BT_DEV_SCAN_EXT_FILTER)) {
+		return;
+	}
+
+	while (num_reports--) {
+		const struct bt_hci_evt_le_direct_adv_info *info;
+		struct net_buf_simple_state state;
+		bt_addr_le_t addr;
+
+		if (buf->len < sizeof(*info)) {
+			BT_ERR("Truncated directed advertising report");
+			return;
+		}
+		info = net_buf_pull_mem(buf, sizeof(*info));
+		if (!scan_dev_found_cb) {
+			return;
+		}
+
+		if (info->addr.type == BT_ADDR_LE_PUBLIC_ID ||
+		    info->addr.type == BT_ADDR_LE_RANDOM_ID) {
+			bt_addr_le_copy(&addr, &info->addr);
+			addr.type -= BT_ADDR_LE_PUBLIC_ID;
+		} else {
+			bt_addr_le_copy(&addr, bt_lookup_id_addr(bt_dev.adv_id, &info->addr));
+		}
+
+		/* A directed advertisement carries no advertising data. */
+		net_buf_simple_save(&buf->b, &state);
+		buf->len = 0;
+		scan_dev_found_cb(&addr, info->rssi, info->evt_type, &buf->b);
+		net_buf_simple_restore(&buf->b, &state);
+	}
+}
+#endif
 #endif /* CONFIG_BT_OBSERVER */
 
 int bt_hci_get_conn_handle(const struct bt_conn *conn, u16_t *conn_handle)
@@ -4546,6 +4679,10 @@ static const struct event_handler meta_events[] = {
 #if defined(CONFIG_BT_OBSERVER)
 	EVENT_HANDLER(BT_HCI_EVT_LE_ADVERTISING_REPORT, le_adv_report,
 		      sizeof(struct bt_hci_evt_le_advertising_report)),
+#if defined(BFLB_BLE_PATCH_SCAN_ADDR_FILTER)
+	EVENT_HANDLER(BT_HCI_EVT_LE_DIRECT_ADV_REPORT, le_dir_adv_report,
+		      sizeof(struct bt_hci_evt_le_direct_adv_report)),
+#endif
 #endif /* CONFIG_BT_OBSERVER */
 #if defined(CONFIG_BT_CONN)
 	EVENT_HANDLER(BT_HCI_EVT_LE_CONN_COMPLETE, le_legacy_conn_complete,
@@ -5117,6 +5254,11 @@ static int le_set_event_mask(void)
 	cp_mask = net_buf_add(buf, sizeof(*cp_mask));
 
 	mask |= BT_EVT_MASK_LE_ADVERTISING_REPORT;
+#if defined(CONFIG_BT_OBSERVER) && defined(BFLB_BLE_PATCH_SCAN_ADDR_FILTER)
+	if (BT_FEAT_LE_EXT_SCAN(bt_dev.le.features)) {
+		mask |= BT_EVT_MASK_LE_DIRECT_ADV_REPORT;
+	}
+#endif
 
 	if (IS_ENABLED(CONFIG_BT_CONN)) {
 		if (IS_ENABLED(CONFIG_BT_SMP) &&
@@ -8122,8 +8264,13 @@ static bool valid_le_scan_param(const struct bt_le_scan_param *param)
 		return false;
 	}
 
+#if defined(BFLB_BLE_PATCH_SCAN_ADDR_FILTER)
+	if (param->filter_dup & ~(BT_LE_SCAN_FILTER_DUPLICATE |
+				  BT_LE_SCAN_FILTER_WHITELIST | BT_LE_SCAN_FILTER_EXTENDED)) {
+#else
 	if (param->filter_dup &
 	    ~(BT_LE_SCAN_FILTER_DUPLICATE | BT_LE_SCAN_FILTER_WHITELIST)) {
+#endif
 		return false;
 	}
 
@@ -8195,10 +8342,30 @@ int bt_le_pts_scan_start(const struct bt_le_scan_param *param, bt_le_scan_cb_t c
 
 }
 #endif
-int bt_le_scan_start(const struct bt_le_scan_param *param, bt_le_scan_cb_t cb)
 
+#if defined(BFLB_BLE_PATCH_SCAN_ADDR_FILTER)
+static int le_scan_start(const struct bt_le_scan_param *param, bt_le_scan_cb_t cb,
+			 const u8_t *own_addr_type)
+#else
+int bt_le_scan_start(const struct bt_le_scan_param *param, bt_le_scan_cb_t cb)
+#endif
 {
 	int err;
+#if defined(BFLB_BLE_PATCH_SCAN_ADDR_FILTER)
+	u8_t policy = BT_HCI_LE_SCAN_FP_NO_WHITELIST;
+#if defined(BFLB_HOST_ASSISTANT)
+	static u8_t saved_addr_type;
+	static bool saved_addr_type_valid;
+
+	if (atomic_test_bit(bt_dev.flags, BT_DEV_ASSIST_RUN)) {
+		own_addr_type = saved_addr_type_valid ? &saved_addr_type : NULL;
+		atomic_clear_bit(bt_dev.flags, BT_DEV_SCAN_EXT_FILTER);
+	}
+#endif
+	if (!param) {
+		return -EINVAL;
+	}
+#endif
 
 	if (!atomic_test_bit(bt_dev.flags, BT_DEV_READY)) {
 		return -EAGAIN;
@@ -8208,6 +8375,19 @@ int bt_le_scan_start(const struct bt_le_scan_param *param, bt_le_scan_cb_t cb)
 	if (!valid_le_scan_param(param)) {
 		return -EINVAL;
 	}
+#if defined(BFLB_BLE_PATCH_SCAN_ADDR_FILTER)
+	if (param->filter_dup & BT_LE_SCAN_FILTER_EXTENDED) {
+		if (!BT_FEAT_LE_EXT_SCAN(bt_dev.le.features) ||
+		    !BT_FEAT_LE_PRIVACY(bt_dev.le.features)) {
+			return -ENOTSUP;
+		}
+		policy = BT_HCI_LE_SCAN_FP_EXT_NO_FILTER;
+	}
+	if (own_addr_type && (*own_addr_type & BT_HCI_OWN_ADDR_RPA_MASK) &&
+	    !BT_FEAT_LE_PRIVACY(bt_dev.le.features)) {
+		return -ENOTSUP;
+	}
+#endif
 
 	/* Return if active scan is already enabled */
 	if (atomic_test_and_set_bit(bt_dev.flags, BT_DEV_EXPLICIT_SCAN)) {
@@ -8230,22 +8410,71 @@ int bt_le_scan_start(const struct bt_le_scan_param *param, bt_le_scan_cb_t cb)
 			  param->filter_dup & BT_LE_SCAN_FILTER_WHITELIST);
 #endif /* defined(CONFIG_BT_WHITELIST) */
 
-	err = start_le_scan(param->type, param->interval, param->window);
+#if defined(BFLB_BLE_PATCH_SCAN_ADDR_FILTER)
+	if (param->filter_dup & BT_LE_SCAN_FILTER_WHITELIST) {
+		policy |= BT_HCI_LE_SCAN_FP_USE_WHITELIST;
+	}
+	err = scan_ext_filter_set(param->filter_dup & BT_LE_SCAN_FILTER_EXTENDED);
 	if (err) {
 		atomic_clear_bit(bt_dev.flags, BT_DEV_EXPLICIT_SCAN);
+		bt_le_scan_update(false);
+		return err;
+	}
+	err = start_le_scan(param->type, param->interval, param->window,
+			    own_addr_type, policy);
+#else
+	err = start_le_scan(param->type, param->interval, param->window);
+#endif
+	if (err) {
+		atomic_clear_bit(bt_dev.flags, BT_DEV_EXPLICIT_SCAN);
+#if defined(BFLB_BLE_PATCH_SCAN_ADDR_FILTER)
+		bt_le_scan_update(false);
+#endif
 		return err;
 	}
 
 	scan_dev_found_cb = cb;
 
-	#if defined(BFLB_HOST_ASSISTANT)
-    if(!atomic_test_bit(bt_dev.flags, BT_DEV_ASSIST_RUN)
-		&& host_assist_cb && host_assist_cb->le_scan_cb)
+#if defined(BFLB_HOST_ASSISTANT)
+	if (!atomic_test_bit(bt_dev.flags, BT_DEV_ASSIST_RUN) &&
+	    host_assist_cb && host_assist_cb->le_scan_cb) {
+#if defined(BFLB_BLE_PATCH_SCAN_ADDR_FILTER)
+		saved_addr_type_valid = own_addr_type != NULL;
+		if (saved_addr_type_valid) {
+			saved_addr_type = *own_addr_type;
+		}
+#endif
 		host_assist_cb->le_scan_cb(param, cb);
-	#endif
-
+	}
+#endif
 	return 0;
 }
+
+#if defined(BFLB_BLE_PATCH_SCAN_ADDR_FILTER)
+int bt_le_scan_start(const struct bt_le_scan_param *param, bt_le_scan_cb_t cb)
+{
+	return le_scan_start(param, cb, NULL);
+}
+
+int bt_le_scan_start_ex(const struct bt_le_scan_param *param, bt_le_scan_cb_t cb,
+			u8_t own_addr_type, u8_t filter_policy)
+{
+	if (!param || own_addr_type > BT_HCI_OWN_ADDR_RPA_OR_RANDOM ||
+	    filter_policy > BT_HCI_LE_SCAN_FP_EXT_FILTER) {
+		return -EINVAL;
+	}
+
+	struct bt_le_scan_param scan = *param;
+	scan.filter_dup &= ~(BT_LE_SCAN_FILTER_WHITELIST | BT_LE_SCAN_FILTER_EXTENDED);
+	if (filter_policy & BT_HCI_LE_SCAN_FP_USE_WHITELIST) {
+		scan.filter_dup |= BT_LE_SCAN_FILTER_WHITELIST;
+	}
+	if (filter_policy & BT_HCI_LE_SCAN_FP_EXT_NO_FILTER) {
+		scan.filter_dup |= BT_LE_SCAN_FILTER_EXTENDED;
+	}
+	return le_scan_start(&scan, cb, &own_addr_type);
+}
+#endif
 
 int bt_le_scan_stop(void)
 {

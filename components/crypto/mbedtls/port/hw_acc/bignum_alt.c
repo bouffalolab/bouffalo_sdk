@@ -1,6 +1,7 @@
 #include <stdbool.h>
 
 #include <mbedtls/bignum.h>
+#include <mbedtls/error.h>
 #include <mbedtls/platform.h>
 
 #include "bflb_sec_pka.h"
@@ -216,8 +217,12 @@ int mbedtls_mpi_exp_mod(mbedtls_mpi *X, const mbedtls_mpi *A, const mbedtls_mpi 
 {
     int ret;
 
-    bflb_sec_pka_mutex_take();
+    if (bflb_sec_pka_mutex_take() != 0) {
+        return MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED;
+    }
     ret = bl_mpi_exp_mod_wo_lock(X, A, E, N, _RN);
-    bflb_sec_pka_mutex_give();
+    if (bflb_sec_pka_mutex_give() != 0 && ret == 0) {
+        ret = MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED;
+    }
     return ret;
 }

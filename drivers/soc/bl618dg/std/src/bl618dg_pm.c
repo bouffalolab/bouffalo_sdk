@@ -939,7 +939,7 @@ void ATTR_TCM_SECTION pm_pds_enable(uint32_t *cfg)
     uintptr_t irq_flag;
 
     /* To make it simple and safe*/
-#if defined(CPU_MODEL_A0) || defined(CPU_LP)
+#if defined(CPU_LP)
     irq_flag = csi_irq_save();
 #else
     irq_flag = __RV_CSR_READ(CSR_MSTATUS);
@@ -1188,7 +1188,7 @@ void ATTR_TCM_SECTION pm_hbn_mode_enter(enum pm_hbn_sleep_level hbn_level,
     uintptr_t irq_flag;
 
     /* To make it simple and safe*/
-#if defined(CPU_MODEL_A0) || defined(CPU_LP)
+#if defined(CPU_LP)
     irq_flag = csi_irq_save();
 #else
     irq_flag = __RV_CSR_READ(CSR_MSTATUS);
@@ -1248,17 +1248,11 @@ void ATTR_TCM_SECTION pm_hbn_mode_enter(enum pm_hbn_sleep_level hbn_level,
 
 void pm_set_wakeup_callback(void (*wakeup_callback)(void))
 {
-#if defined(CPU_MODEL_A0)
-    BL_WR_REG(HBN_BASE, HBN_RSV1, (uint32_t)wakeup_callback);
-    /* Set HBN flag */
-    BL_WR_REG(HBN_BASE, HBN_RSV0, HBN_STATUS_ENTER_FLAG);
-#else
     BL_WR_WORD(BL618DG_WRAM_BASE + 319 * 1024 + 8, (uint32_t)wakeup_callback);
     /* Set HBN flag */
     BL_WR_REG(HBN_BASE, HBN_RSV0, HBN_STATUS_ENTER_FLAG);
     BL_WR_WORD(BL618DG_WRAM_BASE + 319 * 1024, 0x4e42484d);
     BL_WR_WORD(BL618DG_WRAM_BASE + 319 * 1024 + 4, 0x4e42484d);
-#endif
 }
 
 void pm_set_boot2_app_jump_para(uint32_t para)

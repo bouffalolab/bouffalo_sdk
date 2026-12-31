@@ -545,20 +545,33 @@ __attribute__((weak)) void btblecontroller_gpio_config(uint8_t pin, uint8_t is_h
     }
 }
 
-/**
- * @brief Trigger RC32K XTAL counter calibration (setup phase)
- * Configures registers to start counting RC32K cycles using XTAL as reference
- */
+/** Start RC32K calibration unless the shared counter is already in use. */
 __attribute__((weak)) void btblecontroller_rc32k_xtal_count_trigger(void)
 {
-    GLB_Set_DIG_CLK_Sel(GLB_DIG_CLK_XCLK);
+    static bool calibration_started;
+    static uint64_t calibration_started_us;
 
+    uintptr_t irq_flags = bflb_irq_save();
+    uint32_t status = BL_RD_REG(PDS_BASE, PDS_XTAL_CNT_32K);
+
+    /* PROCESS may still be clear immediately after the startup pulse. */
+    bool busy = (status & PDS_XTAL_CNT_32K_PROCESS_MSK) != 0U;
+    bool pending = !(status & PDS_XTAL_CNT_32K_DONE_MSK) && calibration_started &&
+                   btblecontroller_mtimer_get_time_us() - calibration_started_us < 10000U;
+    if (busy || pending) {
+        bflb_irq_restore(irq_flags);
+        return;
+    }
+
+    GLB_Set_DIG_CLK_Sel(GLB_DIG_CLK_XCLK);
     GLB_Set_Top_Misc_Xtal(0);
     /* 64 RC32K cycles */
     PDS_Set_32K_Cycle(4);
     PDS_Xtal_Cnt_32K_Enable();
-
+    calibration_started_us = btblecontroller_mtimer_get_time_us();
     GLB_Trigger_Xtal_Cnt_32K_Process();
+    calibration_started = true;
+    bflb_irq_restore(irq_flags);
 }
 
 /**

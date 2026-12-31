@@ -37,6 +37,8 @@ static struct {
     TaskHandle_t cap_task;
 #endif
 } g_audio;
+#define bsp_audio_engine g_audio
+static audio_codec_type_t detected = AUDIO_CODEC_TYPE_ES8388;
 static UBaseType_t playback_task_priority = 3;
 static struct bflb_device_s device;
 static struct bflb_device_s dma_devices[2];
@@ -99,13 +101,17 @@ static void bflb_i2c_init(struct bflb_device_s *dev, unsigned hz)
 audio_codec_type_t audio_codec_scan(struct bflb_device_s *dev, audio_codec_dev_t *codec)
 {
     codec->i2c = dev;
-    codec->type = AUDIO_CODEC_TYPE_ES8388;
-    codec->name = "mock ES8388";
+    codec->type = detected;
+    codec->name = "mock codec";
     return codec->type;
 }
 int audio_codec_init(audio_codec_dev_t *dev, const audio_codec_cfg_t *cfg)
 {
-    assert(dev->type == AUDIO_CODEC_TYPE_ES8388 && cfg->enable_adc && cfg->enable_dac);
+    assert(dev->type == detected && cfg->enable_adc && cfg->enable_dac);
+    if (detected == AUDIO_CODEC_TYPE_JY6316 || detected == AUDIO_CODEC_TYPE_JY6416) {
+        assert(cfg->channels == (detected == AUDIO_CODEC_TYPE_JY6416 ? 6 : 4));
+        assert(cfg->bits == AUDIO_CODEC_BITS_16 && cfg->i2s_fmt == AUDIO_CODEC_I2S_FMT_DSP);
+    }
     assert(cfg->mic_input_mode == AUDIO_CODEC_MIC_INPUT_DIFF);
     return 0;
 }
@@ -121,7 +127,6 @@ void audio_controls_reset(void)
 }
 
 static uint8_t wave_player_default_playback_channels(void) { return WAVE_PLAYER_OUT_CHANNELS; }
-static uint8_t wave_player_default_capture_channels(void) { return 2; }
 static void rb_lock(void) { }
 static void rb_unlock(void) { }
 static void Ring_Buffer_Init(Ring_Buffer_Type *rb, uint8_t *data, size_t bytes,
@@ -204,7 +209,7 @@ int main(void)
 #if WAVE_PLAYER_ENABLE_REC
     cfg.capture_layout = (wave_player_capture_layout_t){ .mic_mask = 2, .ref_mask = 2 };
     assert(wave_player_init(&cfg) < 0);
-    cfg.capture_layout = (wave_player_capture_layout_t){ .mic_mask = 4 };
+    cfg.capture_layout = (wave_player_capture_layout_t){ .mic_mask = 1U << WAVE_PLAYER_REC_CHANNELS };
     assert(wave_player_init(&cfg) < 0);
     assert(allocation_calls == 0);
     cfg.capture_layout = (wave_player_capture_layout_t){ .mic_mask = 2, .ref_mask = 1 };
@@ -231,6 +236,20 @@ int main(void)
         cfg.playback_task_priority = 7;
         release_success();
     }
+#if defined(CONFIG_AUDIO_CODEC_JY6416_ENABLE)
+    cfg.capture_layout = (wave_player_capture_layout_t){ .mic_mask = 0x3c, .ref_mask = 1 };
+    detected = AUDIO_CODEC_TYPE_JY6416;
+    assert(wave_player_init(&cfg) == 0);
+    assert(g_audio.cap_channels == 6 && g_audio.capture_layout.mic_mask == 0x3c);
+    assert(g_audio.capture_layout.ref_mask == 1);
+    release_success();
+    detected = AUDIO_CODEC_TYPE_JY6316;
+    assert(wave_player_init(&cfg) == 0);
+    assert(g_audio.cap_channels == 4 && g_audio.capture_layout.mic_mask == 0x0c);
+    assert(g_audio.capture_layout.ref_mask == 1);
+    release_success();
+    puts("Orion dual-ADC and single-ADC scan results select six and four slots");
+#endif
     printf("Player init: %u allocation failure sites, repeated failure/retry and duplicate init passed (REC=%u)\n",
            OBJECTS, WAVE_PLAYER_ENABLE_REC);
     return 0;

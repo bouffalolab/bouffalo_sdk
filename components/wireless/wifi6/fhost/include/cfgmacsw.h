@@ -13,7 +13,6 @@
 #define _CFGMACSW_H_
 
 #include "macsw.h"
-#include "phy.h"
 
 #include "rtos_def.h"
 #include "fhost_api.h"
@@ -332,18 +331,6 @@ struct cfgmacsw_get_capa_resp {
     uint32_t cipher_support;
 };
 
-struct fhost_mm_start_req
-{
-    /// PHY configuration
-    struct phy_cfg_tag phy_cfg;
-    /// UAPSD timeout
-    uint32_t uapsd_timeout;
-    /// Local LP clock accuracy (in ppm)
-    uint16_t lp_clk_accuracy;
-    /// Array of TX timeout values (in ms, one per TX queue) - 0 sets default value
-    uint16_t tx_timeout[AC_MAX];
-};
-
 struct fhost_me_config_req
 {
     /// HT Capabilities
@@ -355,7 +342,9 @@ struct fhost_me_config_req
     /// Lifetime of packets sent under a BlockAck agreement (expressed in TUs)
     uint16_t tx_lft;
     /// Maximum supported BW
-    uint8_t phy_bw_max;
+    uint8_t ht_bw_max_2g4;
+    uint8_t ht_bw_max_5g;
+    uint8_t bw_max_5g;
     /// Boolean indicating if HT is supported or not
     bool ht_supp;
     /// Boolean indicating if VHT is supported or not

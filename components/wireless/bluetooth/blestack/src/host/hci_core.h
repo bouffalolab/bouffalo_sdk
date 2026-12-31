@@ -70,6 +70,9 @@ enum {
     BT_DEV_ASSIST_RUN,
 #endif
 
+#if defined(BFLB_BLE_PATCH_SCAN_ADDR_FILTER)
+	BT_DEV_SCAN_EXT_FILTER,
+#endif
 
 	/* Total number of flags - must be at the end of the enum */
 	BT_DEV_NUM_FLAGS,

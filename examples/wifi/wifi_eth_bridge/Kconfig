@@ -1,3 +1,12 @@
 mainmenu "SDK Configuration"
 
+config WIFI_HE_MCS_MAX
+    depends on WIFI && FHOST && CHIP = "bl618dg"
+    default 0x2
+
+choice WIFI_BW_PROFILE
+    depends on WIFI && FHOST && (CHIP = "bl616" || CHIP = "bl618dg")
+    default WIFI_BW_PROFILE_80 if CHIP = "bl618dg"
+endchoice
+
 source "$BL_SDK_BASE/Kconfig"

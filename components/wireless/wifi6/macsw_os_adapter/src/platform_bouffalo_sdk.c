@@ -18,8 +18,6 @@
 #include "task.h"
 #include "timers.h"
 #include "lwip/tcpip.h"
-#include "rfparam_adapter.h"
-#include "rfparam_adapter_internal.h"
 #include "sysinit.h"
 
 /* Real startup entry points provided by the firmware and FHOST components. */
@@ -34,6 +32,67 @@ extern int platform_chip_rf_init(void);
 #include "log.h"
 
 #include "macsw.h"
+
+/* Read the application configuration in the SDK build. */
+int platform_get_he_mcs(void)
+{
+#ifdef CONFIG_WIFI_HE_MCS_MAX
+#if CONFIG_WIFI_HE_MCS_MAX < 0 || CONFIG_WIFI_HE_MCS_MAX > 2
+#error "Invalid CONFIG_WIFI_HE_MCS_MAX"
+#endif
+    return CONFIG_WIFI_HE_MCS_MAX;
+#else
+    return -1;
+#endif
+}
+
+#ifndef CONFIG_WIFI_BW_MAX_2G4
+#define CONFIG_WIFI_BW_MAX_2G4 (WIFI6_DEFAULT_BW40 ? 40 : 20)
+#endif
+#ifndef CONFIG_WIFI_BW_MAX_5G
+#define CONFIG_WIFI_BW_MAX_5G (WIFI6_HAS_5G ? 40 : 20)
+#endif
+#if CONFIG_WIFI_BW_MAX_2G4 != 20 && (CONFIG_WIFI_BW_MAX_2G4 != 40 || !WIFI6_HAS_BW40)
+#error "Invalid CONFIG_WIFI_BW_MAX_2G4"
+#endif
+#if CONFIG_WIFI_BW_MAX_5G != 20 && (!WIFI6_HAS_5G || (CONFIG_WIFI_BW_MAX_5G != 40 && CONFIG_WIFI_BW_MAX_5G != 80))
+#error "Invalid CONFIG_WIFI_BW_MAX_5G"
+#endif
+
+int platform_get_wifi_bw_caps(void)
+{
+    const uint8_t he_2g4 = CONFIG_WIFI_BW_MAX_2G4 == 40 ? PHY_CHNL_BW_40 : PHY_CHNL_BW_20;
+    const uint8_t he_5g = CONFIG_WIFI_BW_MAX_5G == 80 ? PHY_CHNL_BW_80 :
+                          CONFIG_WIFI_BW_MAX_5G == 40 ? PHY_CHNL_BW_40 : PHY_CHNL_BW_20;
+#if defined(CONFIG_WIFI_HT40_2G4)
+    const bool ht40_2g4 = CONFIG_WIFI_HT40_2G4;
+#else
+    const bool ht40_2g4 = he_2g4 == PHY_CHNL_BW_40;
+#endif
+#if defined(CONFIG_WIFI_HT40_5G)
+    const bool ht40_5g = CONFIG_WIFI_HT40_5G;
+#else
+    const bool ht40_5g = he_5g >= PHY_CHNL_BW_40;
+#endif
+#ifndef CONFIG_WIFI_VHT_BW_MAX_5G
+#define CONFIG_WIFI_VHT_BW_MAX_5G CONFIG_WIFI_BW_MAX_5G
+#endif
+#if CONFIG_WIFI_VHT_BW_MAX_5G != 20 && (!WIFI6_HAS_5G || (CONFIG_WIFI_VHT_BW_MAX_5G != 40 && CONFIG_WIFI_VHT_BW_MAX_5G != 80))
+#error "Invalid CONFIG_WIFI_VHT_BW_MAX_5G"
+#endif
+#if defined(CONFIG_WIFI_HT40_5G) && CONFIG_WIFI_HT40_5G == 0 && \
+    (CONFIG_WIFI_VHT_BW_MAX_5G == 80 || CONFIG_WIFI_BW_MAX_5G == 80)
+#error "5 GHz 80 MHz requires 5 GHz HT40"
+#endif
+    const uint8_t vht_5g = CONFIG_WIFI_VHT_BW_MAX_5G == 80 ? PHY_CHNL_BW_80 :
+                           CONFIG_WIFI_VHT_BW_MAX_5G == 40 ? PHY_CHNL_BW_40 : PHY_CHNL_BW_20;
+
+    return (ht40_2g4 << MACSW_WIFI_CAPS_HT_2G4_SHIFT) |
+           (he_2g4 << MACSW_WIFI_CAPS_HE_2G4_SHIFT) |
+           (ht40_5g << MACSW_WIFI_CAPS_HT_5G_SHIFT) |
+           (vht_5g << MACSW_WIFI_CAPS_VHT_5G_SHIFT) |
+           (he_5g << MACSW_WIFI_CAPS_HE_5G_SHIFT);
+}
 
 #include <bflb_efuse.h>
 #include <bflb_sec_trng.h>
@@ -177,52 +236,16 @@ static void wifi_startup_events(const void *arg)
 }
 SYSINIT(wifi_events, SI_SUB_EVENTS, SI_ORDER_FIRST, wifi_startup_events, NULL);
 
-/**
- ****************************************************************************************
- * @brief Program the PHY through the SDK RF parameter driver.
- *
- * Default RF bring-up shared by the chip adapters. An RF configuration that is
- * already published is reused instead of initializing the PHY twice.
- *
- * @return 0 on success and a negative value if initialization fails.
- ****************************************************************************************
- */
-int platform_rf_param_init(void)
+static void wifi_startup_rf_init(const void *arg)
 {
-    if (rfparam_cfg_get() != NULL) {
-        return 0;
-    }
-    if (_rfparam_init(0, NULL, 0) != 0) {
-        LOG_E("PHY RF init failed!\r\n");
-        return -1;
-    }
-    return 0;
-}
-
-static void wifi_startup_rf_init(void)
-{
+    (void)arg;
     /* Chip-specific RF bring-up lives in platform_chip_xxxx.c. */
     if (platform_chip_rf_init() != 0) {
         abort();
     }
 }
-
-static void wifi_startup_before_firmware_config(void)
-{
-    /* Firmware-before HT40 policy for the WFA certification cases: the WFA
-     * project's Kconfig selects CONFIG_WIFI6_HT40_ENABLE and the policy is
-     * applied here after RF bring-up, before the firmware/manager task exists.
-     * It used to be applied by the application before it created the Wi-Fi
-     * task; SYSINIT owns that startup now, so the project option drives it.
-     * BL618DG keeps its built-in 40 MHz default when the option is off. */
-#if IS_ENABLED(CONFIG_WIFI6_HT40_ENABLE)
-    if (wifi_mgmr_set_ht40_enable(1) != 0) {
-        LOG_D("HT40 enable request not applied by the PHY\r\n");
-    } else {
-        LOG_I("HT40 default: enabled\r\n");
-    }
-#endif
-}
+/* WIRELESS/FIRST sorts by name: board_rf_prepare, rfparam, wifi_start. */
+SYSINIT(board_rf_prepare, SI_SUB_WIRELESS, SI_ORDER_FIRST, wifi_startup_rf_init, NULL);
 
 #ifndef WIFI6_WIFI_STARTUP_PRIORITY
 #define WIFI6_WIFI_STARTUP_PRIORITY 10
@@ -250,8 +273,6 @@ static void wifi_startup_sysinit(const void *arg)
 
     /* Runs synchronously before the application main(); the async event loop is
      * already initialized (SI_SUB_EVENTS). */
-    wifi_startup_rf_init();
-    wifi_startup_before_firmware_config();
 
     /* The continuation task runs at configMAX_PRIORITIES - 1, above the Wi-Fi
      * firmware task (27). Lower it so the firmware preempts the SYSINIT task

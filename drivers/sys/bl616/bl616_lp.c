@@ -787,11 +787,6 @@ int ATTR_TCM_SECTION bl_lp_fw_enter(bl_lp_fw_cfg_t *bl_lp_fw_cfg)
             pm_pds_mode_enter(sleep_level, 0);
         }
 
-#if defined(BL616) && defined(CONFIG_PSRAM_RETENTION)
-        /* Successful handoff does not return. On validation failure, restore
-         * APP through the existing fallback rather than jump to an invalid PC. */
-        (void)pm_reset_cpu_to_lpfw();
-#endif
         iot2lp_para->wakeup_flag = 1;
         lp_fw_restore_cpu_para(GET_OFFSET(iot2lp_para_t, cpu_regs) + IOT2LP_PARA_ADDR);
     }

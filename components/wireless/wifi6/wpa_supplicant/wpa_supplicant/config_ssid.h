@@ -566,6 +566,9 @@ struct wpa_ssid {
 
 	int max_oper_chwidth;
 
+	/* P2P GO request; max_oper_chwidth uses the standard CHANWIDTH encoding. */
+	enum p2p_oper_chwidth p2p_oper_chwidth;
+
 	unsigned int vht_center_freq1;
 	unsigned int vht_center_freq2;
 

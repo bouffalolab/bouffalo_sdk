@@ -297,6 +297,17 @@ static void wpa_sta_disconnected_cb(uint8_t reason_code) {
   }
 }
 
+static void wpa_sta_connect_failed(uint16_t status_code, uint16_t reason_code) {
+#ifdef CONFIG_PMKSA_CACHE
+  if (wpa_sta_is_cur_pmksa_set()) {
+    wpa_sta_clear_curr_pmksa();
+  }
+#else
+  (void)status_code;
+  (void)reason_code;
+#endif
+}
+
 extern int wpa_sm_get_state(void);
 static const struct wpa_funcs wpa_cb = {
     .wpa_sta_init = wpa_attach,
@@ -305,6 +316,7 @@ static const struct wpa_funcs wpa_cb = {
     .wpa_sta_config = wpa_sta_config,
     .wpa_sta_connect = wpa_sta_connect,
     .wpa_sta_disconnected_cb = wpa_sta_disconnected_cb,
+    .wpa_sta_connect_failed = wpa_sta_connect_failed,
 
     .wpa_ap_join             = wpa_ap_join,
     .wpa_ap_sta_associated   = wpa_ap_sta_associated,

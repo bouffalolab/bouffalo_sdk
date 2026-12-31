@@ -144,13 +144,17 @@ int mbedtls_sha1_starts_ret( mbedtls_sha1_context *ctx )
         ctx->sha = bflb_device_get_by_name(BFLB_NAME_SEC_SHA);
     }
 
-    bflb_sec_sha_mutex_take();
+    if (bflb_sec_sha_mutex_take() != 0) {
+        return MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED;
+    }
     bflb_sha_link_init(ctx->sha);
     memcpy(&link_ctx_temp, &ctx->link_ctx, sizeof(struct bflb_sha1_link_ctx_s));
     bflb_sha1_link_start(ctx->sha, &link_ctx_temp);
     sha1_link_cfg_load(&link_ctx_temp);
     memcpy(&ctx->link_ctx, &link_ctx_temp, sizeof(struct bflb_sha1_link_ctx_s));
-    bflb_sec_sha_mutex_give();
+    if (bflb_sec_sha_mutex_give() != 0) {
+        return MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED;
+    }
     return( 0 );
 }
 
@@ -183,14 +187,18 @@ int mbedtls_sha1_update_ret( mbedtls_sha1_context *ctx,
         return( 0 );
 
     bflb_l1c_dcache_clean_range((void *)input, ilen);
-    bflb_sec_sha_mutex_take();
+    if (bflb_sec_sha_mutex_take() != 0) {
+        return MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED;
+    }
     bflb_sha_link_init(ctx->sha);
     memcpy(&link_ctx_temp, &ctx->link_ctx, sizeof(struct bflb_sha1_link_ctx_s));
     sha1_link_cfg_load(&link_ctx_temp);
     ret = bflb_sha1_link_update(ctx->sha, &link_ctx_temp, input, ilen);
     sha1_link_cfg_store(&link_ctx_temp);
     memcpy(&ctx->link_ctx, &link_ctx_temp, sizeof(struct bflb_sha1_link_ctx_s));
-    bflb_sec_sha_mutex_give();
+    if (bflb_sec_sha_mutex_give() != 0 && ret == 0) {
+        ret = MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED;
+    }
 
     if( ret != 0 )
         return( MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED );
@@ -227,14 +235,17 @@ int mbedtls_sha1_finish_ret( mbedtls_sha1_context *ctx,
     SHA1_VALIDATE_RET( ctx != NULL );
     SHA1_VALIDATE_RET( (unsigned char *)output != NULL );
 
-    bflb_sec_sha_mutex_take();
+    if (bflb_sec_sha_mutex_take() != 0) {
+        return MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED;
+    }
     bflb_sha_link_init(ctx->sha);
     memcpy(&link_ctx_temp, &ctx->link_ctx, sizeof(struct bflb_sha1_link_ctx_s));
     sha1_link_cfg_load(&link_ctx_temp);
-    ret = 0;
-    bflb_sha1_link_finish(ctx->sha, &link_ctx_temp, output);
+    ret = bflb_sha1_link_finish(ctx->sha, &link_ctx_temp, output);
     sha1_link_cfg_store(&link_ctx_temp);
-    bflb_sec_sha_mutex_give();
+    if (bflb_sec_sha_mutex_give() != 0 && ret == 0) {
+        ret = MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED;
+    }
 
     if( ret != 0 )
         return( MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED );
@@ -298,11 +309,15 @@ int mbedtls_sha1_once_padded(const unsigned char *input, unsigned char *output, 
 
     bflb_l1c_dcache_clean_range((void *)input, nblock * 64);
     input_nc = (const uint8_t *)bflb_get_no_cache_addr(input);
-    bflb_sec_sha_mutex_take();
+    if (bflb_sec_sha_mutex_take() != 0) {
+        return MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED;
+    }
     bflb_sha_link_deinit(sha);
     bflb_sha_init(sha, SHA_MODE_SHA1);
     ret = bflb_sha1_once_padded(sha, (uint8_t *)input_nc, output, nblock);
-    bflb_sec_sha_mutex_give();
+    if (bflb_sec_sha_mutex_give() != 0 && ret == 0) {
+        ret = MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED;
+    }
 
     return( ret );
 }

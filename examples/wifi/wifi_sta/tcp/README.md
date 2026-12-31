@@ -30,6 +30,13 @@ BL602 keeps the original low-memory profile.
 make -C .. CONFIG_STA_TCP=y CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap CONFIG_ROMAPI=n
 ```
 
+### Wi-Fi capabilities
+
+Select the bandwidth profile under **Wi-Fi capabilities**. BL616 defaults
+to 20 MHz on 2.4 GHz. BL618DG defaults to 40 MHz on both bands. For
+command-line options, see the [station example README](../README.md).
+The independent `CONFIG_WIFI_HE_MCS_MAX` setting defaults to `0x1` (MCS9).
+
 ## Flash
 
 - BL60x/BL61x

@@ -1,30 +1,36 @@
-add_subdirectory(xcommon)
-
-sdk_add_subdirectory_ifdef(CONFIG_AACDEC aacdec)
-sdk_add_subdirectory_ifdef(CONFIG_AMRNB amrnb)
-sdk_add_subdirectory_ifdef(CONFIG_AMRWB amrwb)
-sdk_add_subdirectory_ifdef(CONFIG_PVMP3DEC pvmp3dec)
-sdk_add_subdirectory_ifdef(CONFIG_OPUS opus)
-sdk_add_subdirectory_ifdef(CONFIG_SPEEX speex)
-sdk_add_subdirectory_ifdef(CONFIG_VORBIS vorbis)
-sdk_add_subdirectory_ifdef(CONFIG_OGG ogg)
-
-sdk_add_subdirectory_ifdef(CONFIG_AUIDIO_FLOWCTRL_BRIDGE audio_flowctrl_bridge)
-sdk_add_subdirectory_ifdef(CONFIG_BLUETOOTH_PORT bluetooth_port)
-
-sdk_add_subdirectory_ifdef(CONFIG_SONIC sonic)
-sdk_add_subdirectory_ifdef(CONFIG_MINIALSA minialsa)
-sdk_add_subdirectory_ifdef(CONFIG_SPEEXDSP speexdsp)
-sdk_add_subdirectory_ifdef(CONFIG_LIBFVAD libfvad)
-sdk_add_subdirectory_ifdef(CONFIG_USERVICE uservice)
-sdk_add_subdirectory_ifdef(CONFIG_DRV_SND drv_snd)
-sdk_add_subdirectory_ifdef(CONFIG_SMART_AUDIO smart_audio)
-
-sdk_add_subdirectory_ifdef(CONFIG_AV xav)
-if(CONFIG_XCODEC OR CONFIG_XCODEC_IO)
-    add_subdirectory(xcodec)
+# library.mk configures this directory as a separate cross-compile project.
+# In the SDK build only XCodec IO is compiled from source.
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    cmake_minimum_required(VERSION 3.15)
+    project(multimedia LANGUAGES C CXX)
+    set(build_codecs ON)
+    if(CONFIG_CMAKE_DEFCONFIG)
+        include("${CONFIG_CMAKE_DEFCONFIG}")
+    else()
+        set(build_all_codecs ON)
+    endif()
+    set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+    set(CMAKE_C_STANDARD 99)
+    set(CMAKE_CXX_STANDARD 11)
+    set(CMAKE_CXX_EXTENSIONS OFF)
+    add_compile_options(${BFLB_RISCV_ARCH_FLAGS} -Os -ffunction-sections -fdata-sections
+        $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions>
+        $<$<COMPILE_LANGUAGE:CXX>:-fno-rtti>)
+    if(NOT CONFIG_NO_SHORT_ENUMS)
+        add_compile_options(-fshort-enums)
+    endif()
+else()
+    sdk_add_subdirectory_ifdef(CONFIG_XCODEC_IO xcodec)
+    if(NOT CONFIG_MULTIMEDIA_LIBS)
+        return()
+    endif()
 endif()
-sdk_add_subdirectory_ifdef(CONFIG_XPORT xport)
-sdk_add_subdirectory_ifdef(CONFIG_XUTILS xutils)
-sdk_add_subdirectory_ifdef(CONFIG_XRECORD xrecord)
-sdk_add_subdirectory_ifdef(CONFIG_XWEBSOCKET xwebsocket)
+
+add_subdirectory(codecs)
+
+# The standalone package keeps the SDK layout. Ship XCodec IO as source.
+if(build_all_codecs)
+    install(FILES CMakeLists.txt Kconfig README.md README_CN.md DESTINATION .)
+    install(DIRECTORY xcodec DESTINATION . FILES_MATCHING
+        PATTERN "*.c" PATTERN "*.h" PATTERN "CMakeLists.txt" PATTERN "*.md")
+endif()

@@ -67,13 +67,8 @@
 #define BFLB_FLASH_XIP_BASE    (0x80000000)
 #define BFLB_FLASH_XIP_END     (0x80000000 + 64 * 1024 * 1024)
 #elif defined(BL618DG) 
-#if defined(CPU_MODEL_A0)
-#define BFLB_FLASH_XIP_BASE    (0x80000000)
-#define BFLB_FLASH_XIP_END     (0x80000000 + 64 * 1024 * 1024)
-#else
 #define BFLB_FLASH_XIP_BASE    (0xb0000000)
 #define BFLB_FLASH_XIP_END     (0xb0000000 + 64 * 1024 * 1024)
-#endif
 #endif
 
 #if  defined(BL616) || (defined(BL616CL) || defined(BL602P)) || defined(BL618DG)

@@ -37,11 +37,7 @@
 #define ANTI_ROLLBACK_ENABLE_MASK          (0x01)
 #define ANTI_ROLLBACK_ENABLE_POS           (12)
 #define ANTI_ROLLBACK_BOOT2_VERSION_OFFSET (0x64)
-#if defined(CPU_MODEL_A0)
-#define ANTI_ROLLBACK_APP_VERSION_OFFSET   (0xE0)
-#else
 #define ANTI_ROLLBACK_APP_VERSION_OFFSET   (0x100)
-#endif
 #elif (defined(BL616CL) || defined(BL602P))
 #define ANTI_ROLLBACK_ENABLE_OFFSET        (0x00)
 #define ANTI_ROLLBACK_ENABLE_MASK          (0x01)
@@ -261,37 +257,7 @@ void *bflb_get_no_cache_addr(const void *addr)
 
     return (void *)addr;
 }
-#elif defined(BL618DG) && defined(CPU_MODEL_A0)
-bool bflb_check_cache_addr(const void *addr)
-{
-    uintptr_t a = (uintptr_t)addr;
-
-    if ((a & 0xFFF00000UL) >= 0x61000000UL) {
-        return true;
-    }
-    return false;
-}
-
-void *bflb_get_no_cache_addr(const void *addr)
-{
-    uintptr_t a = (uintptr_t)addr;
-
-    if (!bflb_check_cache_addr(addr)) {
-        return (void *)addr;
-    }
-
-    // OCRAM
-    if ((a & 0xF0000000UL) == 0x60000000UL) {
-        return (void *)((a & ~0xF0000000UL) | 0x20000000UL);
-    }
-    // pSRAM
-    if ((a & 0xFC000000UL) == 0x88000000UL) {
-        return (void *)((a & ~0xF0000000UL) | 0x10000000UL);
-    }
-
-    return (void *)addr;
-}
-#elif defined(BL618DG) && !defined(CPU_MODEL_A0)
+#elif defined(BL618DG)
 ATTR_TCM_SECTION bool bflb_check_cache_addr(const void *addr)
 {
     uintptr_t a = (uintptr_t)addr;
@@ -319,31 +285,6 @@ void *bflb_get_no_cache_addr(const void *addr)
     }
 
     return (void *)addr;
-}
-#elif (0 ) && defined(CPU_M0)
-bool bflb_check_cache_addr(const void *addr)
-{
-    uintptr_t a = (uintptr_t)addr;
-
-    if ((a & 0xFFFF0000UL) >= 0x62020000UL) {
-        return true;
-    }
-    return false;
-}
-void *bflb_get_no_cache_addr(const void *addr)
-{
-    uintptr_t a = (uintptr_t)addr;
-
-    if (!bflb_check_cache_addr(addr)) {
-        return (void *)addr;
-    }
-
-    // OCRAM
-    if ((a & 0xF0000000UL) == 0x60000000UL) {
-        return (void *)((a & ~0xF0000000UL) | 0x20000000UL);
-    }
-
-    return NULL;
 }
 #endif
 

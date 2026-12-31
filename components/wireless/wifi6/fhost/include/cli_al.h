@@ -16,6 +16,7 @@ void utils_al_parse_number_adv(const char *str, char sep, uint8_t *buf, int bufl
 void utils_al_parse_number(const char *str, char sep, uint8_t *buf, int buflen, int base);
 /* Parse a complete decimal integer in [min, max]; leave value unchanged on error. */
 bool utils_al_parse_long(const char *text, long min, long max, long *value);
+bool utils_al_parse_mac(const char *text, uint8_t mac[6]);
 int utils_al_getopt_init(getopt_env_t *env, int opterr);
 int utils_al_getopt(getopt_env_t *env, int argc, char * const argv[], const char *optstring);
 char *utils_al_bin2hex(char *dst, const void *src, size_t count);

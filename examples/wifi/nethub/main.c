@@ -42,6 +42,9 @@ void app_init_entry(void *param)
 
 int main(void)
 {
+#ifdef CONFIG_NETHUB_USB_MSC
+    board_sdh_gpio_init();
+#endif
 #ifdef CONFIG_LPAPP
     app_pm_init();
 #endif

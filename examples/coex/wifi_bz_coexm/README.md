@@ -17,15 +17,13 @@ BL618DG uses the SDK's default PHYRF library, including for standalone operation
 
 ### BL618DG Coex Board Configuration
 
-The BL618DG SYSINIT `WIRELESS` record uses the board topology to prepare RF.
-Select the RF mode in the `Wi-Fi/Bluetooth coexistence` menu,
-in your board's defconfig, or on the make command line. The demo does not
-assume a wiring or pin. All three use the same BL618DG MACSW archive. If
-you distribute prebuilt libraries, update MACSW and WiFi6 together.
+Select the RF mode that matches your board's antenna wiring in the
+`Wi-Fi/Bluetooth coexistence` menu, in the board's defconfig, or on the
+make command line. The SDK configures the RF path at startup.
 
 | RF mode | Kconfig choice | Notes |
 |---|---|---|
-| Combo, internal shared path | `CONFIG_COEX_BOARD_TOPOLOGY_COMBO` | 2.4 GHz; usable on single- or dual-antenna boards, no SPDT configuration |
+| Combo, internal shared path | `CONFIG_COEX_BOARD_TOPOLOGY_COMBO` | Supports 2.4 GHz and 5 GHz on single- and dual-antenna boards. No SPDT configuration is needed. |
 | Standalone single antenna, SPDT + diplexer | `CONFIG_COEX_BOARD_TOPOLOGY_STANDALONE_SINGLE_ANT_SPDT` | also set `CONFIG_COEX_BOARD_SPDT_GPIO` |
 | Standalone dual antenna, no SPDT | `CONFIG_COEX_BOARD_TOPOLOGY_STANDALONE_DUAL_ANT` | board approval: `CONFIG_COEX_DUAL_ANT_EXPERIMENTAL=y`; hardware-only |
 
@@ -134,15 +132,16 @@ failure.
 
 | Command | Purpose |
 |---|---|
-| `wifi_coex_start` | Explicitly enable PS-PTA on a supported, connected 2.4 GHz single STA |
+| `wifi_coex_start` | Explicitly enable PS-PTA on a supported, connected single STA |
 | `wifi_coex_stop` | Disable PS-PTA; retain the hardware baseline and Wi-Fi link |
 | `wifi_coex_status` | Query hardware readiness, active configuration and PS-PTA runtime |
 | `wifi_coex_duty_set <10-90>` | Set Wi-Fi active-window duration in milliseconds |
 | `wifi_coex_protection <0\|1>` | Independently disable/enable connection-stage Protection |
 
-No hardware-only start is needed. Start takes no mode argument and is not used
-for AP, STA+AP, 5 GHz or dual-antenna parallel operation. Before PS-PTA start,
-ordinary STA PS must be off. PS-PTA is not automatically restarted after reconnect.
+Hardware PTA starts automatically. BL618DG Combo supports PS-PTA on both
+2.4 GHz and 5 GHz for a single connected STA. At 5 GHz, only Combo supports
+PS-PTA. PS-PTA is not available for AP, STA+AP or parallel operation.
+Turn ordinary STA PS off before start. Reconnects do not restart PS-PTA.
 
 Protection defaults to off. Enable it after stack initialization and before a
 supported scan/connect operation if the application needs it. Stop does not

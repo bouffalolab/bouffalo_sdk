@@ -496,6 +496,12 @@ int hostapd_set_freq_params(struct hostapd_freq_params *data,
 			}
 			break;
 		}
+#ifdef CONFIG_MACSW
+		/* FHOST validates the HT40 channel against its configured limit.
+		 * The HE 40/80 MHz capability bit also advertises 80 MHz. */
+		if (mode == HOSTAPD_MODE_IEEE80211A && ht_enabled)
+			break;
+#endif
 		/* fall through */
 #ifndef CONFIG_NO_HIGHER_40M_OR_NON_24G
 	case CHANWIDTH_80MHZ:

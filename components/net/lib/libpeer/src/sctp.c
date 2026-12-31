@@ -1174,11 +1174,18 @@ static int sctp_drain_rx(Sctp* sctp) {
     if (ppid == DATA_CHANNEL_PPID_CONTROL && size &&
         (uint8_t)message[0] == DATA_CHANNEL_OPEN) {
       sctp_parse_data_channel_open(sctp, sid, message, size);
-    } else if (ppid == DATA_CHANNEL_PPID_CONTROL && size == 1 &&
+    } else if (ppid == DATA_CHANNEL_PPID_CONTROL && size &&
                (uint8_t)message[0] == DATA_CHANNEL_ACK) {
-      if (sctp_ack_channel(sctp, sid)) sctp_mark_stream_open(sctp, sid);
+      /* RFC 9260 section 3.2 allows for peers that count alignment padding
+       * in the chunk length. A one-byte DCEP ACK takes three padding bytes. */
+      const int ack_has_zero_padding =
+          size == 4 && message[1] == 0 && message[2] == 0 && message[3] == 0;
+      if ((size == 1 || ack_has_zero_padding) && sctp_ack_channel(sctp, sid)) {
+        sctp_mark_stream_open(sctp, sid);
+      }
     } else if ((ppid == DATA_CHANNEL_PPID_DOMSTRING ||
-                ppid == DATA_CHANNEL_PPID_BINARY) && sctp->onmessage) {
+                ppid == DATA_CHANNEL_PPID_BINARY) &&
+               sctp->onmessage) {
       sctp->onmessage(message, size, sctp->userdata, sid);
     }
     free(message);

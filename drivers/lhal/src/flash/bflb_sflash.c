@@ -440,6 +440,33 @@ int ATTR_TCM_SECTION bflb_sflash_write_enable(spi_flash_cfg_type *flash_cfg)
 }
 
 /****************************************************************************/ /**
+ * @brief  Clear the serial flash write enable latch
+ *
+ * @param  flash_cfg: Serial flash parameter configuration pointer
+ *
+ * @return 0 when WEL is clear, otherwise a negative error code
+*******************************************************************************/
+int ATTR_TCM_SECTION bflb_sflash_write_disable(spi_flash_cfg_type *flash_cfg)
+{
+#ifdef romapi_bflb_sflash_write_disable
+    return romapi_bflb_sflash_write_disable(flash_cfg);
+#else
+    struct sf_ctrl_cmd_cfg_type flash_cmd = { .cmd_buf = { 0x04U << 24 } }; /* WRDI */
+    uint32_t stat = 0;
+
+    bflb_sf_ctrl_sendcmd(&flash_cmd);
+
+    int ret = bflb_sflash_read_reg(flash_cfg, flash_cfg->wr_enable_index, (uint8_t *)&stat,
+                                   flash_cfg->wr_enable_read_reg_len);
+    if (ret != 0) {
+        return ret;
+    }
+
+    return (stat & (1U << flash_cfg->wr_enable_bit)) == 0 ? 0 : -1;
+#endif
+}
+
+/****************************************************************************/ /**
  * @brief  Enable flash controller QSPI interface
  *
  * @param  flash_cfg: Serial flash parameter configuration pointer

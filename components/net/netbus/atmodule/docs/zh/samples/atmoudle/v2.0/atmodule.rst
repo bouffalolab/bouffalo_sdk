@@ -10815,8 +10815,8 @@ A2DP 音频
        查询有连接时返回相同的地址格式，无连接时返回 ``+BTA2DPCONN:-1``。
        对端主动连接也会上报地址。
    * - ``AT+BTA2DPDISCONN=0``
-     - 断开 A2DP。命令先返回 ``OK``，断开后上报
-       ``+BTA2DPDISCONN:0,"<address>"``。已有 SPP 连接可以继续收发。
+     - A2DP 断开后先上报 ``+BTA2DPDISCONN:0,"<address>"``，再返回 ``OK``。
+       等待断开超时返回 ``ERROR``。已有 SPP 连接可以继续收发。
    * - ``AT+BTA2DPSRC?``、``AT+BTA2DPSRC=0,"<url>"``
      - 查询或设置 Source 的 MP3 音源。设置在下次打开音源时生效。
        已设置音源时查询返回 ``+BTA2DPSRC:<url>,mp3``，未设置时返回
@@ -11349,6 +11349,10 @@ AT+BLESCANPARAM
   * 1: BLE_SCAN_FILTER_ALLOW_ONLY_WLST
   * 2: BLE_SCAN_FILTER_ALLOW_UND_RPA_DIR
   * 3: BLE_SCAN_FILTER_ALLOW_WLIST_PRA_DIR
+
+地址类型 2 和 3 在有匹配的本地 IRK 时使用可解析私有地址（RPA），否则分别使用公共地址和随机地址。
+使用过滤策略 1 或 3 时，需先配置白名单。策略 2 和 3 还会上报目标 RPA 无法解析的定向广播，
+此时广播数据和扫描响应数据均为空。不支持的参数返回 ``ERROR`` 并保留原配置。
 
 - <scan_interval>: 扫描间隔，必须大于或等于 <scan_window> 的值。参数范围为 [0x0004,0x4000]，实际扫描间隔为该参数乘以 0.625 ms，因此实际间隔范围为 [2.5,10240] ms。
 
@@ -13999,7 +14003,7 @@ AT+SET_CLOCK
     address = 0x378000
 
 address 字段为实际 media 分区的地址。BL616DK的AT 2.0示例从
-``components/net/netbus/atmodule/config/bl616/partition_cfg_4M.toml`` 读取该地址。
+``components/net/netbus/atmodule/config/partition_cfg_4M.toml`` 读取该地址。
 其他工程按实际使用的分区表填写，例如：
 
 ::

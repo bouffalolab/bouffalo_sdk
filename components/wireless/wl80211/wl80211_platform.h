@@ -24,7 +24,6 @@
 extern const struct platform_feature {
     uint32_t he_mcs  : 2;
     uint32_t band_5g : 1;
-    uint32_t ht40    : 1;
 } wl80211_platform_feature[];
 
 /**

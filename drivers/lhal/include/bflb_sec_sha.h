@@ -11,6 +11,8 @@
   * @{
   */
 
+#define BFLB_SHA_MAX_BLOCKS_PER_SUBMIT UINT16_MAX
+
 #define SHA_MODE_SHA256     0
 #define SHA_MODE_SHA224     1
 #define SHA_MODE_SHA1       2
@@ -146,7 +148,8 @@ void bflb_sha512_start(struct bflb_device_s *dev, struct bflb_sha512_ctx_s *ctx)
  * @param [in] dev
  * @param [in] ctx
  * @param [in] input
- * @param [in] len
+ * @param [in] len Input length in bytes, up to 4194240 on all implementations.
+ *                 Zero returns success without submitting data.
  * @return int
  */
 int bflb_sha1_update(struct bflb_device_s *dev, struct bflb_sha1_ctx_s *ctx, const uint8_t *input, uint32_t len);
@@ -157,7 +160,8 @@ int bflb_sha1_update(struct bflb_device_s *dev, struct bflb_sha1_ctx_s *ctx, con
  * @param [in] dev
  * @param [in] ctx
  * @param [in] input
- * @param [in] len
+ * @param [in] len Input length in bytes, up to 4194240 on all implementations.
+ *                 Zero returns success without submitting data.
  * @return int
  */
 int bflb_sha256_update(struct bflb_device_s *dev, struct bflb_sha256_ctx_s *ctx, const uint8_t *input, uint32_t len);
@@ -168,7 +172,8 @@ int bflb_sha256_update(struct bflb_device_s *dev, struct bflb_sha256_ctx_s *ctx,
  * @param [in] dev
  * @param [in] ctx
  * @param [in] input
- * @param [in] len
+ * @param [in] len Input length in bytes, up to 8388480 on all implementations.
+ *                 Zero returns success without submitting data.
  * @return int
  */
 int bflb_sha512_update(struct bflb_device_s *dev, struct bflb_sha512_ctx_s *ctx, const uint8_t *input, uint64_t len);
@@ -247,7 +252,8 @@ void bflb_sha512_link_start(struct bflb_device_s *dev, struct bflb_sha512_link_c
  * @param [in] dev
  * @param [in] ctx
  * @param [in] input
- * @param [in] len
+ * @param [in] len Input length in bytes, up to 4194240 on all implementations.
+ *                 Zero returns success without submitting data.
  * @return int
  */
 int bflb_sha1_link_update(struct bflb_device_s *dev,
@@ -261,7 +267,8 @@ int bflb_sha1_link_update(struct bflb_device_s *dev,
  * @param [in] dev
  * @param [in] ctx
  * @param [in] input
- * @param [in] len
+ * @param [in] len Input length in bytes, up to 4194240 on all implementations.
+ *                 Zero returns success without submitting data.
  * @return int
  */
 int bflb_sha256_link_update(struct bflb_device_s *dev,
@@ -275,7 +282,8 @@ int bflb_sha256_link_update(struct bflb_device_s *dev,
  * @param [in] dev
  * @param [in] ctx
  * @param [in] input
- * @param [in] len
+ * @param [in] len Input length in bytes, up to 8388480 on all implementations.
+ *                 Zero returns success without submitting data.
  * @return int
  */
 int bflb_sha512_link_update(struct bflb_device_s *dev,
@@ -356,7 +364,7 @@ void bflb_group1_release_sha_access(struct bflb_device_s *dev);
  * @param [in] dev
  * @param [in] addr
  * @param [in] in
- * @param [in] len
+ * @param [in] len Input length in bytes, a multiple of 4 from 4 to 262140.
  * @param [in] out
  */
 int bflb_sha_crc32_link_work(struct bflb_device_s *dev, uint32_t addr, const uint8_t *in, uint32_t len, uint8_t *out);
@@ -367,7 +375,7 @@ int bflb_sha_crc32_link_work(struct bflb_device_s *dev, uint32_t addr, const uin
  * @param [in] dev
  * @param [in] input, 32 bytes aligned
  * @param [in] output
- * @param [in] nblock
+ * @param [in] nblock Number of padded input blocks, up to 65535. Zero leaves output unchanged.
  */
 int bflb_sha1_once_padded(struct bflb_device_s *dev, const uint8_t *input, uint8_t *output, uint32_t nblock);
 

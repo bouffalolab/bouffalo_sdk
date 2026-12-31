@@ -40,11 +40,11 @@ Bouffalo SDK builds firmware for all Bouffalo Lab chips from one source tree. It
 | Chip | `CHIP` | `BOARD` | Wireless |
 |---|---|---|---|
 | BL602 | `bl602` | `bl602dk` | Wi-Fi 4, BLE, Matter |
-| BL702 | `bl702` | `bl702dk` | Zigbee, Thread, Matter |
-| BL702L / BL704L | `bl702l` | `bl702ldk` | Zigbee, Thread, Matter |
-| BL616C | `bl616` | `bl616dk` | Wi-Fi 6, BT, BLE, Zigbee, Thread, Matter |
-| BL616CL | `bl616cl` | `bl616cldk` | Wi-Fi 6, BT, BLE, Zigbee, Thread, Matter |
-| BL618M / BL618DG | `bl618dg` | `bl618dgdk` | Wi-Fi 6, BT, BLE, Zigbee, Thread, Matter (not tested) |
+| BL702 | `bl702` | `bl702dk` | BLE, Thread, Matter |
+| BL702L / BL704L | `bl702l` | `bl702ldk` | BLE, Thread, Matter |
+| BL616C / BL618M | `bl616` | `bl616dk` | Wi-Fi 6, BT, BLE, Zigbee, Thread, Matter |
+| BL616CL | `bl616cl` | `bl616cldk` | Wi-Fi 6, BLE, Matter |
+| BL618DG | `bl618dg` | `bl618dgdk` | Wi-Fi 6, BT, BLE, Zigbee, Thread, Matter |
 
 The `CHIP` and `BOARD` values stay unchanged from earlier releases. BL618M/BL618DG is a multi-core chip; select the core with `CPU_ID=ap` (default) or `CPU_ID=np`.
 
@@ -55,15 +55,15 @@ The `CHIP` and `BOARD` values stay unchanged from earlier releases. BL618M/BL618
 
 ✅ supported · ⚠️ supported but not tested · ❌ not supported · — not available on this chip
 
-| Protocol | BL602 | BL702/BL702L/BL704L | BL616C/CL | BL618M/BL618DG |
-|---|:---:|:---:|:---:|:---:|
-| Wi-Fi 4 | ✅ | — | — | — |
-| Wi-Fi 6 | — | — | ✅ | ✅ |
-| BT | — | — | ✅ | ✅ |
-| BLE | ✅ | ❌ | ✅ | ✅ |
-| Zigbee | — | ✅ | ✅ | ✅ |
-| Thread | — | ✅ | ✅ | ✅ |
-| Matter | ✅ | ✅ | ✅ | ⚠️ |
+| Protocol | BL602 | BL702/BL702L/BL704L | BL616C | BL616CL | BL618M/BL618DG |
+|---|:---:|:---:|:---:|:---:|:---:|
+| Wi-Fi 4 | ✅ | — | — | — | — |
+| Wi-Fi 6 | — | — | ✅ | ✅ | ✅ |
+| BT | — | — | ✅ | — | ✅ |
+| BLE | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Zigbee | — | ❌ | ✅ | — | ✅ |
+| Thread | — | ✅ | ✅ | — | ✅ |
+| Matter | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 </details>
 

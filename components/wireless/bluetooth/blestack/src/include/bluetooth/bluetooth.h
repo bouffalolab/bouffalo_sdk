@@ -500,6 +500,22 @@ int bt_le_pts_scan_start(const struct bt_le_scan_param *param, bt_le_scan_cb_t c
 #endif
 int bt_le_scan_start(const struct bt_le_scan_param *param, bt_le_scan_cb_t cb);
 
+#if defined(BFLB_BLE_PATCH_SCAN_ADDR_FILTER)
+/** Start scanning with an explicit local address type and HCI filter policy.
+ *
+ * @param param Scan timing, type and duplicate filtering.
+ * @param cb Report callback. Directed reports have zero advertising data.
+ * @param own_addr_type Public (0), random (1), RPA with public fallback (2)
+ *                      or RPA with random fallback (3).
+ * @param filter_policy All (0), whitelist (1), or either policy including
+ *                      directed reports with unresolved target RPAs (2, 3).
+ *                      This replaces the policy bits in param->filter_dup.
+ * @return Zero on success, or an error from the Host or Controller.
+ */
+int bt_le_scan_start_ex(const struct bt_le_scan_param *param, bt_le_scan_cb_t cb,
+			u8_t own_addr_type, u8_t filter_policy);
+#endif
+
 
 /** @brief Stop (LE) scanning.
  *

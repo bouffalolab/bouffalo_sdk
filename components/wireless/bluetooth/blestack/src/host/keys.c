@@ -33,6 +33,8 @@ static struct bt_keys *key_pool;
 static struct bt_keys key_pool[CONFIG_BT_MAX_PAIRED];
 #endif /* CONFIG_BLE_USING_DYNAMIC_RAM */
 
+#define BT_KEY_POOL_SIZE (CONFIG_BT_MAX_PAIRED * sizeof(struct bt_keys))
+
 #define BT_KEYS_STORAGE_LEN_COMPAT (BT_KEYS_STORAGE_LEN - sizeof(uint32_t))
 
 #if IS_ENABLED(CONFIG_BT_KEYS_OVERWRITE_OLDEST)
@@ -324,7 +326,7 @@ int bt_keys_store(struct bt_keys *keys)
 {
 #if defined(BFLB_BLE)
     int err;
-    err = bt_settings_set_bin(NV_KEY_POOL, (const u8_t *)&key_pool[0], sizeof(key_pool)); 
+    err = bt_settings_set_bin(NV_KEY_POOL, (const u8_t *)&key_pool[0], BT_KEY_POOL_SIZE);
     return err;
 #else
 	char val[BT_SETTINGS_SIZE(BT_KEYS_STORAGE_LEN)];
@@ -482,7 +484,14 @@ static int keys_commit(void)
 #if defined(BFLB_BLE)
 int bt_keys_load(void)
 {
-    return bt_settings_get_bin(NV_KEY_POOL, (u8_t *)&key_pool[0], sizeof(key_pool), NULL);    
+    size_t length = 0;
+    int err = bt_settings_get_bin(NV_KEY_POOL, (u8_t *)&key_pool[0], BT_KEY_POOL_SIZE, &length);
+    if (err || length != BT_KEY_POOL_SIZE) {
+        /* Older dynamic builds could leave a pointer-sized blob in storage. */
+        memset(key_pool, 0, BT_KEY_POOL_SIZE);
+        return err ? err : -ENOENT;
+    }
+    return 0;
 }
 #endif
 

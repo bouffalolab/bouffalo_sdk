@@ -6087,26 +6087,28 @@ static int p2p_ctrl_asp_provision(struct wpa_supplicant *wpa_s, char *cmd)
 }
 
 
-static int parse_freq(int chwidth, int freq2)
+static enum p2p_oper_chwidth parse_p2p_chwidth(int chwidth, int freq2)
 {
 	if (freq2 < 0)
-		return -1;
+		return P2P_CHWIDTH_INVALID;
 	if (freq2)
-		return CHANWIDTH_80P80MHZ;
+		return P2P_CHWIDTH_80P80;
 
 	switch (chwidth) {
 	case 0:
+		return P2P_CHWIDTH_AUTO;
 	case 20:
+		return P2P_CHWIDTH_20;
 	case 40:
-		return CHANWIDTH_USE_HT;
+		return P2P_CHWIDTH_40;
 	case 80:
-		return CHANWIDTH_80MHZ;
+		return P2P_CHWIDTH_80;
 	case 160:
-		return CHANWIDTH_160MHZ;
+		return P2P_CHWIDTH_160;
 	default:
 		wpa_printf(MSG_DEBUG, "Unknown max oper bandwidth: %d",
 			   chwidth);
-		return -1;
+		return P2P_CHWIDTH_INVALID;
 	}
 }
 
@@ -6127,7 +6129,8 @@ static int p2p_ctrl_connect(struct wpa_supplicant *wpa_s, char *cmd,
 	int go_intent = -1;
 	int freq = 0;
 	int pd;
-	int ht40, vht, max_oper_chwidth, chwidth = 0, freq2 = 0;
+	int ht40, vht, chwidth = 0, freq2 = 0;
+	enum p2p_oper_chwidth max_oper_chwidth;
 	int edmg;
 	u8 _group_ssid[SSID_MAX_LEN], *group_ssid = NULL;
 	size_t group_ssid_len = 0;
@@ -6204,12 +6207,9 @@ static int p2p_ctrl_connect(struct wpa_supplicant *wpa_s, char *cmd,
 	if (pos2)
 		chwidth = atoi(pos2 + 18);
 
-	max_oper_chwidth = parse_freq(chwidth, freq2);
-	if (max_oper_chwidth < 0)
+	max_oper_chwidth = parse_p2p_chwidth(chwidth, freq2);
+	if (max_oper_chwidth == P2P_CHWIDTH_INVALID)
 		return -1;
-
-	if (allow_6ghz && chwidth == 40)
-		max_oper_chwidth = CHANWIDTH_40MHZ_6GHZ;
 
 	pos2 = os_strstr(pos, " ssid=");
 	if (pos2) {
@@ -6812,7 +6812,8 @@ static int p2p_ctrl_invite_persistent(struct wpa_supplicant *wpa_s, char *cmd)
 	struct wpa_ssid *ssid;
 	u8 *_peer = NULL, peer[ETH_ALEN];
 	int freq = 0, pref_freq = 0;
-	int ht40, vht, he, max_oper_chwidth, chwidth = 0, freq2 = 0;
+	int ht40, vht, he, chwidth = 0, freq2 = 0;
+	enum p2p_oper_chwidth max_oper_chwidth;
 	int edmg;
 	bool allow_6ghz;
 
@@ -6862,14 +6863,11 @@ static int p2p_ctrl_invite_persistent(struct wpa_supplicant *wpa_s, char *cmd)
 	if (pos)
 		chwidth = atoi(pos + 18);
 
-	max_oper_chwidth = parse_freq(chwidth, freq2);
-	if (max_oper_chwidth < 0)
+	max_oper_chwidth = parse_p2p_chwidth(chwidth, freq2);
+	if (max_oper_chwidth == P2P_CHWIDTH_INVALID)
 		return -1;
 
 	allow_6ghz = os_strstr(cmd, " allow_6ghz") != NULL;
-
-	if (allow_6ghz && chwidth == 40)
-		max_oper_chwidth = CHANWIDTH_40MHZ_6GHZ;
 
 	return wpas_p2p_invite(wpa_s, _peer, ssid, NULL, freq, freq2, ht40, vht,
 			       max_oper_chwidth, pref_freq, he, edmg,
@@ -6924,7 +6922,8 @@ static int p2p_ctrl_invite(struct wpa_supplicant *wpa_s, char *cmd)
 
 static int p2p_ctrl_group_add_persistent(struct wpa_supplicant *wpa_s,
 					 int id, int freq, int vht_center_freq2,
-					 int ht40, int vht, int vht_chwidth,
+					 int ht40, int vht,
+					 enum p2p_oper_chwidth max_oper_chwidth,
 					 int he, int edmg, bool allow_6ghz)
 {
 	struct wpa_ssid *ssid;
@@ -6939,7 +6938,7 @@ static int p2p_ctrl_group_add_persistent(struct wpa_supplicant *wpa_s,
 
 	return wpas_p2p_group_add_persistent(wpa_s, ssid, 0, freq,
 					     vht_center_freq2, 0, ht40, vht,
-					     vht_chwidth, he, edmg,
+					     max_oper_chwidth, he, edmg,
 					     NULL, 0, 0, allow_6ghz);
 }
 
@@ -6953,7 +6952,8 @@ static int p2p_ctrl_group_add(struct wpa_supplicant *wpa_s, char *cmd)
 	int ht40 = wpa_s->conf->p2p_go_ht40 || vht;
 	int he = wpa_s->conf->p2p_go_he;
 	int edmg = wpa_s->conf->p2p_go_edmg;
-	int max_oper_chwidth, chwidth = 0, freq2 = 0;
+	int chwidth = 0, freq2 = 0;
+	enum p2p_oper_chwidth max_oper_chwidth;
 	char *token, *context = NULL;
 	char passphrase[64] = { 0 };
 #ifdef CONFIG_ACS
@@ -7039,12 +7039,9 @@ static int p2p_ctrl_group_add(struct wpa_supplicant *wpa_s, char *cmd)
 	}
 #endif /* CONFIG_ACS */
 
-	max_oper_chwidth = parse_freq(chwidth, freq2);
-	if (max_oper_chwidth < 0)
+	max_oper_chwidth = parse_p2p_chwidth(chwidth, freq2);
+	if (max_oper_chwidth == P2P_CHWIDTH_INVALID)
 		goto out;
-
-	if (allow_6ghz && chwidth == 40)
-		max_oper_chwidth = CHANWIDTH_40MHZ_6GHZ;
 
 	/* Allow DFS to be used for Autonomous GO */
 	wpa_s->p2p_go_allow_dfs = !!(wpa_s->drv_flags &

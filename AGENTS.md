@@ -11,7 +11,7 @@ This file provides guidance to LLM Agents when working with code in this reposit
 - **BL702/BL704/BL706** - Zigbee + Thread
 - **BL616/BL618** - WiFi 6 + Bluetooth LE
 - **BL618DG** - 多核芯片
-- **BL616CL** - 专用变体
+- **BL616CL** - 专用变体（Wi-Fi 6 + BLE，不支持 BT、Zigbee、Thread）
 
 ## 快速导航
 
@@ -72,6 +72,8 @@ LHAL（Low Level HAL）是 Bouffalo Lab 设计的通用外设低级别硬件抽�
 - **Bluetooth/BLE** - Bluetooth 5.x（GATT、GAP、Mesh）
 - **Zigbee** - IEEE 802.15.4（ZCL、Zigbee 3.0）
 - **Thread** - 基于 802.15.4 的 IPv6 mesh 网络
+
+各芯片支持范围不同：BL616CL 仅支持 Wi-Fi 6 和 BLE，不支持 BT、Zigbee、Thread。
 
 ## 核心开发原则
 

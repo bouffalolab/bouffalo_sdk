@@ -326,7 +326,7 @@ config BSP_LED_MATRIX
     default n
     help
       Enable the DMA based LED matrix driver in the BSP layer.
-      BL616CL uses TIMER0; BL616 and BL618DG use SPI0 TX for pacing.
+      BL616CL and BL602P use TIMER0; BL616 and BL618DG use SPI0 TX for pacing.
 
 config BSP_AUDIO_CODEC
     bool "Audio codec"
@@ -349,13 +349,16 @@ config BSP_AUDIO_PLAYER
 
 config BSP_AUDIO_PCM
     bool "Shared PCM device sessions"
+    depends on FREERTOS
     default n
-    depends on BSP_AUDIO_PLAYER
+    select BSP_AUDIO_CODEC
+    select SHELL
     help
-      Provide checked PCM device ownership and capture/playback sessions over
-      the existing BSP audio transport. Applications using these sessions must
-      not independently reconfigure or stop the legacy player instance.
+      Provide capture/playback sessions over the BSP PCM engine. The engine
+      owns the DMA channels and FreeRTOS workers. This option takes precedence
+      over the legacy audio player frontend when both are selected.
 
+source "$BL_SDK_BASE/bsp/common/audio_pcm/Kconfig"
 source "$BL_SDK_BASE/bsp/common/audio_player/Kconfig"
 
 config BSP_CSI

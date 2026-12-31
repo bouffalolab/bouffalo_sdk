@@ -23,10 +23,11 @@ static void ring_reset(codec_data_stream_t *s)
 {
     dma_stop(s);
     s->hw_clear(s);
-    mringbuffer_reset(&s->ring);
+    Ring_Buffer_Reset(&s->ring);
     s->pending_bytes = 0;
-    memset(s->dma_buffer, 0, s->ring.buffer_size);
-    bflb_l1c_dcache_clean_range(s->dma_buffer, s->ring.buffer_size);
+    uint32_t ring_bytes = Ring_Buffer_Get_Size(&s->ring);
+    memset(s->dma_buffer, 0, ring_bytes);
+    bflb_l1c_dcache_clean_range(s->dma_buffer, ring_bytes);
     bflb_dma_feature_control(s->dma, DMA_CMD_SET_LLI_CONFIG, (size_t)s->nodes);
     s->last_count = (uint16_t)bflb_dma_feature_control(s->dma, DMA_CMD_GET_LLI_COUNT, 0);
     s->dma_index = 0;
@@ -43,9 +44,9 @@ static void dma_start(codec_data_stream_t *s)
 
 void codec_data_complete(codec_data_stream_t *s)
 {
-    msp_mutex_lock(&s->mutex, MSP_WAIT_FOREVER);
+    xSemaphoreTake(s->mutex, portMAX_DELAY);
     if (!s->running || !s->active) {
-        msp_mutex_unlock(&s->mutex);
+        xSemaphoreGive(s->mutex);
         return;
     }
     uint16_t count = (uint16_t)bflb_dma_feature_control(s->dma, DMA_CMD_GET_LLI_COUNT, 0);
@@ -63,21 +64,21 @@ void codec_data_complete(codec_data_stream_t *s)
             uint8_t *native = s->dma_buffer + index * s->block_bytes;
             if (s->input) {
                 if (s->enabled && !s->error && !s->skip_input) {
-                    if (mringbuffer_space_len(&s->ring) < s->block_bytes) {
+                    if (Ring_Buffer_Get_Empty_Length(&s->ring) < s->block_bytes) {
                         s->error = -EOVERFLOW;
                     } else {
                         bflb_l1c_dcache_invalidate_range(native, s->block_bytes);
-                        mringbuffer_put(&s->ring, native, s->block_bytes);
+                        Ring_Buffer_Write(&s->ring, native, s->block_bytes);
                     }
                 }
                 s->skip_input = false;
             } else {
-                unsigned bytes = s->enabled ? mringbuffer_data_len(&s->ring) : 0;
+                unsigned bytes = s->enabled ? Ring_Buffer_Get_Length(&s->ring) : 0;
                 if (bytes > s->block_bytes) {
                     bytes = s->block_bytes;
                 }
                 if (bytes) {
-                    mringbuffer_get(&s->ring, native, bytes);
+                    Ring_Buffer_Read(&s->ring, native, bytes);
                 }
                 memset(native + bytes, 0, s->block_bytes - bytes);
                 bflb_l1c_dcache_clean_range(native, s->block_bytes);
@@ -87,7 +88,7 @@ void codec_data_complete(codec_data_stream_t *s)
         s->dma_index = end;
         xSemaphoreGive(s->ready);
     }
-    msp_mutex_unlock(&s->mutex);
+    xSemaphoreGive(s->mutex);
 }
 
 static void data_worker(void *arg)
@@ -141,10 +142,13 @@ int codec_data_init(codec_data_stream_t *s, struct bflb_device_s *dma,
         return -ENOMEM;
     }
     s->nodes = (void *)ALIGN_UP((uintptr_t)s->allocation);
-    mringbuffer_init(&s->ring, (uint8_t *)s->nodes + descriptor_bytes, ring_bytes);
-    s->dma_buffer = s->ring.buffer_ptr + ring_bytes;
+    uint8_t *queue = (uint8_t *)s->nodes + descriptor_bytes;
+    /* All queue operations run in task context under the stream mutex. */
+    Ring_Buffer_Init(&s->ring, queue, ring_bytes, NULL, NULL);
+    s->dma_buffer = queue + ring_bytes;
     s->ready = xSemaphoreCreateBinaryStatic(&s->ready_storage);
-    if (!s->ready || msp_mutex_new(&s->mutex)) {
+    s->mutex = xSemaphoreCreateMutex();
+    if (!s->ready || !s->mutex) {
         codec_data_deinit(s);
         return -ENOMEM;
     }
@@ -184,7 +188,7 @@ int codec_data_enable(codec_data_stream_t *s, bool enable)
     if (!s->allocation) {
         return -EBUSY;
     }
-    msp_mutex_lock(&s->mutex, MSP_WAIT_FOREVER);
+    xSemaphoreTake(s->mutex, portMAX_DELAY);
     if (s->running != enable) {
         s->running = enable;
         s->enabled = enable;
@@ -197,7 +201,7 @@ int codec_data_enable(codec_data_stream_t *s, bool enable)
             xSemaphoreGive(s->ready);
         }
     }
-    msp_mutex_unlock(&s->mutex);
+    xSemaphoreGive(s->mutex);
     return 0;
 }
 
@@ -212,14 +216,14 @@ void codec_data_deinit(codec_data_stream_t *s)
     if (s->task) {
         xTaskNotify(s->task, EVENT_STOP, eSetBits);
         while (!s->task_exit) {
-            msp_msleep(1);
+            vTaskDelay(1);
         }
     }
     if (s->dma) {
         bflb_dma_channel_deinit(s->dma);
     }
     if (s->mutex) {
-        msp_mutex_free(&s->mutex);
+        vSemaphoreDelete(s->mutex);
     }
     if (s->ready) {
         vSemaphoreDelete(s->ready);
@@ -233,11 +237,11 @@ void codec_data_set_enabled(codec_data_stream_t *s, bool enable)
     if (enable) {
         codec_data_complete(s);
     }
-    msp_mutex_lock(&s->mutex, MSP_WAIT_FOREVER);
+    xSemaphoreTake(s->mutex, portMAX_DELAY);
     if (s->enabled != enable) {
         s->enabled = enable;
         s->error = 0;
-        mringbuffer_reset(&s->ring);
+        Ring_Buffer_Reset(&s->ring);
         s->pending_bytes = 0;
         /* Discard the capture period that straddles a logical open. */
         s->skip_input = s->input && enable && s->active;
@@ -256,7 +260,7 @@ void codec_data_set_enabled(codec_data_stream_t *s, bool enable)
         }
         xSemaphoreGive(s->ready);
     }
-    msp_mutex_unlock(&s->mutex);
+    xSemaphoreGive(s->mutex);
 }
 
 static TickType_t remaining_ticks(uint64_t start, uint32_t timeout_ms)
@@ -269,25 +273,41 @@ static TickType_t remaining_ticks(uint64_t start, uint32_t timeout_ms)
     return ticks ? ticks : 1;
 }
 
+typedef struct {
+    codec_data_stream_t *stream;
+    uint8_t *pcm;
+    unsigned pcm_frame_bytes;
+    uint16_t mask;
+} pcm_transfer_t;
+
+/* Ring boundaries and advances are native-frame aligned. A wrap can split a
+ * transfer into two callbacks, each consuming a whole number of PCM frames. */
+static void copy_span(void *arg, uint8_t *native, uint32_t length)
+{
+    pcm_transfer_t *transfer = arg;
+    codec_data_stream_t *s = transfer->stream;
+    unsigned frames = length / s->frame_bytes;
+    if (frames) {
+        s->copy(s, native, transfer->pcm, frames, transfer->mask);
+        transfer->pcm += frames * transfer->pcm_frame_bytes;
+    }
+}
+
 static void transfer_span(codec_data_stream_t *s, uint8_t *pcm, unsigned frames,
-                          uint16_t mask)
+                          uint16_t mask, unsigned pcm_frame_bytes)
 {
     unsigned bytes = frames * s->frame_bytes;
-    if (!s->copy) {
+    pcm_transfer_t transfer = { s, pcm, pcm_frame_bytes, mask };
+    if (s->copy) {
         if (s->input) {
-            mringbuffer_get(&s->ring, pcm, bytes);
+            Ring_Buffer_Read_Callback(&s->ring, bytes, copy_span, &transfer);
         } else {
-            mringbuffer_put(&s->ring, pcm, bytes);
+            Ring_Buffer_Write_Callback(&s->ring, bytes, copy_span, &transfer);
         }
-        return;
-    }
-    unsigned index = s->input ? s->ring.read_index : s->ring.write_index;
-    uint8_t *native = s->ring.buffer_ptr + index;
-    s->copy(s, native, pcm, frames, mask);
-    if (s->input) {
-        mringbuffer_get(&s->ring, NULL, bytes);
+    } else if (s->input) {
+        Ring_Buffer_Read(&s->ring, pcm, bytes);
     } else {
-        mringbuffer_put(&s->ring, NULL, bytes);
+        Ring_Buffer_Write(&s->ring, pcm, bytes);
     }
 }
 
@@ -301,25 +321,20 @@ int codec_data_transfer(codec_data_stream_t *s, uint8_t *buffer, int size,
     for (unsigned i = 0; i < s->slots; ++i) {
         channels += !!(mask & (1U << i));
     }
-    if (!buffer || size < 0) {
+    if (!buffer || size < 0 || !channels) {
         return -EINVAL;
     }
     uint64_t start = bflb_mtimer_get_time_us();
     unsigned frame_bytes = channels * sizeof(int16_t);
     unsigned remaining = size;
     do {
-        msp_mutex_lock(&s->mutex, MSP_WAIT_FOREVER);
+        xSemaphoreTake(s->mutex, portMAX_DELAY);
         if (!s->running || !s->enabled || s->error) {
             int ret = s->error ? s->error : -EBUSY;
-            msp_mutex_unlock(&s->mutex);
+            xSemaphoreGive(s->mutex);
             return ret;
         }
-        unsigned available = s->input ? mringbuffer_data_len(&s->ring) : mringbuffer_space_len(&s->ring);
-        unsigned index = s->input ? s->ring.read_index : s->ring.write_index;
-        unsigned span = s->ring.buffer_size - index;
-        if (available > span) {
-            available = span;
-        }
+        unsigned available = s->input ? Ring_Buffer_Get_Length(&s->ring) : Ring_Buffer_Get_Empty_Length(&s->ring);
         unsigned count = available / s->frame_bytes;
         if (count > s->block_frames) {
             count = s->block_frames;
@@ -337,7 +352,7 @@ int codec_data_transfer(codec_data_stream_t *s, uint8_t *buffer, int size,
                 memcpy(s->pending + s->pending_bytes, buffer, bytes);
                 s->pending_bytes += bytes;
                 if (s->pending_bytes == frame_bytes) {
-                    transfer_span(s, s->pending, 1, mask);
+                    transfer_span(s, s->pending, 1, mask, frame_bytes);
                     s->pending_bytes = 0;
                 }
             }
@@ -346,10 +361,10 @@ int codec_data_transfer(codec_data_stream_t *s, uint8_t *buffer, int size,
                 count = remaining / frame_bytes;
             }
             if (count) {
-                transfer_span(s, buffer, count, mask);
+                transfer_span(s, buffer, count, mask, frame_bytes);
                 bytes = count * frame_bytes;
             } else if (remaining) {
-                transfer_span(s, s->pending, 1, mask);
+                transfer_span(s, s->pending, 1, mask, frame_bytes);
                 memcpy(buffer, s->pending, remaining);
                 s->pending_bytes = frame_bytes - remaining;
                 bytes = remaining;
@@ -357,16 +372,16 @@ int codec_data_transfer(codec_data_stream_t *s, uint8_t *buffer, int size,
         }
         buffer += bytes;
         remaining -= bytes;
-        msp_mutex_unlock(&s->mutex);
+        xSemaphoreGive(s->mutex);
         if (!remaining) {
             return 0;
         }
         if (!bytes) {
             TickType_t wait = remaining_ticks(start, timeout_ms);
             if (!wait || xSemaphoreTake(s->ready, wait) != pdTRUE) {
-                msp_mutex_lock(&s->mutex, MSP_WAIT_FOREVER);
+                xSemaphoreTake(s->mutex, portMAX_DELAY);
                 int ret = s->error ? s->error : (!s->running || !s->enabled ? -EBUSY : -ETIMEDOUT);
-                msp_mutex_unlock(&s->mutex);
+                xSemaphoreGive(s->mutex);
                 return ret;
             }
         }

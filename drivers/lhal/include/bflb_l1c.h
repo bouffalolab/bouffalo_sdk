@@ -11,14 +11,12 @@
   * @{
   */
 
-#if defined(BL616) ||   \
-    (defined(BL616CL) || defined(BL602P)) || \
-    (defined(BL618DG) && defined(CPU_MODEL_A0) && !defined(CPU_LP))
+#if defined(BL616) || defined(BL616CL) || defined(BL602P)
 
 /* Xuantie T-head E907 */
 #define BFLB_CACHE_LINE_SIZE 32
 
-#elif (defined(BL618DG) && !defined(CPU_MODEL_A0) && !defined(CPU_LP))
+#elif (defined(BL618DG) && !defined(CPU_LP))
 
 /* Nuclei N900 */
 #define BFLB_CACHE_LINE_SIZE 64

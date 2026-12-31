@@ -24,7 +24,7 @@ standalone projects; build a project from the directory that contains its
 | [`coremark_v1.01`](coremark_v1.01) | CoreMark benchmark. |
 | [`crash`](crash) | Crash handling and diagnostic examples. |
 | [`dhrystone`](dhrystone) | Dhrystone benchmark. |
-| [`display`](display) | LVGL v8, LVGL v9, and LVGL v9 with OSD examples. |
+| [`display`](display) | LVGL v8 and v9 examples, including a dual-display benchmark and OSD. |
 | [`dsp`](dsp) | Digital signal processing examples. |
 | [`easyflash`](easyflash) | LittleFS key-value (lfs_kv) examples. |
 | [`fatfs`](fatfs) | FAT file-system examples. |
@@ -70,13 +70,13 @@ are intentionally not listed as applications.
 | [`bl3141`](bl3141) | [`bl3141`](bl3141/bl3141), [`bl3141_cli`](bl3141/bl3141_cli) |
 | [`bl618dg_dualcore`](bl618dg_dualcore) | [`bl618dg_dualcore`](bl618dg_dualcore), [`helloworld_ap`](bl618dg_dualcore/helloworld_ap), [`helloworld_np`](bl618dg_dualcore/helloworld_np) |
 | [`boot2_isp`](boot2_isp) | [`boot2_isp`](boot2_isp) |
-| [`btble`](btble) | [`a2dp_player`](btble/a2dp_player), [`adv`](btble/adv), [`bl616cl_rom_test`](btble/bl616cl_rom_test), [`bl702_demo_ble_peripheral`](btble/bl702_demo_ble_peripheral), [`blemesh_cli`](btble/blemesh_cli), [`blemesh_simple`](btble/blemesh_simple), [`btble_autopts`](btble/btble_autopts), [`btble_cli`](btble/btble_cli), [`btblecontroller_test`](btble/btblecontroller_test), [`btble_host_tl`](btble/btble_host_tl), [`btble_nimble`](btble/btble_nimble), [`btble_pts`](btble/btble_pts), [`btble_vela`](btble/btble_vela), [`central`](btble/central), [`nearby`](btble/nearby), [`peripheral`](btble/peripheral), [`remote_control`](btble/remote_control), [`yls_bl616_passthrough`](btble/yls_bl616_passthrough) |
+| [`btble`](btble) | [`a2dp_player`](btble/a2dp_player), [`adv`](btble/adv), [`bl616cl_rom_test`](btble/bl616cl_rom_test), [`bl702_demo_ble_peripheral`](btble/bl702_demo_ble_peripheral), [`blemesh_cli`](btble/blemesh_cli), [`blemesh_simple`](btble/blemesh_simple), [`btble_autopts`](btble/btble_autopts), [`btble_cli`](btble/btble_cli), [`btblecontroller_test`](btble/btblecontroller_test), [`btble_host_tl`](btble/btble_host_tl), [`btble_nimble`](btble/btble_nimble), [`btble_pts`](btble/btble_pts), [`central`](btble/central), [`nearby`](btble/nearby), [`peripheral`](btble/peripheral), [`remote_control`](btble/remote_control), [`yls_bl616_passthrough`](btble/yls_bl616_passthrough) |
 | [`cherryusb`](cherryusb) | [`cherryusb_cli`](cherryusb/cherryusb_cli) |
 | [`coex`](coex) | [`wifi_a2dpsource`](coex/wifi_a2dpsource), [`wifi_bz_coexm`](coex/wifi_bz_coexm) |
 | [`coremark_v1.01`](coremark_v1.01) | [`coremark_v1.01`](coremark_v1.01) |
 | [`crash`](crash) | [`crash`](crash) |
 | [`dhrystone`](dhrystone) | [`dhrystone`](dhrystone) |
-| [`display`](display) | [`lvgl_v8`](display/lvgl_v8), [`lvgl_v9`](display/lvgl_v9), [`lvgl_v9_with_osd`](display/lvgl_v9_with_osd) |
+| [`display`](display) | [`lvgl_v8`](display/lvgl_v8), [`lvgl_v9`](display/lvgl_v9), [`lvgl_v9_dual`](display/lvgl_v9_dual), [`lvgl_v9_with_osd`](display/lvgl_v9_with_osd) |
 | [`dsp`](dsp) | [`dsp`](dsp) |
 | [`easyflash`](easyflash) | [`easyflash`](easyflash) |
 | [`fatfs`](fatfs) | [`fatfs`](fatfs) |

@@ -73,8 +73,10 @@ Link 是 BL616CL 的以太网扩展板，提供 RMII PHY、microSD 卡座、外�
 | 四线 SD 卡 | 启用 `CONFIG_BSP_SDH_SD=y`，初始化卡之前调用 `board_sdh_gpio_init()`。使用 FatFs 时再启用 `CONFIG_FATFS=y` 和 `CONFIG_FATFS_SDH_SDCARD=y`，挂载前调用 `fatfs_sdh_driver_register()`。 |
 | SPI NOR | 调用 `board_spi0_gpio_init()`，将 SPI0 配置为主机，再使用与实装 Flash 匹配的 SPI NOR 驱动。 |
 | UART1 | 调用 `board_uartx_gpio_init()`，按应用所需的波特率和帧格式配置 `uart1`。 |
+| SDIO 排针 | 使用 J14 前调用 `board_sdio_gpio_init()`。 |
+| USB 引脚 | 使用 `BOARD_USB_VIA_GPIO` 的应用在启动 USB 前调用 `board_usb_gpio_init()`。 |
 
-纯有线应用若未通过 SYSINIT 初始化 TCP/IP，在 `CONFIG_COMPAT_V2=y` 时可先调用 `tcpip_init(NULL, NULL)`，再启动 `lwip_emac_start()`。`tcpip_init()` 是已弃用的兼容接口。
+纯有线应用可启用 `CONFIG_LWIP_STANDALONE_INIT=y`，由 SYSINIT 在应用入口前启动 TCP/IP。[lwip_emac 示例](../../../examples/peripherals/emac/lwip_emac/README_zh.md)默认启用了该选项。
 
 ## 引脚与外设复用
 

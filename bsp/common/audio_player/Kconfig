@@ -1,49 +1,9 @@
-menu "Audio player hardware and diagnostics"
+menu "Legacy audio player"
     depends on BSP_AUDIO_PLAYER
 
-config I2S_DSP_MODE
-    bool "Use I2S DSP/TDM mode"
-    default y if AUDIO_CODEC_JY6316_ENABLE
-    default n
-    help
-      Use DSP/TDM framing for external codecs such as JY6316.
-
-config WAVE_PLAYER_I2S_TX_SLOTS
-    int "I2S DSP TX slots (0 selects automatically)"
-    depends on I2S_DSP_MODE
-    range 0 6
-    default 4 if AUDIO_CODEC_JY6316_ENABLE
+config WAVE_PLAYER_CODEC_REG_CLI
+    int "Wave player codec CLI"
     default 0
-    help
-      Automatic selection uses active channels and the detected codec's
-      frame requirements. JY6316 needs four bus slots even during
-      playback-only operation; explicit values other than four are rejected
-      when that codec is detected.
-      Supported values are 0 (automatic), 1, 2, 3, 4 and 6. A value of 5
-      is rejected by the player. DSP mode disables FIFO LR merge.
-      Bus slots are independent of playback channels and capture role masks.
-      Boards may override the default in their Kconfig.defconfig.
-
-config WAVE_PLAYER_DEFAULT_SPEAKER_VOLUME
-    int "Default speaker volume"
-    range 0 100
-    default 50
-    help
-      Initial speaker volume in percent. Applications may change it using the
-      device API. A volume of zero does not change the speaker mute state.
-
-config WAVE_PLAYER_REC_DEFAULT_MIC_GAIN_DB
-    int "Default microphone analog gain (dB)"
-    range -12 60
-    default 39
-    help
-      Initial microphone gain in physical dB, quantized to the codec's native
-      steps and bounded by its range. Applications may choose another supported
-      gain using the device API. This setting does not apply software gain.
-
-config WAVE_PLAYER_DIAG
-    bool "Enable audio player diagnostics"
-    default n
 
 config WAVE_PLAYER_TEST_WAVE
     bool "Include built-in WAV playback samples"

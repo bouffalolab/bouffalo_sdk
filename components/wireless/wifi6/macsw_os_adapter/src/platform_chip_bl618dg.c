@@ -11,9 +11,6 @@
 #define DBG_TAG "COEX_RF"
 #include "log.h"
 
-/* Default RF bring-up implemented by the platform adapter. */
-extern int platform_rf_param_init(void);
-
 #if defined(CONFIG_COEX)
 
 /* The SYSINIT WIRELESS record runs before main() and before any shell command
@@ -73,7 +70,7 @@ int platform_chip_rf_init(void)
     return platform_coex_rf_init();
 #else
     /* Plain RF bring-up: no coexistence board preparation is owned here. */
-    return platform_rf_param_init();
+    return 0;
 #endif
 }
 

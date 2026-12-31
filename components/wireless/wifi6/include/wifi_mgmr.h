@@ -40,12 +40,7 @@ struct wlan_netif {
     uint8_t mac[6];
 };
 
-typedef struct wifi_mgmr_sta_basic_info {
-    uint8_t  sta_idx;
-    uint8_t  is_used;
-    uint8_t  sta_mac[6];
-    uint16_t aid;
-} wifi_mgmr_sta_basic_info_t;
+typedef wifi_sta_basic_info_t wifi_mgmr_sta_basic_info_t;
 
 typedef struct wifi_mgmr_adhoc_info {
     uint8_t channel;

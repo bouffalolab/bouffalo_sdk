@@ -45,6 +45,9 @@
 #include "net_def.h"
 #include "macsw.h"
 
+/* Configured maximum bandwidth for the given band, used by FHOST clients. */
+enum mac_chan_bandwidth fhost_config_get_bw_max(enum mac_chan_band band);
+
 enum vif_ip_set_ret {
     VIF_SET_SUCCESS = 0,
     VIF_IDX_ERR = -1,

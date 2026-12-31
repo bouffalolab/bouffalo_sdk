@@ -48,8 +48,8 @@ typedef struct {
 
 /* LED_MATRIX_DMA led matrix dma configuration definition */
 
-/* BL616CL TIMER0 timing calculations. SPI timing uses the runtime peripheral clock. */
-#if defined(BL616CL)
+/* TIMER0 timing calculations. SPI timing uses the runtime peripheral clock. */
+#if defined(BL616CL) || defined(BL602P)
 #define LED_MATRIX_TIMER_CLOCK_HZ     40000000UL /* TIMER0 XTAL clock, clock_div = 0 */
 #define LED_MATRIX_TIMER_CLOCK_DIV    0U
 #define LED_MATRIX_DMA_WORDS_PER_STEP 2U /* GPIO LOW and HIGH, one request per 32-bit word */

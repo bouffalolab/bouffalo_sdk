@@ -1166,7 +1166,7 @@ struct wpa_supplicant {
 	unsigned int p2p_group_common_freqs_num;
 	u8 p2ps_join_addr[ETH_ALEN];
 
-	unsigned int p2p_go_max_oper_chwidth;
+	enum p2p_oper_chwidth p2p_go_max_oper_chwidth;
 	unsigned int p2p_go_vht_center_freq2;
 	int p2p_lo_started;
 #endif /* CONFIG_P2P */

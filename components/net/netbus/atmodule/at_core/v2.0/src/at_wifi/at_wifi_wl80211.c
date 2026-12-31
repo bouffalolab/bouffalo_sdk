@@ -29,6 +29,36 @@ extern int at_wifi_main_init(void);
 #include <lwip/tcpip.h>
 #include "lwip/dns.h"
 
+#ifdef CONFIG_LPAPP
+#include "at_main.h"
+#include "at_core.h"
+
+int at_wifi_mgmr_sta_twt_status_get(at_wifi_twt_flow_t flows[AT_WIFI_TWT_MAX_FLOWS])
+{
+    return -1;
+}
+
+int at_wifi_mgmr_sta_twt_teardown(uint8_t neg_type, bool all_twt, uint8_t flow_id)
+{
+    return -1;
+}
+
+int at_wifi_mgmr_coex_duty_set(uint8_t active_ms)
+{
+    return AT_RESULT_WITH_SUB_CODE(AT_SUB_UNSUPPORT_CMD);
+}
+
+int at_wifi_mgmr_coex_status_get(at_wifi_coex_status_t *status)
+{
+    return AT_RESULT_WITH_SUB_CODE(AT_SUB_UNSUPPORT_CMD);
+}
+
+int at_wifi_mgmr_coex_ps_set(bool enable)
+{
+    return AT_RESULT_WITH_SUB_CODE(AT_SUB_UNSUPPORT_CMD);
+}
+#endif
+
 extern struct netif vif2netif[WL80211_VIF_MAX];
 
 bool at_wifi_modem_sleep_listen_interval_supported(void)
@@ -125,6 +155,18 @@ int at_wifi_start(void)
     return 0;
 }
 
+void at_wifi_mgmr_ap_config_prepare(wifi_ap_info *info)
+{
+    if (info->ecn != AT_WIFI_ENC_OPEN) {
+        info->ecn = AT_WIFI_ENC_WPA2_PSK;
+    }
+}
+
+uint16_t at_wifi_mgmr_ap_inactive_time_max(void)
+{
+    return 0;
+}
+
 int at_wifi_mgmr_ap_bandwidth_max(uint8_t band)
 {
     return band == AT_WIFI_BAND_2G4 ? AT_WIFI_BW_20 : 0;
@@ -186,6 +228,11 @@ int at_wifi_mgmr_state_get(void)
 
 #ifdef CONFIG_ATMODULE_WIFI_STA
 extern void _wifi_mgmr_sta_link_down(void);
+
+bool at_wifi_mgmr_sta_authmode_supported(uint8_t authmode)
+{
+    return authmode == AT_WIFI_AUTH_AUTO;
+}
 
 int at_wifi_mgmr_sta_connect(const wifi_sta_info *info, const char *key, uint8_t use_dhcp, int timeout_ms)
 {
@@ -339,9 +386,10 @@ int at_wifi_mgmr_ap_sta_delete(int sta_idx)
     return 0;
 }
 
-bool at_wifi_mgmr_ap_channel_valid(uint8_t channel)
+bool at_wifi_mgmr_ap_params_supported(uint8_t channel, uint8_t ecn, uint8_t ssid_hidden)
 {
-    return wl80211_channel_check(channel) >= 0;
+    return ssid_hidden <= 1 && (ecn == AT_WIFI_ENC_OPEN || ecn == AT_WIFI_ENC_WPA2_PSK) &&
+           wl80211_channel_check(channel) >= 0;
 }
 
 int at_wifi_mgmr_ap_channel_get(uint8_t *channel)

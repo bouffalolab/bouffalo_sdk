@@ -10,6 +10,7 @@
 | BL702L/BL704L     |        |
 | BL616             | ADC    |
 | BL616CL           | ADC_V2 |
+| BL602P            | ADC_V2 |
 | BL618DG           | ADC_V3 |
 
 ## Compile
@@ -44,6 +45,12 @@ make CHIP=bl616 BOARD=bl616dk
 make CHIP=bl616cl BOARD=bl616cldk
 ```
 
+- BL602P
+
+```
+make CHIP=bl602p BOARD=bl602pdk
+```
+
 - BL618DG
 
 ```
@@ -52,7 +59,7 @@ make CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap
 
 ## Notes
 
-- `adckey` keeps one common source file and selects the ADC driver internally by chip: `BL616CL -> ADC_V2`, `BL618DG -> ADC_V3`, others default to `ADC`.
+- `adckey` keeps one common source file and selects the ADC driver internally by chip: `BL616CL/BL602P -> ADC_V2`, `BL618DG -> ADC_V3`, others default to `ADC`.
 - One `adckey` instance owns one ADC peripheral and can manage multiple items. Each item can be `ADCKEY_ITEM_TYPE_KEY` or `ADCKEY_ITEM_TYPE_ADC`.
 - When multiple items are configured on external ADC channels, `adckey` uses ADC scan mode internally. If an `ADC_V2` or `ADC_V3` item uses an internal channel such as VBAT, the component falls back to single-channel polling because regular scan mode does not support internal channels there.
 - Key items use `target_mv[]` for threshold judgment. By default idle voltage is treated as `3200mV`, so `target_mv[]` must be configured from large to small. If `CONFIG_ADCKEY_DEFAULT_LOW` is enabled, idle voltage is treated as `0mV`, and `target_mv[]` must be configured from small to large.

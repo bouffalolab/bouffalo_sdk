@@ -3,7 +3,7 @@
 ## 组件入口
 
 - FatFs、LittleFS 和 ROMFS：`components/fs/`；示例 `examples/fatfs/`、`examples/littlefs/`。
-- SPI NAND 与 Dhara FTL：`components/spi_nand/`；FatFs 适配见 `components/fs/fatfs/port/fatfs_spi_nand.c`，示例及板级连接见 `examples/peripherals/spi/spi_nand/README.md`。运行前检查格式化或测试文件覆盖的影响。
+- SPI NAND and Dhara FTL: `components/fs/cherryflash/`; the FatFs adapter is `components/fs/fatfs/port/fatfs_spi_nand.c`. Raw device operations and wiring are documented in `examples/peripherals/spi/spi_nand/README.md`; standalone SD or NAND file operations are in `examples/fatfs/README.md`. The raw example defaults to read-only probing.
 - 分区和 MTD：见 [10-memory-management.md](10-memory-management.md)。
 
 ## LittleFS 和 KV
@@ -16,7 +16,7 @@
 
 ## FatFs 和 ROMFS
 
-`CONFIG_FATFS` 及 SD、USB、SPI NAND 后端按工程配置选择。默认 FatFs 卷名中 `0:` 是 RAM 卷，SD 示例先初始化板级 SDH、注册驱动，再挂载 `/sd`；工程可通过 `fatfs_conf_user.h` 覆盖默认卷、长文件名和线程安全等设置。检查每次调用的 `FRESULT`、读写的实际字节数以及 `f_close` 结果。`examples/fatfs` 在 `FR_NO_FILESYSTEM` 时执行 `f_mkfs`，还以 `FA_CREATE_ALWAYS` 覆盖测试文件；SPI NAND 示例也会覆盖其测试文件。运行前确认数据影响。
+`CONFIG_FATFS` selects FatFs, with SD, USB and SPI NAND backends enabled per application. The default volume `0:` is RAM; SD uses `/sd` with 512-byte sectors, while NAND uses `/flash` with native-page sectors. Applications may provide a complete `fatfs_conf_user.h` for volume names, long filenames and locking. Check every `FRESULT`, transferred byte count and close result. `examples/fatfs` selects one medium and runs its existing format/write/read test. SD is formatted on `FR_NO_FILESYSTEM`; `FATFS_EXAMPLE_NAND_FORMAT` explicitly permits formatting only an empty NAND map that returns `FR_NO_FILESYSTEM`. The selected medium's `test_file.txt` is replaced. The raw SPI NAND example performs only identification and reading unless its destructive block test is enabled.
 
 ROMFS 的接口为 `romfs_mount(uint32_t addr)`，实现把 Flash 地址转为 XIP 并校验 magic；挂载点和读取 API 见 `components/fs/romfs/bflb_romfs.h`。镜像生成与分区放置要结合工程的 `CONFIG_POST_BUILDS_GENERATE_ROMFS`、注册分区和实际烧录布局核对，不要把普通路径名当成该 API 的地址参数。
 

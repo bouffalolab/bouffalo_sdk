@@ -1041,7 +1041,8 @@ int ATTR_TCM_SECTION bflb_flash_secreg_region_foreach(bflb_flash_otp_config_t *o
 *
 * @retval int               0:Success, -1:Failed
 *****************************************************************************/
-int ATTR_TCM_SECTION bflb_flash_secreg_get_lockbits(bflb_flash_otp_config_t *otp_cfg, uint8_t *lockbits)
+int ATTR_TCM_SECTION __attribute__((noinline)) bflb_flash_secreg_get_lockbits(bflb_flash_otp_config_t *otp_cfg,
+                                                                              uint8_t *lockbits)
 {
 #ifdef romapi_bflb_flash_secreg_get_lockbits
     return romapi_bflb_flash_secreg_get_lockbits(otp_cfg, lockbits);
@@ -1081,7 +1082,8 @@ int ATTR_TCM_SECTION bflb_flash_secreg_get_lockbits(bflb_flash_otp_config_t *otp
 *
 * @retval int               0:Success, -1:Failed
 *****************************************************************************/
-int ATTR_TCM_SECTION bflb_flash_secreg_set_lockbits(bflb_flash_otp_config_t *otp_cfg, uint8_t lockbits)
+int ATTR_TCM_SECTION __attribute__((noinline)) bflb_flash_secreg_set_lockbits(bflb_flash_otp_config_t *otp_cfg,
+                                                                              uint8_t lockbits)
 {
 #ifdef romapi_bflb_flash_secreg_set_lockbits
     return romapi_bflb_flash_secreg_set_lockbits(otp_cfg, lockbits);
@@ -1134,7 +1136,8 @@ int ATTR_TCM_SECTION bflb_flash_secreg_set_lockbits(bflb_flash_otp_config_t *otp
 *
 * @retval int               0:Not locked, 1:OTP locked, negative value:ERROR
 *****************************************************************************/
-int ATTR_TCM_SECTION bflb_flash_secreg_get_locked(bflb_flash_otp_config_t *otp_cfg, uint8_t index)
+int ATTR_TCM_SECTION __attribute__((noinline)) bflb_flash_secreg_get_locked(bflb_flash_otp_config_t *otp_cfg,
+                                                                            uint8_t index)
 {
 #ifdef romapi_bflb_flash_secreg_get_locked
     return romapi_bflb_flash_secreg_get_locked(otp_cfg, index);
@@ -1176,7 +1179,8 @@ int ATTR_TCM_SECTION bflb_flash_secreg_get_locked(bflb_flash_otp_config_t *otp_c
 *
 * @retval int               0:Success
 *****************************************************************************/
-int ATTR_TCM_SECTION bflb_flash_secreg_set_locked(bflb_flash_otp_config_t *otp_cfg, uint8_t index)
+int ATTR_TCM_SECTION __attribute__((noinline)) bflb_flash_secreg_set_locked(bflb_flash_otp_config_t *otp_cfg,
+                                                                            uint8_t index)
 {
 #ifdef romapi_bflb_flash_secreg_set_locked
     return romapi_bflb_flash_secreg_set_locked(otp_cfg, index);
@@ -1226,7 +1230,9 @@ int ATTR_TCM_SECTION bflb_flash_secreg_set_locked(bflb_flash_otp_config_t *otp_c
 *
 * @retval int               0:Success
 *****************************************************************************/
-int ATTR_TCM_SECTION bflb_flash_secreg_get_info_by_idx(bflb_flash_otp_config_t *otp_cfg, uint8_t index, bflb_flash_secreg_region_info_t *info)
+int ATTR_TCM_SECTION __attribute__((noinline)) bflb_flash_secreg_get_info_by_idx(bflb_flash_otp_config_t *otp_cfg,
+                                                                                 uint8_t index,
+                                                                                 bflb_flash_secreg_region_info_t *info)
 {
 #ifdef romapi_bflb_flash_secreg_get_info_by_idx
     return romapi_bflb_flash_secreg_get_info_by_idx(otp_cfg, index, info);
@@ -1312,7 +1318,9 @@ int ATTR_TCM_SECTION bflb_flash_secreg_valid_by_idx(bflb_flash_otp_config_t *otp
 *
 * @retval int               0:Success
 *****************************************************************************/
-int ATTR_TCM_SECTION bflb_flash_secreg_read_by_idx(bflb_flash_otp_config_t *otp_cfg, uint8_t index, uint32_t offset, void *data, uint32_t len)
+int ATTR_TCM_SECTION __attribute__((noinline)) bflb_flash_secreg_read_by_idx(bflb_flash_otp_config_t *otp_cfg,
+                                                                             uint8_t index, uint32_t offset, void *data,
+                                                                             uint32_t len)
 {
 #ifdef romapi_bflb_flash_secreg_read_by_idx
     return romapi_bflb_flash_secreg_read_by_idx(otp_cfg, index, offset, data, len);
@@ -1363,7 +1371,9 @@ int ATTR_TCM_SECTION bflb_flash_secreg_read_by_idx(bflb_flash_otp_config_t *otp_
 *
 * @retval int               0:Success
 *****************************************************************************/
-int ATTR_TCM_SECTION bflb_flash_secreg_write_by_idx(bflb_flash_otp_config_t *otp_cfg, uint8_t index, uint32_t offset, const void *data, uint32_t len)
+int ATTR_TCM_SECTION __attribute__((noinline)) bflb_flash_secreg_write_by_idx(bflb_flash_otp_config_t *otp_cfg,
+                                                                              uint8_t index, uint32_t offset,
+                                                                              const void *data, uint32_t len)
 {
 #ifdef romapi_bflb_flash_secreg_write_by_idx
     return romapi_bflb_flash_secreg_write_by_idx(otp_cfg, index, offset, data, len);
@@ -1411,7 +1421,8 @@ int ATTR_TCM_SECTION bflb_flash_secreg_write_by_idx(bflb_flash_otp_config_t *otp
 *
 * @retval int               0:Success
 *****************************************************************************/
-int ATTR_TCM_SECTION bflb_flash_secreg_erase_by_idx(bflb_flash_otp_config_t *otp_cfg, uint8_t index)
+int ATTR_TCM_SECTION __attribute__((noinline)) bflb_flash_secreg_erase_by_idx(bflb_flash_otp_config_t *otp_cfg,
+                                                                              uint8_t index)
 {
 #ifdef romapi_bflb_flash_secreg_erase_by_idx
     return romapi_bflb_flash_secreg_erase_by_idx(otp_cfg, index);
@@ -1520,7 +1531,8 @@ int ATTR_TCM_SECTION bflb_flash_secreg_valid(bflb_flash_otp_config_t *otp_cfg, u
 *
 * @retval int               0:Success
 *****************************************************************************/
-int ATTR_TCM_SECTION bflb_flash_secreg_read(bflb_flash_otp_config_t *otp_cfg, uint32_t addr, void *data, uint32_t len)
+int ATTR_TCM_SECTION __attribute__((noinline)) bflb_flash_secreg_read(bflb_flash_otp_config_t *otp_cfg, uint32_t addr,
+                                                                      void *data, uint32_t len)
 {
 #ifdef romapi_bflb_flash_secreg_read
     return romapi_bflb_flash_secreg_read(otp_cfg, addr, data, len);
@@ -1585,7 +1597,8 @@ int ATTR_TCM_SECTION bflb_flash_secreg_read(bflb_flash_otp_config_t *otp_cfg, ui
 *
 * @retval int               0:Success
 *****************************************************************************/
-int ATTR_TCM_SECTION bflb_flash_secreg_write(bflb_flash_otp_config_t *otp_cfg, uint32_t addr, const void *data, uint32_t len)
+int ATTR_TCM_SECTION __attribute__((noinline)) bflb_flash_secreg_write(bflb_flash_otp_config_t *otp_cfg, uint32_t addr,
+                                                                       const void *data, uint32_t len)
 {
 #ifdef romapi_bflb_flash_secreg_write
     return romapi_bflb_flash_secreg_write(otp_cfg, addr, data, len);
@@ -1649,7 +1662,8 @@ int ATTR_TCM_SECTION bflb_flash_secreg_write(bflb_flash_otp_config_t *otp_cfg, u
 *
 * @retval int               0:Success
 *****************************************************************************/
-int ATTR_TCM_SECTION bflb_flash_secreg_erase(bflb_flash_otp_config_t *otp_cfg, uint32_t addr, uint32_t len)
+int ATTR_TCM_SECTION __attribute__((noinline)) bflb_flash_secreg_erase(bflb_flash_otp_config_t *otp_cfg, uint32_t addr,
+                                                                       uint32_t len)
 {
 #ifdef romapi_bflb_flash_secreg_erase
     return romapi_bflb_flash_secreg_erase(otp_cfg, addr, len);

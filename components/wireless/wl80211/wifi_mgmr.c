@@ -96,6 +96,7 @@ static struct wifi_mgmr_ap_netif_cfg wifi_mgmr_ap_netif_cfg;
 
 extern void _wifi_mgmr_sta_link_up(int use_dhcp);
 extern void _wifi_mgmr_sta_link_down(void);
+extern void _wifi_mgmr_ap_link_down(void);
 extern void _wifi_mgmr_ip_got_dump(void);
 extern void _wifi_mgmr_ap_start_dhcpd(bool use_ipcfg, bool use_dhcpd, int start, int limit, uint32_t ap_ipaddr,
                                       uint32_t ap_mask);
@@ -277,6 +278,8 @@ static void start_dhcpd_tsk(void)
 static void stop_dhcpd_tsk(void)
 {
     wifi_mgmr_ap_netif_stop();
+
+    _wifi_mgmr_ap_link_down();
 }
 #endif
 
@@ -894,7 +897,7 @@ static void wifi_mgmr_sta_scanlist_format(struct wl80211_scan_result_item *resul
     auth_cipher_convert(result, &auth, &cipher);
 
     item->mode = result->mode;
-    item->timestamp_lastseen = 0;
+    item->timestamp_lastseen = rtos_now(0);
     if (result->ssid) {
         item->ssid_len = strlen(result->ssid);
         memcpy(item->ssid, result->ssid, strlen(result->ssid));

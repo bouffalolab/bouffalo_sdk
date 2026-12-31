@@ -72,6 +72,7 @@ def audit_compile_time_api(common, header, controls_header):
 
 tests = Path(__file__).resolve().parent
 player = tests.parent
+pcm_dir = player.parent / 'audio_pcm'
 codec = player.parent / 'audio_codec'
 subprocess.run([sys.executable, str(tests / 'test_kconfig.py')], check=True)
 flags = ['-std=c11', '-g', '-O1', '-Wall', '-Wextra', '-Werror',
@@ -80,18 +81,21 @@ if sys.platform.startswith('linux'):
     flags += ['-fno-pie', '-no-pie']
 with tempfile.TemporaryDirectory(prefix='bsp-audio-tests-') as directory:
     common = [os.environ.get('CC', 'cc'), *flags, '-I' + str(tests / 'stubs'),
-              '-I' + str(player), '-I' + str(codec), '-I' + directory]
-    source = (player / 'wave_player.c').read_text()
-    pcm_source = (player / 'audio_pcm.c').read_text()
-    pcm_boundary = (player / 'wave_player_pcm.h').read_text()
-    control_source = (player / 'audio_controls.c').read_text()
+              '-I' + str(player), '-I' + str(pcm_dir), '-I' + str(codec), '-I' + directory]
+    source = '\n'.join((pcm_dir / name).read_text() for name in (
+        'audio_pcm_playback.c', 'audio_pcm_capture.c', 'audio_pcm_engine.c'))
+    source += '\n' + (player / 'wave_player.c').read_text()
+    source += '\n' + (pcm_dir / 'audio_pcm_transport.c').read_text().replace('bsp_audio_engine.', 'g_audio.')
+    pcm_source = (pcm_dir / 'audio_pcm.c').read_text()
+    pcm_boundary = (pcm_dir / 'audio_pcm_engine.h').read_text()
+    control_source = (pcm_dir / 'audio_controls.c').read_text()
     assert 'struct audio_pcm_session {' in pcm_source and 'struct audio_pcm_session {' not in source
     assert 'g_pcm' not in source and 'g_audio' not in pcm_source
     assert not re.search(r'\bwave_player_pcm_(?:init|open|close)\s*\(', source + pcm_source + pcm_boundary)
     assert not re.search(r'%[-+ #0]*[0-9]*(?:\.[0-9]+)?[fFeEgGaA]', control_source), \
         'Audio controls must work without printf floating-point support'
     ownership_audit = audit_compile_time_api(
-        common, (player / 'wave_player.h').read_text(), (player / 'audio_controls.h').read_text())
+        common, (player / 'wave_player.h').read_text(), (pcm_dir / 'audio_controls.h').read_text())
     exports = dict((alias, command) for command, alias in re.findall(
         r'SHELL_CMD_EXPORT_ALIAS\(\s*(\w+)\s*,\s*(\w+)\s*,', source + '\n' + control_source))
     expected_controls = {'speaker_vol': 'cmd_speaker_vol',
@@ -100,7 +104,7 @@ with tempfile.TemporaryDirectory(prefix='bsp-audio-tests-') as directory:
                          'audio_channel': 'cmd_audio_channel'}
     assert all(exports.get(alias) == command for alias, command in expected_controls.items())
     assert not set(('audio_vol', 'audio_mute', 'rec_vol', 'rec_pga', 'mic_gain')) & exports.keys()
-    public_header = (player / 'wave_player.h').read_text() + (player / 'audio_pcm.h').read_text()
+    public_header = (player / 'wave_player.h').read_text() + (pcm_dir / 'audio_pcm.h').read_text()
     for prefix in ('wave_player', 'audio_pcm'):
         for operation in ('set', 'get'):
             for old_role in ('volume', 'mute', 'record_volume', 'record_pga', 'record_mute'):
@@ -130,7 +134,7 @@ with tempfile.TemporaryDirectory(prefix='bsp-audio-tests-') as directory:
         '#define SHELL_CMD_EXPORT_ALIAS(function, alias, description) '
         'static int function(int, char **) __attribute__((unused))\n')
     controls_build = ['-DCONFIG_WAVE_PLAYER_REC_DEFAULT_MIC_GAIN_DB=6',
-                      '-ffunction-sections', '-fdata-sections', str(player / 'audio_controls.c'),
+                      '-ffunction-sections', '-fdata-sections', str(pcm_dir / 'audio_controls.c'),
                       '-Wl,--gc-sections']
     public_controls = {'wave_player_set_mic_channel_volume', 'wave_player_set_mic_volume',
                        'wave_player_set_mic_channel_gain_db', 'wave_player_set_mic_gain_db',
@@ -215,7 +219,7 @@ with tempfile.TemporaryDirectory(prefix='bsp-audio-tests-') as directory:
             subprocess.run([*common, *input_mode, str(tests / 'test_builtin_board_clock.c'),
                             '-o', str(output)], check=True)
             run_sanitized(output, timeout=10)
-    start = source.index('static void audio_cap_proc(')
+    start = source.index('void audio_cap_proc(')
     end = source.index('\n#endif', source.index('\n}\n', start))
     capture = source[start:end]
     start = source.index('static int wave_player_rec_set_callback_internal(')
@@ -233,7 +237,7 @@ with tempfile.TemporaryDirectory(prefix='bsp-audio-tests-') as directory:
                         f'-DCONFIG_WAVE_PLAYER_REC_DMA_BLOCKS={blocks}',
                         str(tests / 'test_capture.c'), '-o', str(output)], check=True)
         run_sanitized(output, timeout=10)
-    start = source.index('static void pcm_fill_pcm_block(')
+    start = source.index('void pcm_fill_pcm_block(')
     end = source.index('\n}\n', start) + 3
     (Path(directory) / 'wave_player_pcm_fill_under_test.h').write_text(source[start:end])
     for dsp in (0, 1):
@@ -258,23 +262,29 @@ with tempfile.TemporaryDirectory(prefix='bsp-audio-tests-') as directory:
     (Path(directory) / 'dma_mgr.h').write_text(
         (player.parents[2] / 'components/utils/dma_mgr/include/dma_mgr.h').read_text().replace(
             '#include "bflb_dma.h"', '#include <stdint.h>\nstruct bflb_device_s;'))
-    transport_helpers = ''.join(function_source(source, name) + '\n' for name in (
-        'audio_sample_rate_is_44k1_family', 'audio_sample_rate_share_pll_family',
+    transport_helpers = '#if WAVE_PLAYER_ENABLE_REC\n' + ''.join(function_source(source, name) + '\n' for name in (
+        'audio_sample_rate_is_44k1_family', 'audio_sample_rate_share_pll_family')) + '#endif\n'
+    transport_helpers += ''.join(function_source(source, name) + '\n' for name in (
         'wave_player_default_playback_channels', 'wave_player_default_capture_channels',
         'wave_player_i2s_tx_slot_word_bytes'))
     (Path(directory) / 'wave_player_transport_helpers_under_test.h').write_text(transport_helpers)
-    tx_reload = function_source(source, 'wave_player_reload_tx_ring')
+    tx_chain = source[source.index('static unsigned tx_queue_index('):
+                      source.index('int wave_player_config_internal(', source.index('static unsigned tx_queue_index('))]
     (Path(directory) / 'wave_player_transport_config_under_test.h').write_text(
-        tx_reload + '\n' + function_source(source, 'wave_player_config_internal'))
-    for pcm in (0, 1):
+        tx_chain + function_source(source, 'wave_player_config_internal') +
+        '\n#if defined(CONFIG_BSP_AUDIO_PCM)\n' + function_source(source, 'audio_io_resume') +
+        '\n' + function_source(source, 'audio_pcm_engine_resume_tx') + '\n#endif\n')
+    for pcm, rec in ((0, 1), (1, 1), (1, 0)):
         for reset in (True, False):
             name = 'transport_config' if reset else 'transport_config_no_reset'
-            output = Path(directory) / (name if not pcm else name + '_pcm')
+            output = Path(directory) / (name + ('_pcm' if pcm else '') + ('_rec_off' if not rec else ''))
             reset_option = [] if reset else ['-DTEST_NO_I2S_RESET=1']
             pcm_option = ['-DCONFIG_BSP_AUDIO_PCM=1'] if pcm else []
-            subprocess.run([*common, *reset_option, *pcm_option, '-DCONFIG_WAVE_PLAYER_ENABLE_REC=1',
+            rec_option = ['-DCONFIG_WAVE_PLAYER_ENABLE_REC=1', '-DCONFIG_WAVE_PLAYER_REC_CHANNELS=3'] if rec else []
+            subprocess.run([*common, *reset_option, *pcm_option, *rec_option,
+                            '-DCONFIG_BSP_AUDIO_CODEC_BL_ENABLE=1',
                             '-DCONFIG_I2S_DSP_MODE=1',
-                            '-DCONFIG_WAVE_PLAYER_OUT_CHANNELS=1', '-DCONFIG_WAVE_PLAYER_REC_CHANNELS=3',
+                            f'-DCONFIG_WAVE_PLAYER_OUT_CHANNELS={1 if rec else 2}',
                             str(tests / 'test_transport_config.c'), '-o', str(output)], check=True)
             run_sanitized(output, timeout=10)
     for dsp, slots in ((0, 0), (1, 0), (1, 1), (1, 2), (1, 3), (1, 4), (1, 6)):
@@ -290,7 +300,9 @@ with tempfile.TemporaryDirectory(prefix='bsp-audio-tests-') as directory:
     assert invalid_slots.returncode != 0 and 'must be 0, 1, 2, 3, 4 or 6' in invalid_slots.stderr
     validator = '#if WAVE_PLAYER_ENABLE_REC\n' + function_source(source, 'wave_player_capture_layout_valid') + '\n#endif\n'
     (Path(directory) / 'wave_player_init_under_test.h').write_text(
-        validator + function_source(source, 'wave_player_init'))
+        function_source(source, 'audio_channel_count_clamp') +
+        function_source(source, 'wave_player_default_capture_channels') +
+        validator + function_source(source, 'audio_pcm_engine_init') + function_source(source, 'wave_player_init'))
     start = source.index('#if WAVE_PLAYER_ENABLE_RESAMPLE\n    bool use_resample =')
     end = source.index('\n    if (!audio_pcm_player_wait_reference())', start)
     (Path(directory) / 'wave_player_scratch_under_test.h').write_text(source[start:end])
@@ -299,6 +311,12 @@ with tempfile.TemporaryDirectory(prefix='bsp-audio-tests-') as directory:
         subprocess.run([*common, '-DCONFIG_WAVE_PLAYER_ENABLE_REC=' + str(recording),
                         str(tests / 'test_wave_player_init.c'), '-o', str(output)], check=True)
         run_sanitized(output, timeout=10)
+
+    output = Path(directory) / 'orion_codec_init'
+    subprocess.run([*common, '-DCONFIG_WAVE_PLAYER_ENABLE_REC=1', '-DCONFIG_I2S_DSP_MODE=1',
+                    '-DCONFIG_AUDIO_CODEC_JY6416_ENABLE=1', '-DCONFIG_WAVE_PLAYER_REC_CHANNELS=6',
+                    str(tests / 'test_wave_player_init.c'), '-o', str(output)], check=True)
+    run_sanitized(output, timeout=10)
 
     (Path(directory) / 'wave_player_restart_under_test.h').write_text(
         function_source(source, 'wave_player_start') + '\n')
@@ -342,15 +360,18 @@ with tempfile.TemporaryDirectory(prefix='bsp-audio-tests-') as directory:
                         str(tests / 'test_legacy_controls.c'), *controls_build, '-lm', '-o', str(output)], check=True)
         run_sanitized(output, timeout=10)
 
-    engine = tx_reload + '\n' + function_source(source, 'wave_player_stop_timeout_internal') + '\n'
-    for name in ('wave_player_pcm_engine_snapshot', 'wave_player_pcm_engine_get_caps',
-                 'wave_player_pcm_engine_attach', 'wave_player_pcm_engine_detach',
-                 'wave_player_pcm_engine_capture_enable', 'wave_player_pcm_engine_configure',
-                 'wave_player_pcm_engine_start_playback', 'wave_player_pcm_engine_resume_tx',
-                 'wave_player_pcm_engine_stop', 'wave_player_pcm_engine_stop_io',
-                 'wave_player_pcm_engine_write', 'wave_player_pcm_engine_flush', 'wave_player_pcm_engine_trim'):
+    begin = source.index('audio_codec_dev_t *audio_pcm_engine_codec(')
+    engine = source[begin:source.index('\n}\n', begin) + 3]
+    engine += function_source(source, 'audio_pcm_stop_task') + '\n'
+    for name in ('audio_pcm_engine_snapshot', 'audio_pcm_engine_get_caps',
+                 'audio_pcm_engine_attach', 'audio_pcm_engine_detach',
+                 'audio_pcm_engine_capture_enable', 'audio_pcm_engine_configure',
+                 'audio_pcm_engine_start_playback', 'audio_pcm_engine_resume_tx',
+                 'audio_pcm_engine_stop', 'audio_pcm_engine_stop_io',
+                 'audio_pcm_engine_write', 'audio_pcm_engine_begin_drain', 'audio_pcm_engine_drain_status',
+                 'audio_pcm_engine_flush', 'audio_pcm_engine_trim'):
         engine += function_source(source, name) + '\n'
-    (Path(directory) / 'wave_player_pcm_engine_under_test.h').write_text(engine)
+    (Path(directory) / 'audio_pcm_engine_under_test.h').write_text(engine)
     for legacy_ring in (0, 1):
         output = Path(directory) / ('audio_pcm_sessions_' + str(legacy_ring))
         subprocess.run([*common, '-pthread', '-DCONFIG_BSP_AUDIO_PCM=1',
@@ -374,7 +395,7 @@ with tempfile.TemporaryDirectory(prefix='bsp-audio-tests-') as directory:
     run_sanitized(output, timeout=10)
     output = Path(directory) / 'mp3_lifecycle'
     subprocess.run([*common, '-pthread',
-                    '-I' + str(player.parents[2] / 'components/multimedia/pvmp3dec/include'),
+                    '-I' + str(player.parents[2] / 'components/multimedia/codecs/pvmp3dec/include'),
                     str(tests / 'test_mp3_lifecycle.c'), '-o', str(output)], check=True)
     run_sanitized(output, timeout=15)
     output = Path(directory) / 'es8388_input'
@@ -399,21 +420,13 @@ with tempfile.TemporaryDirectory(prefix='bsp-audio-tests-') as directory:
                         '-Wl,--gc-sections', '-o', str(output)], check=True)
         run_sanitized(output, timeout=10)
 
-    start = source.index('static void wave_player_task(')
-    end = source.index('\n#if WAVE_PLAYER_ENABLE_REC', source.index('\ncleanup:', start))
-    # Use the production enabled/disabled macro as well as the production loop.
-    # Otherwise a mock macro can hide the exact diagnostic-reset regression.
-    counters = [line for line in source.splitlines()
-                if line.startswith('#define WAVE_PLAYER_DIAG_GET_TX_ISR()')]
-    assert len(counters) == 2
-    for enabled in (0, 1):
-        (Path(directory) / 'wave_player_loop_under_test.h').write_text(
-            counters[0 if enabled else 1] + '\n' + source[start:end])
-        for pcm in (0, 1):
-            output = Path(directory) / f'playback_dma_{enabled}_{pcm}'
-            pcm_option = ['-DCONFIG_BSP_AUDIO_PCM=1'] if pcm else []
-            subprocess.run([*common, *pcm_option, str(tests / 'test_playback_dma.c'), '-o', str(output)], check=True)
-            run_sanitized(output, timeout=10)
+    loop = function_source(source, 'audio_pcm_playback_task')
+    (Path(directory) / 'wave_player_loop_under_test.h').write_text(loop)
+    for pcm in (0, 1):
+        output = Path(directory) / f'playback_dma_{pcm}'
+        pcm_option = ['-DCONFIG_BSP_AUDIO_PCM=1'] if pcm else []
+        subprocess.run([*common, *pcm_option, str(tests / 'test_playback_dma.c'), '-o', str(output)], check=True)
+        run_sanitized(output, timeout=10)
 
 result = {'status': 'passed', 'positive_sanitizer_executables': len(executables),
           'executables': executables, 'expected_sanitizer_failures': 1,

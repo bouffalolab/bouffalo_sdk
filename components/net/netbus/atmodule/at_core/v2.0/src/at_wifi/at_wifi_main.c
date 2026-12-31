@@ -1314,7 +1314,7 @@ int at_wifi_config_set(uint16_t ap_inactive_time, uint16_t sta_inactive_time, ui
     uint8_t previous_listen = at_wifi_config->sta_info.listen_interval;
     int restart_ap = ap_inactive_time && ap_inactive_time != previous_ap && g_wifi_ap_is_start;
 
-    if (ap_inactive_time && !AT_WIFI_AP_INACTIVE_TIME_MAX) {
+    if (ap_inactive_time && !at_wifi_mgmr_ap_inactive_time_max()) {
         return -1;
     }
     if (!ap_inactive_time && !sta_inactive_time && !listen_interval) {
@@ -1359,8 +1359,7 @@ restore:
 #ifdef CONFIG_ATMODULE_WIFI_AP
 int at_wifi_ap_config_check(uint8_t channel, uint8_t ecn, uint8_t max_conn, uint8_t ssid_hidden)
 {
-    if (!(AT_WIFI_AP_AUTHMODE_MASK & (1U << ecn)) || max_conn > AT_WIFI_MAX_STA_NUM ||
-        ssid_hidden > AT_WIFI_AP_SSID_HIDDEN_MAX || !at_wifi_mgmr_ap_channel_valid(channel)) {
+    if (max_conn > AT_WIFI_MAX_STA_NUM || !at_wifi_mgmr_ap_params_supported(channel, ecn, ssid_hidden)) {
         return -1;
     }
     return 0;

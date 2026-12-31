@@ -2,10 +2,12 @@
 #include <FreeRTOS.h>
 #include <task.h>
 
-#if defined (BL616)
+#if defined(BL616) && defined (CONFIG_LMAC154)
 #include <rfparam_adapter.h>
+#endif
+#if defined (BL616)
 #include "bl616.h"
-#elif defined (BL618DG)
+#elif defined(BL618DG) && defined (CONFIG_LMAC154)
 #include <rfparam_adapter.h>
 #include "bl618dg_glb.h"
 #elif defined (BL702L)
@@ -15,14 +17,13 @@
 #endif
 
 #include <bl_sys.h>
+#include <bflb_mtimer.h>
 
 #include <bflb_mtd.h>
+#if defined(CONFIG_LMAC154)
 #include <lmac154.h>
-#if defined (BL616) || defined (BL702L)
-#include <lmac154_fpt.h>
 #endif
-#include <zb_timer.h>
-#if CONFIG_LMAC154_DBG
+#if defined(CONFIG_LMAC154_DBG) && CONFIG_LMAC154_DBG
 #include <lmac154_dbg.h>
 #include <shell.h>
 #endif
@@ -37,7 +38,7 @@
 
 static struct bflb_device_s *uart0;
 
-#if CONFIG_SHELL
+#ifdef CONFIG_SHELL
 extern void shell_init_with_task(struct bflb_device_s *shell);
 #endif
 
@@ -49,7 +50,8 @@ static void ot_stateChangedCallback(otChangedFlags aFlags, void *aContext)
         otDeviceRole role = otThreadGetDeviceRole(otrGetInstance());
         const otNetifAddress *unicastAddrs = otIp6GetUnicastAddresses(otrGetInstance());
 
-        APP_PRINT ("state_role_changed %ld %s, partition id %d\r\n", zb_timer_get_current_time(),
+        APP_PRINT ("state_role_changed %llu %s, partition id %d\r\n",
+                (unsigned long long)(bflb_mtimer_get_time_us() / 1000ULL),
                 otThreadDeviceRoleToString(role), otThreadGetPartitionId(otrGetInstance()));
 
         for (const otNetifAddress *addr = unicastAddrs; addr; addr = addr->mNext) {
@@ -62,7 +64,8 @@ static void ot_stateChangedCallback(otChangedFlags aFlags, void *aContext)
         otDeviceRole role = otThreadGetDeviceRole(otrGetInstance());
         const otNetifAddress *unicastAddrs = otIp6GetUnicastAddresses(otrGetInstance());
 
-        APP_PRINT ("state_address_changed %ld %s, partition id %d\r\n", zb_timer_get_current_time(),
+        APP_PRINT ("state_address_changed %llu %s, partition id %d\r\n",
+                (unsigned long long)(bflb_mtimer_get_time_us() / 1000ULL),
                 otThreadDeviceRoleToString(role), otThreadGetPartitionId(otrGetInstance()));
 
         for (const otNetifAddress *addr = unicastAddrs; addr; addr = addr->mNext) {
@@ -72,44 +75,16 @@ static void ot_stateChangedCallback(otChangedFlags aFlags, void *aContext)
     }
 
     if (OT_CHANGED_THREAD_PARTITION_ID & aFlags) {
-        APP_PRINT ("st_part %ld %s, partition id %d\r\n", zb_timer_get_current_time(),
-                otThreadDeviceRoleToString(otThreadGetDeviceRole(otrGetInstance())), otThreadGetPartitionId(otrGetInstance()));
+        APP_PRINT ("st_part %llu %s, partition id %d\r\n",
+                  (unsigned long long)(bflb_mtimer_get_time_us() / 1000ULL),
+                  otThreadDeviceRoleToString(otThreadGetDeviceRole(otrGetInstance())),
+                  otThreadGetPartitionId(otrGetInstance()));
     }
-}
-
-static void lmac154_app_init(void)
-{
-    irq_callback lmac154_isr_callback;
-
-    lmac154_init();
-    lmac154_enableCoex();
-    lmac154_setStd2015Extra(true);
-    lmac154_setTxRetry(0);
-    lmac154_fptClear();
-    lmac154_setEnhAckWaitTime((LMAC154_AIFS + (6 + 39) * 2 + 20) << LMAC154_US_PER_SYMBOL_BITS);
-    lmac154_setRxStateWhenIdle(true);
-
-#if defined(BL702L)
-    lmac154_setTxRxTransTime(0xA0);
-#endif
-
-#if OPENTHREAD_FTD && (defined (BL616) || defined(BL702L))
-    lmac154_setFramePendingMode(LMAC154_FPT_ANY);
-#endif
-
-    zb_timer_cfg(bflb_mtimer_get_time_us() >> LMAC154_US_PER_SYMBOL_BITS);
-    lmac154_disableRx();
-
-    lmac154_isr_callback = (irq_callback)lmac154_getInterruptCallback();
-    bflb_irq_attach(M154_INT_IRQn, lmac154_isr_callback, NULL);
-    bflb_irq_enable(M154_INT_IRQn);
 }
 
 static void prvInitTask(void *pvParameters)
 {
-    lmac154_app_init();
-
-#if CONFIG_LMAC154_DBG
+#if defined(CONFIG_LMAC154_DBG) && CONFIG_LMAC154_DBG
     lmac154_dbg_trace_init();
 #endif
 
@@ -137,15 +112,17 @@ void otrInitUser(otInstance * instance)
     otSetStateChangedCallback(otrGetInstance(), ot_stateChangedCallback, NULL);
 }
 
+#if defined(CONFIG_FREERTOS_TICK_HOOK)
 void vApplicationTickHook( void )
 {
-#ifdef BL616
+#if defined(BL616) && defined(CONFIG_LMAC154)
     lmac154_monitor(10000);
 #endif
-#if CONFIG_LMAC154_DBG
+#if defined(CONFIG_LMAC154_DBG) && CONFIG_LMAC154_DBG
     lmac154_dbg_output();
 #endif
 }
+#endif
 
 int main(void)
 {
@@ -154,7 +131,7 @@ int main(void)
 #endif
 
     uart0 = bflb_device_get_by_name("uart0");
-#if CONFIG_SHELL
+#ifdef CONFIG_SHELL
     shell_init_with_task(uart0);
 #else
     ot_uart_init(uart0);
@@ -166,7 +143,6 @@ int main(void)
     return 0;
 }
 
-#if CONFIG_LMAC154_DBG
+#if defined(CONFIG_LMAC154_DBG) && CONFIG_LMAC154_DBG
 SHELL_CMD_EXPORT_ALIAS(lmac154_dbg_cli, m154, m154 diagnostic cli.);
 #endif
-

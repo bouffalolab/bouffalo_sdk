@@ -2,7 +2,7 @@
 
 ## LMAC154
 
-`components/wireless/lmac154/lmac154/include/lmac154.h` 提供 802.15.4 低层接口，`CONFIG_LMAC154` 控制组件。当前源码 CMake 有 BL702、BL702L、BL616、BL618DG 分支，BL616CL 分支明确不支持；是否适用于某个板还需结合实际 PHY、栈和构建配置。CMake 优先查预编译库，否则使用构建目录中的 LMAC 产物。
+`components/wireless/lmac154/lmac154/include/lmac154.h` 提供 802.15.4 低层接口，`CONFIG_LMAC154` 控制组件。当前源码 CMake 有 BL702、BL702L、BL616、BL618DG 分支，BL616CL 分支明确不支持，因此 BL616CL 不支持 Zigbee 和 Thread；是否适用于某个板还需结合实际 PHY、栈和构建配置。CMake 优先查预编译库，否则使用构建目录中的 LMAC 产物。
 
 接口分 legacy 和双栈路径：前者以 `lmac154_getInterruptHandler()`、`lmac154_triggerTx()` 和全局事件回调工作；后者用 `lmac154_getInterruptCallback()`、参数化 TX 和 `lmac154_registerEventCallback()` 注册接收回调。后者只有 `LMAC154_STACK_1/2` 两个槽，重复注册会覆盖该槽；当前 OpenThread 使用槽 1，Zigbee 的相关实现使用槽 2。头文件注释称注册函数返回中断处理器，实际签名返回 `bool`，IRQ 处理器需另取。回调涉及中断上下文，应遵循对应接口的上下文要求和数据生命周期。示例见 `examples/lmac154/`。
 

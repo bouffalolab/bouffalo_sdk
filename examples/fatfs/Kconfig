@@ -2,3 +2,12 @@ mainmenu "SDK Configuration"
 
 source "$BL_SDK_BASE/Kconfig"
 
+
+if FATFS_SPI_NAND
+config FATFS_EXAMPLE_NAND_FORMAT
+    bool "Format an empty NAND map with no filesystem"
+    default n
+    help
+      Explicit opt-in. Format only when mounting returns FR_NO_FILESYSTEM
+      and the Dhara map is empty. Existing nonempty maps are not formatted.
+endif

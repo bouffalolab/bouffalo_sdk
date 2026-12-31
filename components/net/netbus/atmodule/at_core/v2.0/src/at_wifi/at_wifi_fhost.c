@@ -35,6 +35,92 @@
 #include "antenna_al.h"
 #endif
 #include "at_main.h"
+#ifdef CONFIG_LPAPP
+#include "at_core.h"
+#include "wifi_mgmr_coex.h"
+
+int at_wifi_mgmr_sta_twt_status_get(at_wifi_twt_flow_t flows[AT_WIFI_TWT_MAX_FLOWS])
+{
+    struct twt_status_info status[AT_WIFI_TWT_MAX_FLOWS];
+    uint8_t count = 0;
+
+    if (wifi_mgmr_sta_twt_statusget(status, &count) != 0) {
+        /* Keep reporting an unavailable session as inactive. */
+        return 0;
+    }
+
+    int num_flows = count < AT_WIFI_TWT_MAX_FLOWS ? count : AT_WIFI_TWT_MAX_FLOWS;
+    for (int i = 0; i < num_flows; i++) {
+        flows[i] = (at_wifi_twt_flow_t){
+            .flow_id = status[i].flow_id,
+            .flow_type = status[i].flow_type,
+            .wake_int_exp = status[i].wake_int_exp,
+            .min_twt_wake_dur = status[i].min_twt_wake_dur,
+            .wake_int_mantissa = status[i].wake_int_mantissa,
+        };
+    }
+    return num_flows;
+}
+
+int at_wifi_mgmr_sta_twt_teardown(uint8_t neg_type, bool all_twt, uint8_t flow_id)
+{
+    twt_teardown_params_struct_t params = {
+        .neg_type = neg_type,
+        .all_twt = all_twt,
+        .id = flow_id,
+    };
+
+    return wifi_mgmr_sta_twt_teardown(&params);
+}
+
+static int at_coex_result(int result)
+{
+    switch (result) {
+        case WIFI_MGMR_COEX_OK:
+            return AT_RESULT_CODE_OK;
+        case WIFI_MGMR_COEX_ERR_INVALID_ARGUMENT:
+            return AT_RESULT_WITH_SUB_CODE(AT_SUB_PARA_VALUE_INVALID);
+        case WIFI_MGMR_COEX_ERR_NOT_SUPPORTED:
+            return AT_RESULT_WITH_SUB_CODE(AT_SUB_UNSUPPORT_CMD);
+        case WIFI_MGMR_COEX_ERR_NOT_READY:
+            return AT_RESULT_WITH_SUB_CODE(AT_SUB_NOT_INIT);
+        case WIFI_MGMR_COEX_ERR_BUSY:
+            return AT_RESULT_WITH_SUB_CODE(AT_SUB_NOT_ALLOWED);
+        default:
+            return AT_RESULT_WITH_SUB_CODE(AT_SUB_CMD_EXEC_FAIL);
+    }
+}
+
+int at_wifi_mgmr_coex_duty_set(uint8_t active_ms)
+{
+    return at_coex_result(wifi_mgmr_coex_duty_set(active_ms));
+}
+
+int at_wifi_mgmr_coex_status_get(at_wifi_coex_status_t *status)
+{
+    struct wifi_mgmr_coex_status wifi_status;
+    int ret = wifi_mgmr_coex_status_get(&wifi_status);
+
+    if (ret != WIFI_MGMR_COEX_OK) {
+        return at_coex_result(ret);
+    }
+
+    *status = (at_wifi_coex_status_t){
+        .hardware_configured = wifi_status.hardware_configured,
+        .active = wifi_status.active,
+        .ps_pta_running = wifi_status.ps_pta_running,
+        .effective_runtime = wifi_status.effective_runtime,
+        .band = wifi_status.band,
+        .duty_active_ms = wifi_status.duty_active_ms,
+    };
+    return AT_RESULT_CODE_OK;
+}
+
+int at_wifi_mgmr_coex_ps_set(bool enable)
+{
+    return at_coex_result(enable ? wifi_mgmr_coex_start() : wifi_mgmr_coex_stop());
+}
+#endif
 
 /* External function declarations */
 extern int at_module_init(void);
@@ -178,6 +264,20 @@ int at_wifi_start(void)
     return at_wifi_main_init();
 }
 
+void at_wifi_mgmr_ap_config_prepare(wifi_ap_info *info)
+{
+    (void)info;
+}
+
+uint16_t at_wifi_mgmr_ap_inactive_time_max(void)
+{
+#ifdef CONFIG_ATMODULE_WIFI_AP
+    return 3600;
+#else
+    return 0;
+#endif
+}
+
 int at_wifi_mgmr_ap_bandwidth_max(uint8_t band)
 {
     int max_mhz;
@@ -250,6 +350,12 @@ int at_wifi_mgmr_state_get(void)
 }
 
 #ifdef CONFIG_ATMODULE_WIFI_STA
+bool at_wifi_mgmr_sta_authmode_supported(uint8_t authmode)
+{
+    return authmode == AT_WIFI_AUTH_AUTO || authmode == AT_WIFI_AUTH_WPA_PSK || authmode == AT_WIFI_AUTH_WPA2_PSK ||
+           authmode == AT_WIFI_AUTH_WPA3_PSK;
+}
+
 int at_wifi_mgmr_sta_connect(const wifi_sta_info *info, const char *key, uint8_t use_dhcp, int timeout_ms)
 {
     wifi_mgmr_sta_connect_params_t config = { 0 };
@@ -661,9 +767,11 @@ int at_wifi_mgmr_ap_sta_delete(int sta_idx)
     return wifi_mgmr_ap_sta_delete(sta_idx);
 }
 
-bool at_wifi_mgmr_ap_channel_valid(uint8_t channel)
+bool at_wifi_mgmr_ap_params_supported(uint8_t channel, uint8_t ecn, uint8_t ssid_hidden)
 {
-    return wifi_mgmr_channel_valid_check(channel) == 0;
+    return (ecn == AT_WIFI_ENC_OPEN || ecn == AT_WIFI_ENC_WPA_PSK || ecn == AT_WIFI_ENC_WPA2_PSK ||
+            ecn == AT_WIFI_ENC_WPA_WPA2_PSK || ecn == AT_WIFI_ENC_WPA3_PSK || ecn == AT_WIFI_ENC_WPA2_WPA3_PSK) &&
+           ssid_hidden <= 1 && wifi_mgmr_channel_valid_check(channel) == 0;
 }
 
 int at_wifi_mgmr_ap_channel_get(uint8_t *channel)
@@ -719,7 +827,7 @@ int at_wifi_mgmr_sniffer_enable(at_wifi_mgmr_sniffer_item_t *sniffer_item)
     wifi_mgmr_sniffer_item_t item = {
         .itf = sniffer_item->itf,
         .type = 0,
-        .prim20_freq = phy_channel_to_freq(0, sniffer_item->channel),
+        .prim20_freq = wifi_mgmr_channel_to_freq(WIFI_MGMR_BAND_2G4, sniffer_item->channel),
         .center1_freq = sniffer_item->center1_freq,
         .center2_freq = sniffer_item->center2_freq,
         .cb = _sniffer_cb,

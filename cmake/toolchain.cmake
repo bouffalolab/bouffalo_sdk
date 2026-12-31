@@ -35,6 +35,24 @@ add_compile_definitions(BFLB_USE_PICOLIBC=1
                         __PICOLIBC_ERRNO_FUNCTION=__errno)
 message(STATUS "Use Picolibc TLS errno")
 
+# The pinned toolchain's picolibc.h undefines __ASSERT_VERBOSE, which makes
+# assert() report only "Assertion Failed" without file/line information.
+# Pre-include a wrapper that re-enables the verbose assert implementation.
+get_filename_component(BFLB_ASSERT_VERBOSE_HEADER
+    "${CMAKE_CURRENT_LIST_DIR}/../components/libc/picolibc/assert_verbose.h" ABSOLUTE)
+if(NOT DEFINED CONFIG_ASSERT_VERBOSE)
+    # Standalone component builds do not load autoconfig.cmake; keep the
+    # Kconfig default (disabled) when the caller did not pass the option.
+    set(CONFIG_ASSERT_VERBOSE n)
+endif()
+if(CONFIG_ASSERT_VERBOSE)
+    add_compile_options(-imacros ${BFLB_ASSERT_VERBOSE_HEADER})
+    if(TARGET app)
+        # The SDK package creates app before including this file.
+        target_compile_options(app PRIVATE -imacros ${BFLB_ASSERT_VERBOSE_HEADER})
+    endif()
+endif()
+
 # The SDK is built with a fixed GCC 14.3 toolchain. Deprecated-API diagnostics
 # stay visible without letting CONFIG_STRICT turn them into errors; every other
 # diagnostic is a hard error in strict builds.
@@ -49,9 +67,6 @@ if("${CHIP}" STREQUAL "bl618dg")
     if("${CPU_ID}" STREQUAL "lp")
         set(BFLB_RISCV_ARCH_FLAGS -march=rv32emc_zicsr_zifencei -mabi=ilp32e)
         set(BFLB_RISCV_ARCH_FLAGS_NOFPU ${BFLB_RISCV_ARCH_FLAGS})
-    elseif("${CPU_MODEL}" STREQUAL "a0")
-        set(BFLB_RISCV_ARCH_FLAGS -march=rv32imafc_zicsr_zifencei -mabi=ilp32f)
-        set(BFLB_RISCV_ARCH_FLAGS_NOFPU -march=rv32imac_zicsr_zifencei -mabi=ilp32)
     else()
         set(BFLB_RISCV_ARCH_FLAGS -march=rv32imafdc_zicsr_zifencei -mabi=ilp32d)
         set(BFLB_RISCV_ARCH_FLAGS_NOFPU -march=rv32imac_zicsr_zifencei -mabi=ilp32)

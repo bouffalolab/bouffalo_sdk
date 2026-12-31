@@ -101,7 +101,7 @@ void PSram_Ctrl_Init(PSRAM_ID_Type PSRAM_ID, PSRAM_Ctrl_Cfg_Type *psramCtrlCfg)
     uint32_t tmpVal = 0;
 
     CHECK_PARAM(IS_PSRAM_ID_TYPE(PSRAM_ID));
-    CHECK_PARAM(IS_PSRAM_CTRL_CFG_TYPE(psramCtrlCfg));
+    CHECK_PARAM(NULL != psramCtrlCfg);
 
     //PSRAM initial sequence
     arch_delay_us(150);
@@ -248,7 +248,7 @@ BL_Err_Type PSram_Ctrl_Winbond_Write_Reg(PSRAM_ID_Type PSRAM_ID, PSRAM_Ctrl_Winb
     PSRAM_Ctrl_Size_Type psramDensity;
     uint32_t time_out = 0;
 
-    CHECK_PARAM(IS_PSRAM_WINBON_CFG_TYPE(reg_cfg));
+    CHECK_PARAM(NULL != reg_cfg);
     CHECK_PARAM(IS_PSRAM_CTRL_WINBOND_CFG_REG_TYPE(reg_addr));
     CHECK_PARAM(IS_PSRAM_ID_TYPE(PSRAM_ID));
 
@@ -376,7 +376,7 @@ BL_Err_Type PSram_Ctrl_ApMem_Write_Reg(PSRAM_ID_Type PSRAM_ID, PSRAM_Ctrl_ApMem_
     uint32_t psram_base = PSRAM_CTRL_BASE + (0x1000 * PSRAM_ID);
     uint32_t time_out = 0;
 
-    CHECK_PARAM(IS_PSRAM_WINBON_CFG_TYPE(reg_cfg));
+    CHECK_PARAM(NULL != reg_cfg);
     CHECK_PARAM(IS_PSRAM_CTRL_APMEM_CFG_REG_TYPE(reg_addr));
     CHECK_PARAM(IS_PSRAM_ID_TYPE(PSRAM_ID));
 

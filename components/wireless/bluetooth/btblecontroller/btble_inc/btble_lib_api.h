@@ -212,6 +212,10 @@ typedef struct {
     uint8_t  instant_done;
     uint16_t instant;
     uint16_t pending_chmap[3];
+    /* APP uses the public config equivalent of controller-private LP_FW_INFO. */
+    uint8_t chmap_accept;
+    uint16_t last_sync_evt_cnt; /* Event of the last valid RX anchor. */
+    uint32_t anchor_ts; /* Base time of the last valid RX anchor. */
 } btble_controller_lp_fw_con_info_t;
 
 /* What the LPFW did with a BTBLE_ST_CONN hand-off (activity con_wake_cause). */
@@ -317,12 +321,26 @@ typedef struct {
     /* Last anchor with a sync, half-slots / half-us. */
     uint32_t con_last_sync_ts;
     int16_t  con_last_sync_bit_off;
+    /* Event counter of the last event that established the anchor. */
+    uint16_t last_sync_evt_cnt;
     /* Last anchor with a CRC-correct packet. */
     uint32_t con_last_crc_ok_ts;
     /* CSA#1: channel index of the last event. */
     uint16_t con_last_cs_ch_idx;
     /* BLE EM byte address of the LPFW's current RX descriptor. */
     uint32_t con_rx_desc_addr;
+    /* A CHANNEL_MAP_IND consumed by LPFW, distinct from an APP-owned update. */
+    uint8_t con_chmap_received;
+    uint8_t con_chmap_applied;
+    bool con_rx_synced; /* LPFW established the anchor of this event. */
+    uint16_t con_chmap_instant;
+    uint16_t con_chmap[3];
+    uint8_t con_chmap_pending;
+    uint16_t con_chmap_current[3]; /* last map actually applied in LPFW */
+    /* Set when RXSTAT_CRC_ERR or RXSTAT_LEN_ERR is received before anchor setup. */
+    bool con_rx_first_err;
+    bool con_rx_no_latency;
+    uint32_t con_anchor_ts; /* Base time corresponding to last_sync_evt_cnt. */
 } btble_controller_lp_fw_activity_t;
 
 /**

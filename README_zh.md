@@ -40,11 +40,11 @@ Bouffalo SDK 用同一套源码为博流智能所有芯片构建固件。它由�
 | 芯片 | `CHIP` | `BOARD` | 无线协议 |
 |---|---|---|---|
 | BL602 | `bl602` | `bl602dk` | Wi-Fi 4、BLE、Matter |
-| BL702 | `bl702` | `bl702dk` | Zigbee、Thread、Matter |
-| BL702L / BL704L | `bl702l` | `bl702ldk` | Zigbee、Thread、Matter |
-| BL616C | `bl616` | `bl616dk` | Wi-Fi 6、BT、BLE、Zigbee、Thread、Matter |
-| BL616CL | `bl616cl` | `bl616cldk` | Wi-Fi 6、BT、BLE、Zigbee、Thread、Matter |
-| BL618M / BL618DG | `bl618dg` | `bl618dgdk` | Wi-Fi 6、BT、BLE、Zigbee、Thread、Matter（未测试） |
+| BL702 | `bl702` | `bl702dk` | BLE、Thread、Matter |
+| BL702L / BL704L | `bl702l` | `bl702ldk` | BLE、Thread、Matter |
+| BL616C / BL618M | `bl616` | `bl616dk` | Wi-Fi 6、BT、BLE、Zigbee、Thread、Matter |
+| BL616CL | `bl616cl` | `bl616cldk` | Wi-Fi 6、BLE、Matter |
+| BL618DG | `bl618dg` | `bl618dgdk` | Wi-Fi 6、BT、BLE、Zigbee、Thread、Matter |
 
 `CHIP` 和 `BOARD` 的取值与以往版本相同。BL618M/BL618DG 是多核芯片，用 `CPU_ID=ap`（默认）或 `CPU_ID=np` 选择要编译的核。
 
@@ -55,15 +55,15 @@ Bouffalo SDK 用同一套源码为博流智能所有芯片构建固件。它由�
 
 ✅ 已支持 · ⚠️ 已支持但未测试 · ❌ 未支持 · — 芯片没有该功能
 
-| 协议 | BL602 | BL702/BL702L/BL704L | BL616C/CL | BL618M/BL618DG |
-|---|:---:|:---:|:---:|:---:|
-| Wi-Fi 4 | ✅ | — | — | — |
-| Wi-Fi 6 | — | — | ✅ | ✅ |
-| BT | — | — | ✅ | ✅ |
-| BLE | ✅ | ❌ | ✅ | ✅ |
-| Zigbee | — | ✅ | ✅ | ✅ |
-| Thread | — | ✅ | ✅ | ✅ |
-| Matter | ✅ | ✅ | ✅ | ⚠️ |
+| 协议 | BL602 | BL702/BL702L/BL704L | BL616C | BL616CL | BL618M/BL618DG |
+|---|:---:|:---:|:---:|:---:|:---:|
+| Wi-Fi 4 | ✅ | — | — | — | — |
+| Wi-Fi 6 | — | — | ✅ | ✅ | ✅ |
+| BT | — | — | ✅ | — | ✅ |
+| BLE | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Zigbee | — | ❌ | ✅ | — | ✅ |
+| Thread | — | ✅ | ✅ | — | ✅ |
+| Matter | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 </details>
 

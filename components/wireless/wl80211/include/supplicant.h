@@ -219,6 +219,7 @@ struct wpa_funcs {
     void (*wpa_sta_config)(wifi_connect_parm_t *bssid);
     void (*wpa_sta_connect)(wifi_connect_parm_t *bssid);
     void (*wpa_sta_disconnected_cb)(uint8_t reason_code);
+    void (*wpa_sta_connect_failed)(uint16_t status_code, uint16_t reason_code);
     int (*wpa_sta_rx_eapol)(uint8_t *src_addr, uint8_t *buf, uint32_t len);
     void *(*wpa_ap_init)(wifi_ap_parm_t *parm);
     bool (*wpa_ap_deinit)(void *data);
@@ -296,11 +297,12 @@ typedef enum wps_status {
     WPS_STATUS_MAX,
 } wps_status_t;
 
+typedef void bl_wifi_timer_func_t(void *arg);
+
 typedef struct bl_wifi_timer {
     struct timeout_s e;
+    bl_wifi_timer_func_t *callback;
 } bl_wifi_timer_t;
-
-typedef void bl_wifi_timer_func_t(void *arg);
 
 void bl_wifi_timer_start(bl_wifi_timer_t *ptimer, uint32_t time_ms);
 void bl_wifi_timer_stop(bl_wifi_timer_t *ptimer);

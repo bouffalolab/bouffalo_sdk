@@ -1,4 +1,18 @@
 # Changes
+## 2026-12-29
+1. [BR/EDR CLI] Add AAC and SBC A2DP Source test tones. Use a2dp_source_codec auto to prefer AAC with SBC fallback, or a2dp_source_codec sbc to select SBC for the next stream configuration.
+2. [BR/EDR CLI] Print the negotiated codec and endpoint configuration for A2DP Sink.
+
+## 2026-12-23
+1. [BR/EDR CLI] Suspend A2DP before starting a SCO audio test and allow repeated SCO sessions on the same ACL link. Use `hfp_sco_disconnect` to close SCO before resuming A2DP.
+
+## 2026-12-16
+1. [Host] Skip connections without ACL credits when polling transmit queues so other connections can continue sending.
+
+## 2026-12-15
+1. [GAP] Support selecting the local address type and filter policy for BLE scanning. Policies 2 and 3 also report directed advertisements when the target resolvable private address cannot be resolved.
+2. [BLE CLI] Accept optional address type and filter policy arguments after the statistics mode. The original command syntax still works.
+
 ## 2026-12-11
 1. [ble_tp_cli] Fix the characteristic value handle used to send and receive throughput test Notifications.
 

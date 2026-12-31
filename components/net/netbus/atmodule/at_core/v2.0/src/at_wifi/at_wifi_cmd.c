@@ -48,12 +48,7 @@ extern uint32_t rtos_now(bool isr);
 #include "at_config.h"
 #include "at_utils_crypto.h"
 
-#ifndef CONFIG_WL80211
-#include "rtos_al.h"
-#endif
-
 /* 函数声明 */
-extern int at_wifi_sta_ip4_addr_get(uint32_t *ip, uint32_t *mask, uint32_t *gw, uint32_t *dns);
 extern int at_config_delete(const char *key);
 
 #define AT_WIFI_CMD_PRINTF AT_CMD_PRINTF
@@ -120,6 +115,7 @@ static int get_mac_from_string(char *string, uint8_t mac[6])
     return -1;
 }
 
+#ifdef CONFIG_ATMODULE_FULL_FEAT
 static bool mac_is_valid(const uint8_t mac[6])
 {
     bool all_zero = true;
@@ -150,6 +146,7 @@ static bool mac_pair_is_valid(const uint8_t lhs[6], const uint8_t rhs[6])
     return memcmp(lhs, rhs, 6) != 0;
 #endif
 }
+#endif
 
 static int __attribute__((unused)) at_query_cmd_wifisp(int argc, const char **argv)
 {
@@ -222,6 +219,7 @@ static int at_setup_cmd_cwinit(int argc, const char **argv)
 }
 #endif
 
+#ifdef CONFIG_ATMODULE_WIFI_AP
 static int get_ip_from_string(char *string, uint32_t *ip)
 {
     uint32_t ipaddr;
@@ -234,6 +232,7 @@ static int get_ip_from_string(char *string, uint32_t *ip)
     *ip = ipaddr;
     return 0;
 }
+#endif
 
 static int get_ip_from_string_strict(const char *string, uint32_t *ip)
 {
@@ -468,7 +467,7 @@ static int at_setup_cmd_cwjap(int argc, const char **argv)
     if (authmode == 1) {
         authmode = AT_WIFI_AUTH_WPA_PSK;
     }
-    if (!(AT_WIFI_STA_AUTHMODE_MASK & (1U << authmode))) {
+    if (!at_wifi_mgmr_sta_authmode_supported(authmode)) {
         at_report_string("+CWJAP:4\r\n");
         return AT_RESULT_CODE_ERROR;
     }

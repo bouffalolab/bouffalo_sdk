@@ -37,7 +37,7 @@ To enable GPIO controls, set the corresponding `DISPLAY_DEFAULT_RESET_*`, `DISPL
 
 `defconfig` enables `BSP_DISPLAY`, `DISPLAY_DEFAULT`, GRAM, `DISPLAY_DEFAULT_IF_DBI_C4`, `DISPLAY_DEFAULT_MODULE_ILI9488_320X480`, `DISPLAY_DEFAULT_FORMAT_RGB888`, `TJPGDEC`, PSRAM and the 8×16 `simple_font` font.
 Pixels use `dma0_ch3` and 40 DMA descriptors; an empty `DISPLAY_DEFAULT_DMA` selects CPU transfers.
-On BL618DG, `RAM_FOR_AP_SIZE=0x48000` and `WRAM_FOR_AP_SIZE=0x28000` leave SRAM for either core; any accompanying firmware must use the same partition settings. The video/DSI backends are disabled.
+On BL618DG, the example runs on the AP core with the default memory layout. The video/DSI backends are disabled.
 
 Keep RGB888 and a hardware DBI interface when changing the panel. Select the matching module, interface and actual wiring; verify the panel supports the resulting 24-bit wire format and the 90° orientation.
 The image must fit both the rotated screen and the 76800-pixel output capacity. The decoder uses full resolution and does not scale oversized JPEGs.
@@ -57,6 +57,5 @@ Run in this example directory with the SDK toolchain configured:
 - BL616/BL618: `make CHIP=bl616 BOARD=bl616dk BUILD_DIR=build_bl616`
 - BL616CL: `make CHIP=bl616cl BOARD=bl616cldk BUILD_DIR=build_bl616cl`
 - BL618DG AP: `make CHIP=bl618dg BOARD=bl618dgdk CPU_ID=ap BUILD_DIR=build_ap`
-- BL618DG NP: `make CHIP=bl618dg BOARD=bl618dgdk CPU_ID=np BUILD_DIR=build_np`
 
 For flashing, retain the same chip, board, core and build-directory arguments and append `flash COMX=/dev/ttyUSB0`, replacing the serial port with the actual device.

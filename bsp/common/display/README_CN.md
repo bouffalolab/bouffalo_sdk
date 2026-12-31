@@ -372,7 +372,7 @@ BL618DG DPU 的并行 RGB 输出支持 PCLK 反转（默认下降采样沿，反
   见 [`scanout/bl618dg_dpu/README_CN.md`](scanout/bl618dg_dpu/README_CN.md)。ARGB8888 帧的像素 alpha 叠在下面各层上。
 - **对齐。**帧紧凑排列。地址要对齐到 cache line（BL618DG）或 4 字节（SIM v1），SIM v1 的整帧大小必须是 4 字节的倍数。
 - **RGB 引脚的板级函数。**板子要提供 `board_display_dpu_gpio_init()` / `board_display_dpu_gpio_deinit()`（4.3 节）；`bl618dgdk` 已提供这对函数。
-- **芯片和版本。**BL618DG 的 DSI Host 和 DPU 需要 B0 版本；A0 版本和低功耗核不支持，也不检查。
+- **芯片和版本。**BL618DG 的 DSI Host 和 DPU 需要 B0 版本，不支持低功耗核。
 
 ### 3.6 注意事项
 
@@ -534,7 +534,7 @@ default/                     默认屏：Kconfig 和实现（GRAM 屏和视频�
 - DSI 链路的像素时钟达到 60 MHz 及以上时，行缓冲计算会加 4 MHz。
 - 框架不能强制修改视频屏的色序和反色，它们由初始化序列决定；MIPI DSI 屏的默认屏可以用 `display_default_get_module()` 修改模组 RAM
   副本里的命令（3.2 节）。标准 RGB 屏没有命令口，不能使用 `display_default_get_module()`。
-- 不支持 BL618DG 的 A0 版本和它的低功耗核。BL618DG 开发板的背光常亮。
+- 不支持 BL618DG 的低功耗核。BL618DG 开发板的背光常亮。
 - scanout 没有硬件错误事件；运行中的故障由停止它的调用返回。
 
 其他：

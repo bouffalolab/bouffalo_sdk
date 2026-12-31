@@ -483,7 +483,10 @@ static void transport_usb_rx_task(void *arg)
             ctx->rx_pending_slot = NULL;
             transport_usb_rx_slot_release_cb(slot);
             if (ctx->configured) {
-                taskYIELD();
+                /* ECM altsetting 0 has no data endpoints (e.g. Windows
+                 * without an ECM driver). Block before retrying so lower
+                 * priority tasks, including MSC, can still run. */
+                vTaskDelay(pdMS_TO_TICKS(NH_USB_IDLE_POLL_MS));
             }
             continue;
         }
@@ -790,7 +793,7 @@ int nh_usb_backend_lowpower_resume(void)
 {
     nh_usb_ctx_t *ctx = &g_transport_usb_ctx;
 
-    if (!ctx->initialized) {
+    if (!ctx->initialized || ctx->active) {
         return NETHUB_OK;
     }
 

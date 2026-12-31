@@ -255,6 +255,35 @@ static void test_handshake(void)
     sctp_destroy_association(&sctp);
 }
 
+static void test_dcep_ack(void) {
+  static const struct {
+    char payload[4];
+    size_t length;
+    int accepted;
+  } cases[] = {
+      {{DATA_CHANNEL_ACK}, 1, 1},
+      {{DATA_CHANNEL_ACK, 0, 0, 0}, 4, 1},
+      {{DATA_CHANNEL_ACK, 0, 0, 1}, 4, 0},
+      {{DATA_CHANNEL_ACK, 0}, 2, 0},
+  };
+  for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    Sctp sctp = {.dtls_srtp = &transport, .connected = 1};
+    uint8_t raw[64] = {0};
+    char open[12] = {DATA_CHANNEL_OPEN};
+    sctp_add_stream_mapping(&sctp, "events", 3);
+    assert(sctp_outgoing_data(&sctp, open, sizeof(open), PPID_CONTROL, 3) == sizeof(open));
+    assert(sctp.dcep_retries[0] && !sctp.stream_table[0].open);
+    size_t len = append_data(raw, sizeof(SctpHeader), 10, 0, 3,
+                             cases[i].payload, cases[i].length);
+    SctpDataChunk* chunk = (SctpDataChunk*)(raw + sizeof(SctpHeader));
+    chunk->ppid = htonl(PPID_CONTROL);
+    deliver(&sctp, raw, len);
+    assert(sctp.stream_table[0].open == cases[i].accepted);
+    assert((sctp.dcep_retries[0] == NULL) == cases[i].accepted);
+    sctp_destroy_association(&sctp);
+  }
+}
+
 static void test_window_and_heartbeat(void)
 {
     Sctp sctp = {.dtls_srtp = &transport};
@@ -326,6 +355,7 @@ static void test_buffer(void)
 }
 int main(void)
 {
+    test_dcep_ack();
     test_sctp();
     test_handshake();
     test_window_and_heartbeat();

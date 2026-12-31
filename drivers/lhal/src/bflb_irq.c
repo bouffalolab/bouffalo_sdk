@@ -3,7 +3,7 @@
 #if defined(BL602) || defined(BL702) || defined(BL702L)
 #include <risc-v/e24/clic.h>
 #else
-#if !defined(BL618DG) || defined(CPU_MODEL_A0) || defined(CPU_LP)
+#if !defined(BL618DG) || defined(CPU_LP)
 #include <csi_core.h>
 #else
 #include <nmsis_core.h>
@@ -128,18 +128,13 @@ void bflb_irq_enable(int irq)
 #if defined(BL702) || defined(BL602) || defined(BL702L)
     putreg8(1, CLIC_HART0_BASE + CLIC_INTIE_OFFSET + irq);
 #else
-#if (0 ) && defined(CPU_D0)
-    if (csi_vic_get_prio(irq) == 0) {
-        csi_vic_set_prio(irq, 1);
-    }
-#endif
 #if (defined(BL618DG) && defined(CPU_LP))
     if (irq >= BL618DG_IRQ_LEVEL2_BASE) {
         csi_vic_enable_irq(BL618DG_IRQ_LEVEL2_BASE);
     } else {
         csi_vic_enable_irq(irq);
     }
-#elif (defined(BL618DG) && !defined(CPU_MODEL_A0))
+#elif (defined(BL618DG))
     bflb_rv_eclic_enable_irq(irq);
 #else
     csi_vic_enable_irq(irq);
@@ -162,7 +157,7 @@ void bflb_irq_disable(int irq)
     } else {
         csi_vic_disable_irq(irq);
     }
-#elif (defined(BL618DG) && !defined(CPU_MODEL_A0))
+#elif (defined(BL618DG))
     bflb_rv_eclic_disable_irq(irq);
 #else
     csi_vic_disable_irq(irq);
@@ -185,7 +180,7 @@ void bflb_irq_set_pending(int irq)
     } else {
         csi_vic_set_pending_irq(irq);
     }
-#elif (defined(BL618DG) && !defined(CPU_MODEL_A0))
+#elif (defined(BL618DG))
     bflb_rv_eclic_set_pending_irq(irq);
 #else
     csi_vic_set_pending_irq(irq);
@@ -208,7 +203,7 @@ void bflb_irq_clear_pending(int irq)
     } else {
         csi_vic_clear_pending_irq(irq);
     }
-#elif (defined(BL618DG) && !defined(CPU_MODEL_A0))
+#elif (defined(BL618DG))
     bflb_rv_eclic_clear_pending_irq(irq);
 #else
     csi_vic_clear_pending_irq(irq);
@@ -226,7 +221,7 @@ void bflb_irq_set_nlbits(uint8_t nlbits)
     uint8_t clicCfg = getreg8(CLIC_HART0_BASE + CLIC_CFG_OFFSET);
     putreg8((clicCfg & 0xe1) | ((nlbits & 0xf) << 1), CLIC_HART0_BASE + CLIC_CFG_OFFSET);
 #else
-#if (defined(BL618DG) && !defined(CPU_MODEL_A0) && !defined(CPU_LP))
+#if (defined(BL618DG) && !defined(CPU_LP))
     bflb_rv_eclic_set_nlbits(nlbits);
 #else
 #if !defined(CPU_D0)
@@ -256,7 +251,7 @@ void bflb_irq_set_priority(int irq, uint8_t preemptprio, uint8_t subprio)
     } else {
         csi_vic_set_prio(irq, preemptprio);
     }
-#elif (defined(BL618DG) && !defined(CPU_MODEL_A0))
+#elif (defined(BL618DG))
     bflb_rv_eclic_set_level_irq(irq, preemptprio);
     bflb_rv_eclic_set_priority_irq(irq, subprio);
 #else

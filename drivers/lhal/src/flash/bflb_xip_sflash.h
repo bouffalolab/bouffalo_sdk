@@ -86,6 +86,7 @@ int bflb_xip_sflash_get_uniqueid_need_lock(spi_flash_cfg_type *p_flash_cfg, uint
                                            uint8_t idlen, uint8_t group, uint8_t bank);
 int bflb_xip_sflash_clear_status_register_need_lock(spi_flash_cfg_type *p_Flash_Cfg,
                                                     uint8_t group, uint8_t bank);
+int bflb_xip_sflash_write_disable_need_lock(spi_flash_cfg_type *p_flash_cfg, uint8_t group, uint8_t bank);
 int bflb_xip_sflash_read_via_cache_need_lock(uint32_t addr, uint8_t *data, uint32_t len,
                                              uint8_t group, uint8_t bank);
 void bflb_xip_sflash_opt_enter(uint8_t *aes_enable);

@@ -295,7 +295,7 @@ static void audio_player_mp3_task(void *arg)
             }
 #endif
             wave_player_config((uint32_t)hz, tx_block_bytes, 0, (uint8_t)src_ch);
-            if (wave_player_start() != 0) {
+            if (wave_player_start_buffered() != 0) {
                 break;
             }
             playback_started = true;

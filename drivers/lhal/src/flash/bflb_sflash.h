@@ -184,6 +184,7 @@ int bflb_sflash_write_reg_with_cmd(spi_flash_cfg_type *flash_cfg, uint8_t write_
                                        uint8_t reg_len);
 int bflb_sflash_busy(spi_flash_cfg_type *flash_cfg);
 int bflb_sflash_write_enable(spi_flash_cfg_type *flash_cfg);
+int bflb_sflash_write_disable(spi_flash_cfg_type *flash_cfg);
 int bflb_sflash_qspi_enable(spi_flash_cfg_type *flash_cfg);
 int bflb_sflash_qspi_disable(spi_flash_cfg_type *flash_cfg);
 void bflb_sflash_volatile_reg_write_enable(spi_flash_cfg_type *flash_cfg);

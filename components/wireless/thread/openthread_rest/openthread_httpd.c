@@ -38,6 +38,7 @@
 #include <string.h> /* memset */
 #include <stdlib.h> /* malloc, free */
 #include <stdio.h>
+#include <stdint.h>
 
 #include "lwip/init.h"
 #include "lwip/apps/httpd.h"
@@ -1299,8 +1300,9 @@ err_t http_init_error_file(void *hs, http_resp_state_t resp_state)
  * @ingroup openthread_httpd_init
  * Initialize the httpd: set up a listening PCB and bind it to the defined port
  */
-void openthread_httpd_init(uint16_t port) 
+static void openthread_httpd_init_callback(void *arg)
 {
+  uint16_t port = (uint16_t)(uintptr_t)arg;
   struct altcp_pcb *pcb;
 
 #if HTTPD_USE_MEM_POOL
@@ -1313,6 +1315,14 @@ void openthread_httpd_init(uint16_t port)
   pcb = altcp_tcp_new_ip_type(IPADDR_TYPE_ANY);
   LWIP_ASSERT("openthread_httpd_init: tcp_new failed", pcb != NULL);
   httpd_init_pcb(pcb, port);
+}
+
+void openthread_httpd_init(uint16_t port)
+{
+  err_t err = tcpip_callback(openthread_httpd_init_callback, (void *)(uintptr_t)port);
+  if (err != ERR_OK) {
+    printf("Failed to schedule OpenThread HTTP server initialization: %d\r\n", err);
+  }
 }
 
 // #if HTTPD_ENABLE_HTTPS

@@ -30,7 +30,7 @@ config ATMODULE_BLUFI
 
 config ATMODULE_BT_CLASSIC
     bool "Classic Bluetooth AT commands"
-    depends on ATMODULE_V2_0 && BLUETOOTH_APP
+    depends on ATMODULE_V2_0 && BLUETOOTH_APP && CHIP != "bl616cl"
     select BT_BREDR
     default n
 

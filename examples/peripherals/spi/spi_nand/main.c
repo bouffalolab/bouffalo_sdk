@@ -4,194 +4,120 @@
 #include <stdio.h>
 #include <string.h>
 #include "board.h"
-#include "bflb_spi_nand_lhal.h"
-#include "fatfs_spi_nand.h"
-#include "ff.h"
+#include "chry_nandflash.h"
+#include "chry_spi_port_bflb.h"
 
-#if defined(CONFIG_FREERTOS) && CONFIG_FREERTOS
-#include "FreeRTOS.h"
-#include "task.h"
-#endif
+static chry_spi_bflb_port_t port;
+static struct chry_spi_host host;
+static chry_nandflash_t flash;
+static uint8_t page[4096];
 
-#if defined(BL618DG)
-#define NAND_CS_PIN 16
-#elif defined(BL616CL)
-#define NAND_CS_PIN 12
-#else
-#error "Set the NAND CS pin and verify board_spi0_gpio_init for this board"
-#endif
-
-static FATFS filesystem;
-static bflb_spi_nand_lhal_t port;
-static const char filename[] = "/flash/spi_nand_test.bin";
-static uint8_t expected[1537];
-static uint8_t actual[sizeof(expected)];
-
-static int open_nand(bflb_spi_nand_t **nand)
+#if defined(CONFIG_SPI_NAND_EXAMPLE_TEST) && CONFIG_SPI_NAND_EXAMPLE_TEST
+static int test_block(void)
 {
-    bflb_spi_nand_bus_t bus;
-    int error = bflb_spi_nand_lhal_init(&port, "spi0", NAND_CS_PIN, NULL, true, &bus);
+    const nand_chip_param_t *chip = flash.chip;
+    uint32_t block =
+        CONFIG_SPI_NAND_EXAMPLE_TEST_BLOCK < 0 ? chip->block_count - 1U : (uint32_t)CONFIG_SPI_NAND_EXAMPLE_TEST_BLOCK;
+    int error;
 
-    if (error != BFLB_NAND_OK) {
+    if (block >= chip->block_count || !chip->bad_marker_pages || !chip->bad_marker_bytes ||
+        chip->bad_marker_pages > chip->pages_per_block || chip->bad_marker_bytes > chip->spare_size ||
+        chip->bad_marker_bytes > sizeof(page)) {
+        return -CHRY_SPI_ERR_RANGE;
+    }
+    for (unsigned marker_page = 0; marker_page < chip->bad_marker_pages; marker_page++) {
+        error = chry_nandflash_read(&flash, block, marker_page, chip->page_size, page, chip->bad_marker_bytes);
+        if (error) {
+            return error;
+        }
+        for (unsigned i = 0; i < chip->bad_marker_bytes; i++) {
+            if (page[i] != 0xffU) {
+                printf("Refuse factory-bad block %lu\r\n", (unsigned long)block);
+                return -CHRY_SPI_ERR_INVAL;
+            }
+        }
+    }
+    error = chry_nandflash_erase(&flash, block);
+    if (error) {
         return error;
     }
-
-    return bflb_spi_nand_init(&bus, 0, nand);
+    for (unsigned i = 0; i < chip->page_size; i++) {
+        page[i] = (uint8_t)(i * 17U + (i >> 8));
+    }
+    error = chry_nandflash_write(&flash, block, 0, 0, page, chip->page_size);
+    if (!error) {
+        memset(page, 0, chip->page_size);
+        error = chry_nandflash_read(&flash, block, 0, 0, page, chip->page_size);
+    }
+    for (unsigned i = 0; !error && i < chip->page_size; i++) {
+        if (page[i] != (uint8_t)(i * 17U + (i >> 8))) {
+            error = -CHRY_SPI_ERR_IO;
+        }
+    }
+    printf("Raw NAND block %lu: %s (%d)\r\n", (unsigned long)block, error ? "FAIL" : "PASS", error);
+    return error;
 }
-
-static void run_example(void *argument)
-{
-    (void)argument;
-
-    bflb_spi_nand_t *nand = NULL;
-    int error = open_nand(&nand);
-
-    if (error != BFLB_NAND_OK) {
-        printf("NAND init failed: 0x%x\r\n", error);
-        goto done;
-    }
-
-    bflb_spi_nand_info_t info;
-    bflb_spi_nand_get_info(nand, &info);
-    printf("NAND ID %02x %04x, page %lu bytes, logical sectors %lu\r\n", info.manufacturer_id, info.device_id,
-           (unsigned long)info.page_size, (unsigned long)info.sector_count);
-
-    error = fatfs_spi_nand_driver_register(nand);
-    if (error != BFLB_NAND_OK) {
-        goto release;
-    }
-
-    FRESULT result = f_mount(&filesystem, "/flash", 1);
-#if defined(CONFIG_SPI_NAND_EXAMPLE_FORMAT) && CONFIG_SPI_NAND_EXAMPLE_FORMAT
-    if (result == FR_NO_FILESYSTEM) {
-        uint8_t work[4096];
-        MKFS_PARM options = {
-            .fmt = FM_FAT | FM_SFD,
-            .au_size = 4096,
-        };
-
-        result = f_mkfs("/flash", &options, work, sizeof(work));
-        if (result == FR_OK) {
-            result = f_mount(&filesystem, "/flash", 1);
-        }
-    }
 #endif
-    if (result != FR_OK) {
-        printf("Mount /flash failed: %u. For a blank device, explicitly enable SPI_NAND_EXAMPLE_FORMAT.\r\n", result);
-        goto unregister;
-    }
-
-    for (unsigned i = 0; i < sizeof(expected); i++) {
-        expected[i] = (uint8_t)(i * 17U);
-    }
-
-    FIL file;
-    UINT bytes;
-
-    result = f_open(&file, filename, FA_CREATE_ALWAYS | FA_WRITE);
-    if (result != FR_OK) {
-        goto unmount;
-    }
-
-    result = f_write(&file, expected, sizeof(expected), &bytes);
-    if (result == FR_OK && bytes != sizeof(expected)) {
-        result = FR_DISK_ERR;
-    }
-    if (result == FR_OK) {
-        result = f_lseek(&file, 333);
-    }
-    memset(expected + 333, 0xa7, 513);
-    if (result == FR_OK) {
-        result = f_write(&file, expected + 333, 513, &bytes);
-        if (result == FR_OK && bytes != 513) {
-            result = FR_DISK_ERR;
-        }
-    }
-    if (result == FR_OK) {
-        result = f_sync(&file);
-    }
-    FRESULT close_result = f_close(&file);
-
-    if (result == FR_OK) {
-        result = close_result;
-    }
-    if (result != FR_OK) {
-        goto unmount;
-    }
-
-    f_mount(NULL, "/flash", 0);
-    error = fatfs_spi_nand_driver_unregister();
-    if (error != BFLB_NAND_OK) {
-        goto done;
-    }
-    error = bflb_spi_nand_deinit(nand);
-    if (error != BFLB_NAND_OK) {
-        goto done;
-    }
-    nand = NULL;
-
-    error = open_nand(&nand);
-    if (error != BFLB_NAND_OK) {
-        goto done;
-    }
-    error = fatfs_spi_nand_driver_register(nand);
-    if (error != BFLB_NAND_OK) {
-        goto release;
-    }
-    result = f_mount(&filesystem, "/flash", 1);
-    if (result == FR_OK) {
-        result = f_open(&file, filename, FA_READ);
-    }
-    if (result == FR_OK) {
-        result = f_read(&file, actual, sizeof(actual), &bytes);
-        if (result == FR_OK && (bytes != sizeof(actual) || memcmp(actual, expected, sizeof(actual)))) {
-            result = FR_INT_ERR;
-        }
-        close_result = f_close(&file);
-        if (result == FR_OK) {
-            result = close_result;
-        }
-    }
-    printf("NAND FatFs rewrite + reinitialize: %s (%u)\r\n", result == FR_OK ? "PASS" : "FAIL", result);
-
-unmount:
-    if (result != FR_OK) {
-        printf("FatFs operation failed: %u\r\n", result);
-    }
-    f_mount(NULL, "/flash", 0);
-
-unregister:
-    error = fatfs_spi_nand_driver_unregister();
-    if (error != BFLB_NAND_OK) {
-        goto done;
-    }
-
-release:
-    if (error != BFLB_NAND_OK) {
-        printf("NAND operation failed: 0x%x\r\n", error);
-    }
-    error = bflb_spi_nand_deinit(nand);
-
-done:
-    if (error != BFLB_NAND_OK) {
-        printf("NAND error: 0x%x\r\n", error);
-    }
-#if defined(CONFIG_FREERTOS) && CONFIG_FREERTOS
-    vTaskDelete(NULL);
-#endif
-}
 
 int main(void)
 {
+    int error;
+
+    port.spi = bflb_device_get_by_name("spi0");
+    port.gpio = bflb_device_get_by_name("gpio");
+    if (port.spi == NULL || port.gpio == NULL) {
+        error = -CHRY_SPI_ERR_INVAL;
+        goto done;
+    }
+
     board_spi0_gpio_init();
 
-#if defined(CONFIG_FREERTOS) && CONFIG_FREERTOS
-    if (xTaskCreate(run_example, "nand", 3072, NULL, 2, NULL) != pdPASS) {
-        printf("Cannot create NAND task\r\n");
-        return 1;
+    port.frequency = 8000000U;
+    host.iomode = CHRY_SPI_IOMODE_SINGLE;
+    host.format = CHRY_SPI_FORMAT_MODE0;
+    host.dma_enable = false;
+    host.user_data = &port;
+
+    /* The port initializes SPI0 in 8-bit MSB-first polling mode. */
+    error = chry_spi_init(&host);
+    if (error) {
+        goto done;
     }
-#else
-    run_example(NULL);
+    error = chry_nandflash_init(&flash, &host, CONFIG_CHERRYFLASH_SPI_CS_PIN, port.frequency);
+    if (error) {
+        goto done;
+    }
+    if (flash.chip->page_size > sizeof(page)) {
+        error = -CHRY_SPI_ERR_SUPPORT;
+        goto done;
+    }
+
+    printf("NAND %s: page=%lu spare=%u blocks=%lu pages_per_block=%u\r\n", flash.chip->name,
+           (unsigned long)flash.chip->page_size, flash.chip->spare_size, (unsigned long)flash.chip->block_count,
+           flash.chip->pages_per_block);
+    error = chry_nandflash_read(&flash, 0, 0, 0, page, 16);
+    if (error) {
+        goto done;
+    }
+    printf("Read block 0 page 0:");
+    for (unsigned i = 0; i < 16; i++) {
+        printf(" %02x", page[i]);
+    }
+    printf("\r\n");
+
+#if defined(CONFIG_SPI_NAND_EXAMPLE_TEST) && CONFIG_SPI_NAND_EXAMPLE_TEST
+    error = test_block();
 #endif
-    return 0;
+
+done:
+    if (port.initialized) {
+        int close_error = chry_spi_deinit(&host);
+
+        if (!error) {
+            error = close_error;
+        }
+    }
+    printf("SPI NAND test %s (%d)\r\n", error ? "failed" : "success", error);
+    printf("\r\ntest end\r\n");
+    return error ? 1 : 0;
 }

@@ -5,8 +5,7 @@
 #include <stdbool.h>
 #include <string.h>
 #include "bflb_dma.h"
-#include "msp/kernel.h"
-#include "xutils/mringbuffer.h"
+#include "ring_buffer.h"
 #include "FreeRTOS.h"
 #include "task.h"
 #include "semphr.h"
@@ -20,12 +19,12 @@ struct codec_data_stream {
     void (*hw_clear)(codec_data_stream_t *s);
     void (*copy)(codec_data_stream_t *s, uint8_t *native, uint8_t *pcm,
                  unsigned frames, uint16_t mask);
-    m_ringbuf_t ring;
+    Ring_Buffer_Type ring;
     uint8_t *dma_buffer;
     struct bflb_dma_channel_lli_pool_s *nodes;
     void *allocation;
     TaskHandle_t task;
-    msp_mutex_t mutex;
+    SemaphoreHandle_t mutex;
     StaticSemaphore_t ready_storage;
     SemaphoreHandle_t ready;
     uint32_t block_bytes;

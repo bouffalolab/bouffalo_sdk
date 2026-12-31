@@ -4,6 +4,7 @@ CONFIG_NETHUB_LOWPOWER_ENABLE          =y
 CONFIG_NETHUB_PROFILE_DUAL             =n
 CONFIG_NETHUB_PROFILE_SDIO             =y
 CONFIG_NETHUB_PROFILE_USB              =n
+CONFIG_NETHUB_USB_MSC                 ?=n
 
 ifeq ($(CONFIG_NETHUB_DEV_SELECT),sdio)
     CONFIG_NETHUB_PROFILE_SDIO =y
@@ -69,8 +70,6 @@ ifeq ($(CHIP),bl618dg)
     # enable hotplug
     CONFIG_SDIO3_SOFT_RST_INT_USER =y
     CONFIG_DUALCORE_DISABLE   =y
-    CONFIG_WRAM_FOR_AP_SIZE   = 0x50000
-    CONFIG_RAM_FOR_AP_SIZE    = 0x50000
     CONFIG_NETHUB_HOTCODE_IN_FLASH        = n
     CONFIG_NETHUB_HOTCODE_IN_RAM          = y
     CONFIG_NETHUB_HOTCODE_IN_PSRAM        = n
@@ -99,6 +98,25 @@ ifeq ($(CONFIG_NETHUB_PROFILE_USB),y)
     CONFIG_CHERRYUSB_DEVICE_CDC     =y
     CONFIG_CHERRYUSB_DEVICE_CDC_ECM =y
     CONFIG_CHERRYUSB_DEVICE_CDC_ACM =y
+endif
+
+ifeq ($(CONFIG_NETHUB_USB_MSC),y)
+    ifneq ($(CHIP),bl618dg)
+        $(error CONFIG_NETHUB_USB_MSC requires CHIP=bl618dg)
+    endif
+    ifneq ($(CPU_ID),ap)
+        $(error CONFIG_NETHUB_USB_MSC requires CPU_ID=ap)
+    endif
+    ifeq ($(CONFIG_NETHUB_PROFILE_DUAL),y)
+        $(error CONFIG_NETHUB_USB_MSC requires the USB-only profile)
+    endif
+    ifneq ($(CONFIG_NETHUB_PROFILE_USB),y)
+        $(error CONFIG_NETHUB_USB_MSC requires CONFIG_NETHUB_DEV_SELECT=usb)
+    endif
+    CONFIG_BSP_SDH_SD                  =y
+    CONFIG_BSP_SDH_OSAL_POLLING_MODE   =n
+    # The reader owns its MSC class and buffers in the application.
+    CONFIG_CHERRYUSB_DEVICE_MSC        =n
 endif
 
 # AT Module

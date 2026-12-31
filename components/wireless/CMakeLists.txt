@@ -54,6 +54,11 @@ endif()
 sdk_add_compile_definitions_ifdef(CONFIG_TIMESLICE_STATS_DEBUG -DMACSW_TIMESLICE_STATS_DEBUG=1)
 
 if(CONFIG_FHOST)
+    if(CONFIG_WIFI_HOTCODE_IN_RAM)
+        sdk_add_link_options("-L${CMAKE_CURRENT_SOURCE_DIR}")
+        set_property(TARGET sdk_intf_lib APPEND PROPERTY INTERFACE_LINK_DEPENDS
+                     "${CMAKE_CURRENT_SOURCE_DIR}/wifi_hotcode.ld.in")
+    endif()
     sdk_add_link_options(-L${CMAKE_CURRENT_SOURCE_DIR}/wifi6)
     if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/wifi6/fhost/lib/libfhost_${CHIP}_${MACSW_PROFILE}.a)
     sdk_add_static_library(wifi6/fhost/lib/libfhost_${CHIP}_${MACSW_PROFILE}.a)

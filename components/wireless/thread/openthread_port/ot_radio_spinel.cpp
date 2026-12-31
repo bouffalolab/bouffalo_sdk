@@ -3,7 +3,7 @@
  * runs with the OpenThread lock held, which is what RadioSpinel requires. */
 
 #if !defined(OPENTHREAD_LIB_SPINEL_RX_FRAME_BUFFER_SIZE) || !defined(OPENTHREAD_SPINEL_CONFIG_RCP_RESTORATION_MAX_COUNT)
-#error "Define these for the whole build, see CONFIG_OT_RCP_HOST in the thread component's CMakeLists.txt"
+#error "Define these for the whole build, see CONFIG_OT_HOST in the thread component's CMakeLists.txt"
 #endif
 
 #include <openthread-core-config.h>
@@ -39,11 +39,11 @@ extern "C" {
 #include "ot_spinel_uart_bflb.hpp"
 
 #include <openthread_port.h>
-#include <ot_rcp_host.h>
+#include "ot_host.h"
 
 /* RadioSpinel watches its TX deadline and the RCP clock offset from Process();
  * this keeps it running with no other OpenThread activity. */
-#define OT_RCP_HOST_POLL_PERIOD_MS 200
+#define OT_HOST_POLL_PERIOD_MS 200
 
 namespace {
 
@@ -79,8 +79,6 @@ __attribute__((weak)) void ot_rcpHostNoResponse(void)
 /* Can run before C++ static constructors, so it only stores plain data. */
 void ot_rcpHostSetConfig(const ot_rcp_host_config_t *config) { sConfig = *config; }
 
-const char *ot_rcpHostGetVersion(void) { return sRadioReady ? sRadioSpinel.GetVersion() : nullptr; }
-
 /* Runs before the OpenThread instance exists: its constructors read the radio. */
 void ot_radioInit(void)
 {
@@ -90,6 +88,8 @@ void ot_radioInit(void)
 
     VerifyOrExit(!sRadioReady);
 
+    VerifyOrDie(sConfig.uart_name != nullptr && sConfig.dma_rx_name != nullptr && sConfig.dma_tx_name != nullptr,
+                OT_EXIT_FAILURE);
     sSpinelUart.SetConfig(sConfig);
 
     /* OpenThread aborts on a co-processor that never answers, so check first. */
@@ -117,7 +117,7 @@ void ot_radioInit(void)
     sRadioReady = true;
     printf("[RCP] co-processor ready: %s\r\n", sRadioSpinel.GetVersion());
 
-    sPollTimer = xTimerCreate("rcpPoll", pdMS_TO_TICKS(OT_RCP_HOST_POLL_PERIOD_MS), pdTRUE, nullptr, HandlePollTimer);
+    sPollTimer = xTimerCreate("rcpPoll", pdMS_TO_TICKS(OT_HOST_POLL_PERIOD_MS), pdTRUE, nullptr, HandlePollTimer);
     VerifyOrDie(sPollTimer != nullptr, OT_EXIT_FAILURE);
     xTimerStart(sPollTimer, portMAX_DELAY);
 

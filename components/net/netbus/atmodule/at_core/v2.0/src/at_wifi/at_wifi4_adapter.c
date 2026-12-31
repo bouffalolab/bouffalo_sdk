@@ -48,6 +48,33 @@ extern int at_wifi_main_init(void);
 
 #define AT_WIFI_ADAPTER_PRINTF AT_CMD_PRINTF
 
+#ifdef CONFIG_LPAPP
+int at_wifi_mgmr_sta_twt_status_get(at_wifi_twt_flow_t flows[AT_WIFI_TWT_MAX_FLOWS])
+{
+    return -1;
+}
+
+int at_wifi_mgmr_sta_twt_teardown(uint8_t neg_type, bool all_twt, uint8_t flow_id)
+{
+    return -1;
+}
+
+int at_wifi_mgmr_coex_duty_set(uint8_t active_ms)
+{
+    return AT_RESULT_WITH_SUB_CODE(AT_SUB_UNSUPPORT_CMD);
+}
+
+int at_wifi_mgmr_coex_status_get(at_wifi_coex_status_t *status)
+{
+    return AT_RESULT_WITH_SUB_CODE(AT_SUB_UNSUPPORT_CMD);
+}
+
+int at_wifi_mgmr_coex_ps_set(bool enable)
+{
+    return AT_RESULT_WITH_SUB_CODE(AT_SUB_UNSUPPORT_CMD);
+}
+#endif
+
 bool at_wifi_modem_sleep_listen_interval_supported(void)
 {
     return false;
@@ -152,6 +179,11 @@ int at_wifi_mgmr_ap_state_get(void)
     int state;
     wifi_mgmr_state_get(&state);
     return WIFI_STATE_AP_IS_ENABLED(state);
+}
+
+bool at_wifi_mgmr_sta_authmode_supported(uint8_t authmode)
+{
+    return authmode == AT_WIFI_AUTH_AUTO || authmode == AT_WIFI_AUTH_WPA_PSK;
 }
 
 int at_wifi_mgmr_sta_connect(const wifi_sta_info *info, const char *key, uint8_t use_dhcp, int timeout_ms)
@@ -383,6 +415,18 @@ int at_wifi_mgmr_ap_start(at_wifi_mgmr_ap_params_t *config)
     return wifi_mgmr_ap_start(wifi_mgmr_ap_enable(), config->ssid, config->hidden_ssid, config->key, config->channel);
 }
 
+void at_wifi_mgmr_ap_config_prepare(wifi_ap_info *info)
+{
+    if (info->ecn != AT_WIFI_ENC_OPEN) {
+        info->ecn = AT_WIFI_ENC_WPA2_PSK;
+    }
+}
+
+uint16_t at_wifi_mgmr_ap_inactive_time_max(void)
+{
+    return 0;
+}
+
 int at_wifi_mgmr_ap_bandwidth_max(uint8_t band)
 {
     return band == AT_WIFI_BAND_2G4 ? AT_WIFI_BW_20 : 0;
@@ -393,10 +437,13 @@ int at_wifi_mgmr_conf_max_sta(uint8_t max_sta)
     return wifi_mgmr_conf_max_sta(max_sta);
 }
 
-bool at_wifi_mgmr_ap_channel_valid(uint8_t channel)
+bool at_wifi_mgmr_ap_params_supported(uint8_t channel, uint8_t ecn, uint8_t ssid_hidden)
 {
     wifi_conf_t conf;
 
+    if ((ecn != AT_WIFI_ENC_OPEN && ecn != AT_WIFI_ENC_WPA2_PSK) || ssid_hidden > 1) {
+        return false;
+    }
     wifi_mgmr_get_wifi_channel_conf(&conf);
     return channel <= conf.channel_nums;
 }

@@ -10,7 +10,7 @@ extern "C" {
 /*
  * SDK-internal RF initialization entry.
  *
- * SYSINIT, the WiFi4/FHOST startup tasks and the board RF reconfiguration
+ * SYSINIT, the WiFi4 startup task and the board RF reconfiguration
  * code are the only callers. Applications must not call this function; their
  * legacy rfparam_init() entry is an empty compatibility wrapper.
  */

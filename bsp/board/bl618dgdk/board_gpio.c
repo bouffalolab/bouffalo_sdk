@@ -125,9 +125,9 @@ void board_i2c0_gpio_init(void)
     struct bflb_device_s *gpio;
 
     gpio = bflb_device_get_by_name("gpio");
-    /* I2C0_SDA */
-    bflb_gpio_init(gpio, GPIO_PIN_13, GPIO_FUNC_I2C0 | GPIO_ALTERNATE | GPIO_PULLUP | GPIO_SMT_EN | GPIO_DRV_1);
     /* I2C0_SCL */
+    bflb_gpio_init(gpio, GPIO_PIN_13, GPIO_FUNC_I2C0 | GPIO_ALTERNATE | GPIO_PULLUP | GPIO_SMT_EN | GPIO_DRV_1);
+    /* I2C0_SDA */
     bflb_gpio_init(gpio, GPIO_PIN_16, GPIO_FUNC_I2C0 | GPIO_ALTERNATE | GPIO_PULLUP | GPIO_SMT_EN | GPIO_DRV_1);
 }
 
@@ -175,11 +175,7 @@ void board_adc_gpio_init(void)
     /* ADC0_CH3 */
     bflb_gpio_init(gpio, GPIO_PIN_18, GPIO_ANALOG | GPIO_SMT_EN | GPIO_DRV_0);
     /* ADC0_CH4 */
-#if defined(CPU_MODEL_A0)
-    bflb_gpio_init(gpio, GPIO_PIN_28, GPIO_ANALOG | GPIO_SMT_EN | GPIO_DRV_0);
-#else
     bflb_gpio_init(gpio, GPIO_PIN_29, GPIO_ANALOG | GPIO_SMT_EN | GPIO_DRV_0);
-#endif
     /* ADC0_CH5 */
     bflb_gpio_init(gpio, GPIO_PIN_31, GPIO_ANALOG | GPIO_SMT_EN | GPIO_DRV_0);
     /* ADC0_CH6 */
@@ -193,44 +189,23 @@ void board_adc_gpio_init(void)
     /* ADC0_CH10 */
     bflb_gpio_init(gpio, GPIO_PIN_9, GPIO_ANALOG | GPIO_SMT_EN | GPIO_DRV_0);
     /* ADC0_CH11 */
-#if defined(CPU_MODEL_A0)
-    bflb_gpio_init(gpio, GPIO_PIN_25, GPIO_ANALOG | GPIO_SMT_EN | GPIO_DRV_0);
-#else
     bflb_gpio_init(gpio, GPIO_PIN_26, GPIO_ANALOG | GPIO_SMT_EN | GPIO_DRV_0);
-#endif
     /* ADC1_CH0 */
     // bflb_gpio_init(gpio, GPIO_PIN_12, GPIO_ANALOG | GPIO_SMT_EN | GPIO_DRV_0); /* occupied by UART_RX of CPU_AP */
     /* ADC1_CH1 */
-#if defined(CPU_MODEL_A0)
-    bflb_gpio_init(gpio, GPIO_PIN_14, GPIO_ANALOG | GPIO_SMT_EN | GPIO_DRV_0);
-#else
     bflb_gpio_init(gpio, GPIO_PIN_15, GPIO_ANALOG | GPIO_SMT_EN | GPIO_DRV_0);
-#endif
     /* ADC1_CH2 */
     bflb_gpio_init(gpio, GPIO_PIN_17, GPIO_ANALOG | GPIO_SMT_EN | GPIO_DRV_0);
-#if defined(CPU_MODEL_A0)
-    /* ADC1_CH3 */
-    bflb_gpio_init(gpio, GPIO_PIN_27, GPIO_ANALOG | GPIO_SMT_EN | GPIO_DRV_0);
-    /* ADC1_CH4 */
-    bflb_gpio_init(gpio, GPIO_PIN_29, GPIO_ANALOG | GPIO_SMT_EN | GPIO_DRV_0);
-    /* ADC1_CH5 */
-    bflb_gpio_init(gpio, GPIO_PIN_32, GPIO_ANALOG | GPIO_SMT_EN | GPIO_DRV_0);
-#else
     /* ADC1_CH3 */
     bflb_gpio_init(gpio, GPIO_PIN_28, GPIO_ANALOG | GPIO_SMT_EN | GPIO_DRV_0);
     /* ADC1_CH4 */
     bflb_gpio_init(gpio, GPIO_PIN_30, GPIO_ANALOG | GPIO_SMT_EN | GPIO_DRV_0);
     /* ADC1_CH5 */
     bflb_gpio_init(gpio, GPIO_PIN_25, GPIO_ANALOG | GPIO_SMT_EN | GPIO_DRV_0);
-#endif
     /* ADC1_CH6 */
     bflb_gpio_init(gpio, GPIO_PIN_1, GPIO_ANALOG | GPIO_SMT_EN | GPIO_DRV_0);
     /* ADC1_CH7 */
-#if defined(CPU_MODEL_A0)
-    bflb_gpio_init(gpio, GPIO_PIN_3, GPIO_ANALOG | GPIO_SMT_EN | GPIO_DRV_0);
-#else
     bflb_gpio_init(gpio, GPIO_PIN_4, GPIO_ANALOG | GPIO_SMT_EN | GPIO_DRV_0);
-#endif
     /* ADC1_CH8 */
     bflb_gpio_init(gpio, GPIO_PIN_6, GPIO_ANALOG | GPIO_SMT_EN | GPIO_DRV_0);
     /* ADC1_CH9 */
@@ -238,11 +213,7 @@ void board_adc_gpio_init(void)
     /* ADC1_CH10 */
     bflb_gpio_init(gpio, GPIO_PIN_10, GPIO_ANALOG | GPIO_SMT_EN | GPIO_DRV_0);
     /* ADC1_CH11 */
-#if defined(CPU_MODEL_A0)
-    bflb_gpio_init(gpio, GPIO_PIN_26, GPIO_ANALOG | GPIO_SMT_EN | GPIO_DRV_0);
-#else
     bflb_gpio_init(gpio, GPIO_PIN_27, GPIO_ANALOG | GPIO_SMT_EN | GPIO_DRV_0);
-#endif
 }
 
 void board_auadc_gpio_init(void)

@@ -147,7 +147,7 @@ void bflb_cam_init(struct bflb_device_s *dev, const struct bflb_cam_config_s *co
         regval |= CAM_REG_SW_MODE;
 #endif
     }
-#if defined(BL618DG) && !defined(CPU_MODEL_A0)
+#if defined(BL618DG)
     regval |= CAM_REG_HW_MODE_FWRAP;
 #endif
 #if defined(BL702)
@@ -196,7 +196,7 @@ void bflb_cam_init(struct bflb_device_s *dev, const struct bflb_cam_config_s *co
                     break;
                 }
             }
-#elif defined(BL618DG) && !defined(CPU_MODEL_A0)
+#elif defined(BL618DG)
             if (config->output_format >= CAM_OUTPUT_FORMAT_RGB888_OR_BGR888 &&
                 config->output_format <= CAM_OUTPUT_FORMAT_RGB888_TO_RGBA8888) {
                 tmpval = getreg32(CAM_FRONT_BASE + CAM_FRONT_DVP_MUX_SEL_REG_OFFSET);
@@ -306,7 +306,7 @@ void bflb_cam_init(struct bflb_device_s *dev, const struct bflb_cam_config_s *co
                     break;
                 }
             }
-#elif defined(BL618DG) && !defined(CPU_MODEL_A0)
+#elif defined(BL618DG)
             if (config->output_format >= CAM_OUTPUT_FORMAT_RGB888_OR_BGR888 &&
                 config->output_format <= CAM_OUTPUT_FORMAT_RGB888_TO_RGBA8888) {
                 bflb_cam_feature_control(dev, CAM_CMD_INVERSE_YUYV2UYVY, true);
@@ -429,15 +429,6 @@ void bflb_cam_init(struct bflb_device_s *dev, const struct bflb_cam_config_s *co
     }
 #if !defined(BL702)
 #if defined(BL618DG)
-#if defined(CPU_MODEL_A0)
-    if (config->output_format != CAM_OUTPUT_FORMAT_YUV420_UV) {
-        putreg32(resolution_y << CAM_REG_FRAME_HEIGHT_SHIFT | (frame_size / resolution_y / 8),
-                 reg_base + CAM_DVP2AXI_FRAME_BCNT_OFFSET);
-    } else {
-        putreg32((resolution_y / 2) << CAM_REG_FRAME_HEIGHT_SHIFT | (frame_size / resolution_y / 4),
-                 reg_base + CAM_DVP2AXI_FRAME_BCNT_OFFSET);
-    }
-#else
     if (config->output_format != CAM_OUTPUT_FORMAT_YUV420_UV) {
         putreg32(resolution_y << CAM_REG_FRAME_HEIGHT_SHIFT | (frame_size / resolution_y),
                  reg_base + CAM_DVP2AXI_FRAME_BCNT_OFFSET);
@@ -445,7 +436,6 @@ void bflb_cam_init(struct bflb_device_s *dev, const struct bflb_cam_config_s *co
         putreg32((resolution_y / 2) << CAM_REG_FRAME_HEIGHT_SHIFT | (frame_size * 2 / resolution_y),
                  reg_base + CAM_DVP2AXI_FRAME_BCNT_OFFSET);
     }
-#endif
 #else
     putreg32(frame_size, reg_base + CAM_DVP2AXI_FRAME_BCNT_OFFSET);
 #endif
@@ -511,11 +501,7 @@ void bflb_cam_init(struct bflb_device_s *dev, const struct bflb_cam_config_s *co
 #if defined(BL618DG)
     tmpval = getreg32(reg_base + CAM_DVP2AXI_FRAME_BCNT_OFFSET);
     tmpval &= CAM_REG_FRAME_WIDTH_X8_MASK;
-#if defined(CPU_MODEL_A0)
-    tmpval = config->output_bufsize / tmpval / 8;
-#else
     tmpval = config->output_bufsize / tmpval;
-#endif
     putreg32(tmpval << CAM_REG_WRAP_LCNT_SHIFT, reg_base + CAM_DVP2AXI_MEM_BCNT_OFFSET);
 #else
     putreg32(regval, reg_base + CAM_DVP2AXI_MEM_BCNT_OFFSET);
@@ -702,11 +688,7 @@ uint32_t bflb_cam_get_frame_info(struct bflb_device_s *dev, uint8_t **pic)
 #if defined(BL618DG)
     *pic = (uint8_t *)(uintptr_t)getreg32(reg_base + CAM_DVP2AXI_ADDR_START_OFFSET);
     reg_base = getreg32(reg_base + CAM_DVP2AXI_FRAME_BCNT_OFFSET);
-#if defined(CPU_MODEL_A0)
-    return ((reg_base & CAM_REG_FRAME_WIDTH_X8_MASK) * 8 * (reg_base >> CAM_REG_FRAME_HEIGHT_SHIFT));
-#else
     return ((reg_base & CAM_REG_FRAME_WIDTH_X8_MASK) * (reg_base >> CAM_REG_FRAME_HEIGHT_SHIFT));
-#endif
 #else
     return (getreg32(reg_base + CAM_DVP2AXI_FRAME_BCNT_OFFSET));
 #endif
@@ -791,18 +773,14 @@ int bflb_cam_feature_control(struct bflb_device_s *dev, int cmd, size_t arg)
             if (arg) {
 #if defined(BL618DG)
                 regval |= CAM_REG_WRAP_MODE;
-#if !defined(CPU_MODEL_A0)
                 regval |= CAM_REG_HW_MODE_FWRAP;
-#endif
 #else
                 regval |= CAM_REG_HW_MODE_FWRAP;
 #endif
             } else {
 #if defined(BL618DG)
                 regval &= ~CAM_REG_WRAP_MODE;
-#if !defined(CPU_MODEL_A0)
                 regval &= ~CAM_REG_HW_MODE_FWRAP;
-#endif
 #else
                 regval &= ~CAM_REG_HW_MODE_FWRAP;
 #endif
@@ -929,9 +907,6 @@ int bflb_cam_feature_control(struct bflb_device_s *dev, int cmd, size_t arg)
                 pixel_byte = 2;
             }
             regval = (arg & 0xffff) * pixel_byte;
-#if defined(CPU_MODEL_A0)
-            regval = regval / 8;
-#endif
             regval |= (arg & 0xffff0000);
             putreg32(regval, reg_base + CAM_DVP2AXI_FRAME_BCNT_OFFSET);
             break;

@@ -12,9 +12,7 @@ if(CHIP STREQUAL "bl618dg")
 endif()
 
 # Only these PHYRF libraries export cmd_set_btble_combo/standalone.
-if(("${CHIP}" STREQUAL "bl618dg") AND
-   ((("${CPU_MODEL}" STREQUAL "b0") AND (NOT CONFIG_PHY_LPFW)) OR
-    CONFIG_PHY_CLI))
+if(CHIP STREQUAL "bl618dg" AND (NOT CONFIG_PHY_LPFW OR CONFIG_PHY_CLI))
 sdk_add_compile_definitions(-DCONFIG_BL618DG_PHYRF_BTBLE_PATH_COMMANDS)
 endif()
 

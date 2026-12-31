@@ -3176,6 +3176,7 @@ void wpa_config_set_network_defaults(struct wpa_ssid *ssid)
 #endif /* CONFIG_MACSEC */
 	ssid->mac_addr = -1;
 	ssid->max_oper_chwidth = DEFAULT_MAX_OPER_CHWIDTH;
+	ssid->p2p_oper_chwidth = P2P_CHWIDTH_AUTO;
 #ifdef CONFIG_EXTRA_WPA_SSID_FLAG
     ssid->extra_flags = 0;
 #endif /* CONFIG_EXTRA_WPA_SSID_FLAG */
