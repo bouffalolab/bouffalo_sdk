@@ -1,5 +1,165 @@
 # CHANGELOG
 
+## v2.3.42 — since v2.3.41 (2026-12-11 → 2027-01-01)
+
+### Breaking Changes
+
+- **BL618DG**: Support for the A0 silicon revision has been removed. Builds now use the B0 startup code, peripheral drivers, RF libraries, Bluetooth controller settings and low-power handling, and the application core defaults to 448 KiB RAM and 320 KiB WRAM (320 KiB RAM in DVP raster mode). Projects that target A0 or depend on the previous memory split must be updated.
+
+- **BL618DG WLAN firmware example**: The example now uses the WLAN radio co-processor instead of the WLAN MAC, and only the BLE Bluetooth interface is accepted on BL618DG.
+
+- **Wi-Fi startup bandwidth**: `wifi_mgmr_set_ht40_enable()` and `wifi_mgmr_set_dcm_enable()` have been removed. Startup bandwidth and HE MCS limits are selected through the new Wi-Fi bandwidth profiles and related configuration options.
+
+- **DBI clock phase**: The DBI clock phase mapping now matches the standard SPI clock phase. Callers that pass explicit DBI modes must swap modes 0 and 1, and modes 2 and 3, to preserve the previous waveform. Display defaults and the legacy LCD driver now select mode 0.
+
+- **SPI NAND**: The standalone SPI NAND component has been replaced by the CherryFlash library in the filesystem component. Applications using the previous SPI NAND component must migrate to the new CherryFlash FATFS integration.
+
+- **Examples**: The legacy audio player, Wi-Fi/Bluetooth/MP3 player, codec, codec HFP and XCodec I/O examples, the OpenAI BL618 solution example, the `btble_vela` example and multimedia support in the `btble_pts` example have been removed. Audio codec verification is consolidated into the codec self-test example.
+
+### New Features
+
+- **Wi-Fi**
+  - Added startup bandwidth profiles for 20 MHz, 40 MHz, 5 GHz 80 MHz and WFA operation, with per-protocol 2.4 GHz and 5 GHz limits. The default HE MCS limit is MCS9 for BL616 and BL618DG, while the WFA and high-performance examples select MCS11 with LDPC. The WFA profile is limited to internal certification builds
+  - Added BL618DG WLAN radio co-processor driver and firmware support
+  - Added access-point APIs to list associated stations, look up a station AID and deauthenticate one or all stations, plus a monitor-mode status query and a WPA station connection-failure callback
+  - Regulatory updates: World Safe Mode (country code 01) maps to ROW power limits; added MX and phone code 52; added 5 GHz channel 144 for the US and other permitted countries; enabled channels 12 and 13 for TW, KR, AU and NZ; excluded channels 120, 124 and 128 in Australia. Custom country entries can copy a named profile or existing list with validated 2.4 GHz channel bounds
+  - BL618DG: added Combo PTA and PS-PTA support on 5 GHz in addition to 2.4 GHz
+
+- **Bluetooth**
+  - Added AAC-LC support to A2DP sink and source alongside SBC, including LATM fragment reassembly, AAC-LC LATM decoding in the audio codec library and per-stream source media control
+  - BLE scanning can select the local address type and scanner filter policy, with address resolution for extended policies and reporting of directed advertisements with unresolved target RPAs
+  - BL618DG: the low-power firmware handles eligible BLE channel map updates on receipt and falls back to the application core when needed
+
+- **Thread / 802.15.4**
+  - Added experimental Thread support over a Sub-G radio using the BL3141 SPI transceiver, with an lmac154 software MAC adapter and OpenThread host builds
+
+- **Storage**
+  - Added CherryFlash NAND support to the filesystem component, with native-page sectors, FATFS integration, lazy device probing, software chip select and standalone raw and FATFS NAND examples
+  - Added a LittleFS block-device port for SD cards on the SDH controller for BL616, BL616CL, BL602P and BL618DG. Mounting does not format the card; formatting is a separate operation
+
+- **Audio**
+  - Decoupled the BSP PCM and DMA path from the audio player and shared it with standalone audio devices. Orion boards support four- or six-slot TDM, with capture slots 2-3 for JY6316 and 2-5 for JY6416, and slot 0 for the playback reference
+  - BL618DG: added a 645.12 MHz CPU PLL configuration so I2S can generate the 4.608 MHz bit clock for six 16-bit TDM slots at 48 kHz
+  - Added an audio codec self-test example covering 11 codec and signal-processing modules, with host and firmware runs and one static archive per chip
+
+- **Display**
+  - Added an LVGL v9 dual-display benchmark example for BL616CL, reporting per-display FPS and timings for two GC9A01 panels on SPI0 or a GC9A01 paired with an ST7796 on SPI1 or four-wire DBI
+
+- **Boards and USB**
+  - Added a BL618DG SD card reader example using CherryUSB MSC and an optional NetHub USB composite device (ECM, command ACM and MSC). SD card insertion and removal update SCSI readiness without USB re-enumeration
+  - BL618DG and BL616CL board shells provide `wdt enable <timeout_ms>` and `wdt feed` commands
+  - BL616CL and BL618DG DK boards provide `reopen_bootrom_log --force` to enable BootROM UART logging through eFuse; it warns that programming is irreversible and skips an already-enabled log bit
+  - Added BL602P production support: BSP and low-level drivers aligned with production peripherals, USB CDC VID/PID read from eFuse, flash profiles for UC25IQ32, UC25IQ64, UC25IQ128 and W25Q512JV, PKA linked for Boot2 and a default low-power firmware. Unused Ethernet, camera, touch and built-in audio support was removed; external I2S remains available without PSRAM
+  - BL616CL: added Echo camera and Link Ethernet examples, including the Echo ST7796 display profile and Link SDIO/USB pin setup; the WFA example enables PSRAM and code copy
+
+- **Networking**
+  - Added a WebSocket client library (librws) for `ws://` and `wss://` connections, selected by `CONFIG_XWEBSOCKET`
+
+- **Manufacturing**
+  - Added a BL618DG ATE firmware profile with system and peripheral tests and CCI result reporting; missing flash or PSRAM is reported as blocked while the remaining tests continue
+  - Added the BL618DG `RFCALZERO` command to clear all or individual effective transmit-power offsets in RAM
+
+- **Build**
+  - Added `CONFIG_ASSERT_VERBOSE` to make `assert()` print the failed expression, function, file and line
+  - Build parallelism can be capped with `JOBS`, which is now passed to all SDK sub-builds and CMake targets
+
+### Bug Fixes
+
+- **Wi-Fi**
+  - wl80211: a cached PMKSA rejected by the access point (for example status 53 after an AP reboot) is now discarded instead of being retried indefinitely, so the station can complete full authentication
+  - Monitor mode can now be created when another virtual interface is already active; a failed channel setup releases the monitor interface and a failed monitor start rolls back the interface type
+  - Fixed an access-point stop leaving the network interface link up, a deadlock in the address-acquired callback, and Wi-Fi timer callbacks not receiving their registered argument
+  - Scan results now carry a last-seen timestamp, scan-result information elements are parsed only within the received frame length, and station SSIDs containing embedded NUL bytes are preserved when connecting
+  - Hardened management-frame handling: frames shorter than the MAC header are rejected in both the Wi-Fi 6 and Wi-Fi 4 paths, FT authentication response lengths are validated, and plaintext EAPOL is only accepted with a complete well-formed LLC/SNAP header; group-addressed, fragmented and A-MSDU frames are rejected while a key is active
+  - Fixed transmit descriptor headroom calculation, which could bypass the descriptor size check
+  - SoftAP now tolerates association and reassociation responses that the client received although the AP missed the ACK, keeping the station associated
+  - Passive scans now use a 220 ms dwell by default to allow two beacon intervals for a 100 TU access point; active and explicitly configured scan durations are unchanged
+  - BL618DG: 5 GHz Combo PS-PTA no longer sends a duplicate power-save OFF and detects band or channel changes for the same station; combo scans may span 2.4 GHz and 5 GHz channels; dual-antenna 2.4 GHz coexistence uses the correct PTA marker and reports the HT40 center channel
+  - BL618DG: the WFA AP Trigger interrupt is enabled, and critical sections no longer mask the dedicated Trigger interrupt
+  - Wi-Fi target power configuration now goes through one validated interface and preserves Bluetooth, Zigbee and other non-Wi-Fi power targets
+
+- **Rate control and aggregation**
+  - HE ER is disabled by default and HE DCM handling is consistent between rate control and AP capabilities; RU106 sampling and the lowest HE fallback are guarded
+  - Beamformee STS and TPC table access are unified, and the last valid transmit rate is preserved on unacknowledged aggregates
+  - OMN is included in VHT association requests for narrow station receive modes and advertised in VHT access-point mode
+
+- **Linux host driver**
+  - SDIO: added configurable workqueue CPU affinity, optional active polling for delayed interrupts, bounded draining of pending RX batches, and synchronization of interrupt status and register snapshots
+  - Station channel-switch announcements now report the new channel to the kernel; management transmit confirmations report success or failure; reorder timeout is tracked per TID; removed a kernel warning when no BSS is present; P2P peers without a `DIRECT-` prefix are handled; and the driver builds on Raspberry Pi 5
+  - WLAN MAC: fixed ownership corruption between the delay and postpone lists when the Block Ack window is full, which could double-list, free or miscount frames; fixed fragmentation handling when the first fragment has no LLC/SNAP header
+
+- **Bluetooth**
+  - Fixed a BLE link timeout caused by processing the Arbiter timer interrupt before the wake-up interrupt during low-power operation
+  - Fixed consecutive BLE receive synchronization failures after CRC or length errors on BL618DG, BL616CL and BL616; the BL618DG low-power firmware also skips anchor updates on those errors and disables slave latency to retry at the next connection event
+  - BLE bond storage now saves and restores the complete pool in dynamic-RAM builds, and incomplete records left by earlier builds are discarded so affected devices can pair again
+  - ACL transmit queues now skip connections without controller credits and wake the transmit thread after completed packets; SPP payloads are capped at 990 bytes and smaller negotiated limits are respected
+  - A2DP is suspended before a CLI SCO session, and SCO can be disconnected while keeping the BR/EDR ACL link available to other profiles
+
+- **AT command interface**
+  - BLE scan address type and filter policy are now applied to the host; unsupported values are rejected and the previous configuration is preserved
+  - A2DP disconnect now waits for the disconnection and reports the peer address before OK; a timeout returns ERROR while unsolicited disconnect reports are kept
+
+- **Audio**
+  - JY6311: LRCK, SDIN and SDOUT pads are restored during initialization and sample-rate changes, keeping the hardware echo reference valid when the MCU resets while the codec stays powered
+  - Playback: BSP file playback prebuffers both DMA halves and reserves one source period; PCM playback drains fully at EOF, stops stale TX DMA on underrun with a self-looping zero descriptor, defers TX start until the buffers are primed, and forwards JY6416 volume and mute control to the JY6311 DAC
+  - BL616 with the ES8388 codec: capture applies the 16-bit left/right merge slot mapping and the default microphone gain is 24 dB
+  - SD recording stops at the requested sample count, reports DMA capture gaps, writes WAV data from a separate task and flushes before closing; VAD resets at capture start and trains on the first 100 ms
+  - FatFs now selects the FAT32 cluster size itself so 240 MiB SD cards format successfully; XAV audio is built only with the general service component, declares the SD host GPIO setup required by its FATFS port, and bounds decoder output by the caller's frame pool
+
+- **Low power**
+  - BL618DG: the application core wakes 9 ms earlier for a BLE controller handoff; a BLE connection or ordinary advertising is handed to the low-power firmware only when more than 12 ms remains after the wake leads; legacy advertising intervals down to 20 ms are preserved; the BLE half-slot carry is corrected when the fine correction is zero; duplicate RC32K calibration triggers are prevented
+  - BL618DG: the WLAN clock is restored before radio register access, a pending BLE wake is preserved when the access point is lost, interrupts stay masked across tickless sleep, and the saved application-core PMP configuration is restored before caches are enabled
+  - BL616: PDS1 wake hands off directly to the low-power firmware before PLL and flash restore, keeping the flash pads in their low-power state
+  - BL616CL: Wi-Fi wake recovery restores the EM partition so lwIP can access the full WRAM; the NetHub EM override is limited to BL616
+  - Low-power IO wakeup initialization checks its configuration pointer for NULL before reading it
+
+- **Thread / 802.15.4**
+  - lmac154: immediate-ACK interrupt helpers stay in TCM so a flash cache miss cannot arm the ACK too late
+  - OpenThread radio builds now set the frame-pending mode, so a host border router using an RCP attaches correctly; Thread CLI, NCP and border-router startup and radio setup use SYSINIT, with fixed RIO matching, lwIP initialization, ping forwarding and route timer behavior, and POSIX builds accept configurable mbedTLS sources
+  - BL702L: the HBN clock selection is read from the correct field, so an eFuse read no longer leaves XCLK on RC32M and the host UART runs at the correct baud rate
+
+- **Display**
+  - AVE: the panel D/C pin is preserved in DBI B8 mode; the board button hook reports the button as unavailable instead of switching the pin to input
+
+- **Peripherals**
+  - PSRAM control on BL616, BL616CL and BL618DG now returns timeout errors, releases the controller on request or completion timeouts, and propagates errors through Winbond and APMemory register operations and hybrid sleep
+  - USB reset and deinit cancel stale DMA transfers, FIFO4-7 are reset through the byte-count registers, EP0 SETUP DMA waits are bounded, and inactive or invalid completion events are ignored
+  - DMA: LLI capacity and alignment are checked before pool nodes or the tail link are modified, and the LLI mutex is released on error paths
+  - I2C frequency configuration clamps phase 3 against its own value
+  - Security engine: message lengths are validated before reaching 16-bit length fields, zero-length AES, GMAC and CRC32 requests are rejected, SHA update timeout is extended for large inputs, and TRNG health failures or timeouts return errors and shut down the engine
+  - Timer capture latch reads are retried at most 1000 times while preserving the last pair and the interrupt state
+  - BL616: startup disables the HBN hardware pull on GPIO17 so the GPIO pull configuration is not overridden after boot
+  - T-Head cores: critical-section `mstatus` writes include a memory clobber, keeping memory accesses ordered
+  - Dual-core IPC reboot suspends the peer, switches it to RC32M, waits for acknowledgement and proceeds on timeout
+
+- **Boot and recovery**
+  - Flash initialization now issues WRDI and verifies that the write-enable latch is clear
+  - SecReg flash operations stay in TCM under LTO, preventing execution from resuming in XIP while flash AES is disabled
+
+- **Networking and security**
+  - mbedTLS now propagates hardware AES, SHA, entropy and PKA errors and mutex failures instead of reporting success
+  - Added the AAA Certificate Services root to the certificate bundle for Migu CDN connections
+  - libpeer accepts DCEP ACKs with three trailing zero bytes counted in the SCTP DATA length
+
+- **Manufacturing**
+  - Fixed the manufacturing mode register address and startup of RAM manufacturing firmware without flash
+  - Updated the HTOL test VDDCORE setting for BL616CL and BL618DG
+
+- **Build**
+  - Fixed strict-build failures in OpenThread host builds and CLI, and in the Wi-Fi 6 transmit buffer code when lwIP options pull in Wi-Fi 6 headers
+  - Fixed a strict build of the BL618DG Wi-Fi/BLE low-power example
+  - WAMR RISC-V PCREL HI20/LO12 relocations are paired by AUIPC address, fixing module load failures when the instructions are not adjacent or an AUIPC is shared
+
+### Improvements
+
+- Updated the BL618DG low-power firmware to v2.5.9 and refreshed the BL616CL and BL618DG RF PHY libraries; BL618DG now uses the B0 libraries
+- Updated lmac154 to 1.8.3 and the Zigbee libraries to 4.4.14
+- Refreshed the Boot2 ISP Debug and Release images, with Release selected as the default image, and combined the flash initialization and boot start logs to save space
+- BL618DG: selected FreeRTOS, lwIP and Wi-Fi hot-path code can be placed in tightly coupled memory within an 18 KiB budget, enabled by the dual-antenna coexistence example; Wi-Fi 6 cache-affinity code placement can be disabled through `CONFIG_MACSW_CACHE_AFFINITY`
+- Audio codec archives can be shipped prebuilt and are detected automatically when present
+- AT 2.0 Wi-Fi support now uses the adaptation layer instead of depending on the internal Wi-Fi stack
+- Bluetooth controller Kconfig defaults are now aligned with the controller presets, and the FreeRTOS GDB helper commands were documented and normalized, with the wl80211-specific helpers removed
+
 ## v2.3.41 — since v2.3.40 (2026-12-01 → 2026-12-11)
 
 ### Breaking Changes
