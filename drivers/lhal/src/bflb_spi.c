@@ -8,6 +8,68 @@
 #define GLB_SPI_MODE_ADDRESS 0x20000510
 #endif
 
+#if !defined(romapi_bflb_spi_init) || !defined(romapi_bflb_spi_feature_control)
+static void bflb_spi_set_glb_role(struct bflb_device_s *dev, uint8_t role)
+{
+    uint32_t regval;
+
+#if defined(BL618DG)
+    if(dev->idx == 3) {
+        uint32_t mini_spi_mode = getreg32(0x200005cc);
+        if (role == SPI_ROLE_MASTER) {
+            mini_spi_mode |= (1U << 31);
+        } else {
+            mini_spi_mode &= ~(1U << 31);
+        }
+        putreg32(mini_spi_mode, 0x200005cc);
+    }
+#endif
+
+    /* GLB select master or slave mode */
+    regval = getreg32(GLB_SPI_MODE_ADDRESS);
+#if (defined(BL616CL) || defined(BL602P))
+    if (role == SPI_ROLE_MASTER) {
+        if (dev->idx == 0) {
+            regval |= (1 << 12);
+        } else if (dev->idx == 1) {
+            regval |= (1 << 16);
+        }
+    } else {
+        if (dev->idx == 0) {
+            regval &= ~(1 << 12);
+        } else if (dev->idx == 1) {
+            regval &= ~(1 << 16);
+        }
+    }
+#elif defined(BL618DG)
+    if (role == SPI_ROLE_MASTER) {
+        if (dev->idx == 0) {
+            regval |= (1 << 12);
+        } else if (dev->idx == 1) {
+            regval |= (1 << 16);
+        } else if (dev->idx == 2) {
+            regval |= (1 << 18);
+        }
+    } else {
+        if (dev->idx == 0) {
+            regval &= ~(1 << 12);
+        } else if (dev->idx == 1) {
+            regval &= ~(1 << 16);
+        } else if (dev->idx == 2) {
+            regval &= ~(1 << 18);
+        }
+    }
+#else
+    if (role == SPI_ROLE_MASTER) {
+        regval |= (1 << 12);
+    } else {
+        regval &= ~(1 << 12);
+    }
+#endif
+    putreg32(regval, GLB_SPI_MODE_ADDRESS);
+}
+#endif
+
 void bflb_spi_init(struct bflb_device_s *dev, const struct bflb_spi_config_s *config)
 {
     LHAL_PARAM_ASSERT(dev);
@@ -26,62 +88,11 @@ void bflb_spi_init(struct bflb_device_s *dev, const struct bflb_spi_config_s *co
     uint32_t regval;
     uint32_t div;
 
-#if defined(BL618DG)
-    if(dev->idx == 3) {
-        uint32_t mini_spi_mode = getreg32(0x200005cc);
-        if (config->role == SPI_ROLE_MASTER) {
-            mini_spi_mode |= (1 << 31);
-        } else {
-            mini_spi_mode &= ~(1 << 31);
-        }
-        putreg32(mini_spi_mode, 0x200005cc);
-    }
-#endif
-
     /* GLB select master or slave mode */
-    regval = getreg32(GLB_SPI_MODE_ADDRESS);
-#if (defined(BL616CL) || defined(BL602P))
-    if (config->role == SPI_ROLE_MASTER) {
-        if (dev->idx == 0) {
-            regval |= (1 << 12);
-        } else if (dev->idx == 1) {
-            regval |= (1 << 16);
-        }
-    } else {
-        if (dev->idx == 0) {
-            regval &= ~(1 << 12);
-        } else if (dev->idx == 1) {
-            regval &= ~(1 << 16);
-        }
-    }
-#elif defined(BL618DG)
-    if (config->role == SPI_ROLE_MASTER) {
-        if (dev->idx == 0) {
-            regval |= (1 << 12);
-        } else if (dev->idx == 1) {
-            regval |= (1 << 16);
-        } else if (dev->idx == 2) {
-            regval |= (1 << 18);
-        }
-    } else {
-        if (dev->idx == 0) {
-            regval &= ~(1 << 12);
-        } else if (dev->idx == 1) {
-            regval &= ~(1 << 16);
-        } else if (dev->idx == 2) {
-            regval &= ~(1 << 18);
-        }
-    }
-#else
-    if (config->role == SPI_ROLE_MASTER) {
-        regval |= (1 << 12);
-    } else {
-        regval &= ~(1 << 12);
-    }
-#endif
-    putreg32(regval, GLB_SPI_MODE_ADDRESS);
+    bflb_spi_set_glb_role(dev, config->role);
 
     reg_base = dev->reg_base;
+    LHAL_PARAM_ASSERT(config->freq);
     /* integer frequency segmentation by rounding */
     div = (bflb_clk_get_peripheral_clock(BFLB_DEVICE_TYPE_SPI, dev->idx) / 2 * 10 / config->freq + 5) / 10;
     div = (div) ? (div - 1) : 0;
@@ -675,7 +686,7 @@ int bflb_spi_feature_control(struct bflb_device_s *dev, int cmd, size_t arg)
             regval = getreg32(reg_base + SPI_CONFIG_OFFSET);
             regval &= SPI_CR_SPI_FRAME_SIZE_MASK;
             regval >>= SPI_CR_SPI_FRAME_SIZE_SHIFT;
-            *(uint32_t *)arg = regval;
+            *(uint32_t *)arg = regval + 1;
             break;
 
         case SPI_CMD_CLEAR_TX_FIFO:
@@ -769,6 +780,10 @@ int bflb_spi_feature_control(struct bflb_device_s *dev, int cmd, size_t arg)
 
         case SPI_CMD_SET_FREQ:
             /* set clk frequence, should be less than spi_clk/2*/
+            if (arg == 0) {
+                ret = -EINVAL;
+                break;
+            }
             /* integer frequency segmentation by rounding */
             div = (bflb_clk_get_peripheral_clock(BFLB_DEVICE_TYPE_SPI, dev->idx) / 2 * 10 / arg + 5) / 10;
             div = (div) ? (div - 1) : 0;
@@ -780,6 +795,11 @@ int bflb_spi_feature_control(struct bflb_device_s *dev, int cmd, size_t arg)
             regval |= div << SPI_CR_SPI_PRD_S_SHIFT;
             regval |= div << SPI_CR_SPI_PRD_P_SHIFT;
             putreg32(regval, reg_base + SPI_PRD_0_OFFSET);
+
+            regval = getreg32(reg_base + SPI_PRD_1_OFFSET);
+            regval &= ~SPI_CR_SPI_PRD_I_MASK;
+            regval |= div << SPI_CR_SPI_PRD_I_SHIFT;
+            putreg32(regval, reg_base + SPI_PRD_1_OFFSET);
             break;
 
         case SPI_CMD_GET_FREQ:
@@ -788,7 +808,7 @@ int bflb_spi_feature_control(struct bflb_device_s *dev, int cmd, size_t arg)
             div = (regval & SPI_CR_SPI_PRD_D_PH_0_MASK) >> SPI_CR_SPI_PRD_D_PH_0_SHIFT;
             div += (regval & SPI_CR_SPI_PRD_D_PH_1_MASK) >> SPI_CR_SPI_PRD_D_PH_1_SHIFT;
 
-            ret = bflb_clk_get_peripheral_clock(BFLB_DEVICE_TYPE_SPI, dev->idx) / div;
+            ret = bflb_clk_get_peripheral_clock(BFLB_DEVICE_TYPE_SPI, dev->idx) / (div + 2);
             break;
 
         case SPI_CMD_SET_BIT_ORDER:
@@ -885,13 +905,7 @@ int bflb_spi_feature_control(struct bflb_device_s *dev, int cmd, size_t arg)
 
         case SPI_CMD_SET_ROLE:
             /* GLB select master or slave mode */
-            regval = getreg32(GLB_SPI_MODE_ADDRESS);
-            if (arg == SPI_ROLE_MASTER) {
-                regval |= 1 << 12;
-            } else {
-                regval &= ~(1 << 12);
-            }
-            putreg32(regval, GLB_SPI_MODE_ADDRESS);
+            bflb_spi_set_glb_role(dev, arg);
 
             /* enable spi */
             regval = getreg32(reg_base + SPI_CONFIG_OFFSET);
